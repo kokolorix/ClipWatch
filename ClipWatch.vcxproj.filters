@@ -13,6 +13,9 @@
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
+    <Filter Include="Doc">
+      <UniqueIdentifier>{5fe670c7-da67-4185-8c89-f02a10fc8361}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
@@ -51,5 +54,18 @@
     <Image Include="ClipWatch.png">
       <Filter>Resource Files</Filter>
     </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="ClipWatch.dox">
+      <Filter>Doc</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="ClipWatch\html\index.html">
+      <Filter>Doc</Filter>
+    </None>
+    <None Include="mainpage.md">
+      <Filter>Doc</Filter>
+    </None>
   </ItemGroup>
 </Project>

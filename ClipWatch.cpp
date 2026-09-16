@@ -1,5 +1,10 @@
-// ClipWatch.cpp : Defines the entry point for the application.
-//
+/**
+ * @file ClipWatch.cpp
+ * @brief Defines the entry point for the ClipWatch application.
+ *
+ * ClipWatch is a small Windows desktop utility that monitors the system
+ * clipboard and displays its current text content in the main window.
+ */
 
 #include "pch.h"
 #include "framework.h"
@@ -9,10 +14,10 @@
 #define MAX_LOADSTRING 100
 
 // Global Variables:
-HINSTANCE hInst;                                // current instance
-WCHAR szTitle[MAX_LOADSTRING];                  // The title bar text
-WCHAR szWindowClass[MAX_LOADSTRING];            // the main window class name
-std::wstring g_clipboardText;                   // current clipboard text content
+HINSTANCE hInst;                                ///< Current instance handle.
+WCHAR szTitle[MAX_LOADSTRING];                  ///< The title bar text.
+WCHAR szWindowClass[MAX_LOADSTRING];            ///< The main window class name.
+std::wstring g_clipboardText;                   ///< Current clipboard text content.
 
 // Forward declarations of functions included in this code module:
 ATOM                MyRegisterClass(HINSTANCE hInstance);
@@ -21,6 +26,18 @@ LRESULT CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    About(HWND, UINT, WPARAM, LPARAM);
 std::wstring        GetClipboardTextContent(HWND hWnd);
 
+/**
+ * @brief Application entry point.
+ *
+ * Initializes global strings, registers the window class, creates and
+ * shows the main window, and runs the main message loop.
+ *
+ * @param hInstance     Handle to the current instance of the application.
+ * @param hPrevInstance Always @c nullptr for Win32 applications (unused).
+ * @param lpCmdLine     Command line arguments as a wide string (unused).
+ * @param nCmdShow      Controls how the window is to be shown.
+ * @return The exit code taken from the @c WM_QUIT message's @c wParam.
+ */
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
                      _In_opt_ HINSTANCE hPrevInstance,
                      _In_ LPWSTR    lpCmdLine,
@@ -61,11 +78,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
 
 
-//
-//  FUNCTION: MyRegisterClass()
-//
-//  PURPOSE: Registers the window class.
-//
+/**
+ * @brief Registers the main window class.
+ *
+ * @param hInstance Handle to the current instance of the application.
+ * @return The atom that uniquely identifies the registered window class.
+ */
 ATOM MyRegisterClass(HINSTANCE hInstance)
 {
     WNDCLASSEXW wcex;
@@ -87,16 +105,17 @@ ATOM MyRegisterClass(HINSTANCE hInstance)
     return RegisterClassExW(&wcex);
 }
 
-//
-//   FUNCTION: InitInstance(HINSTANCE, int)
-//
-//   PURPOSE: Saves instance handle and creates main window
-//
-//   COMMENTS:
-//
-//        In this function, we save the instance handle in a global variable and
-//        create and display the main program window.
-//
+/**
+ * @brief Saves the instance handle and creates the main window.
+ *
+ * Stores the instance handle in the global @c hInst variable, creates and
+ * displays the main program window, loads the initial clipboard content,
+ * and registers the window as a clipboard format listener.
+ *
+ * @param hInstance Handle to the current instance of the application.
+ * @param nCmdShow  Controls how the window is to be shown.
+ * @return @c TRUE if the window was created successfully; otherwise @c FALSE.
+ */
 BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 {
    hInst = hInstance; // Store instance handle in our global variable
@@ -118,7 +137,15 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    return TRUE;
 }
 
-// Retrieves the current text content of the clipboard, if any.
+/**
+ * @brief Retrieves the current text content of the clipboard, if any.
+ *
+ * Opens the clipboard, reads the @c CF_UNICODETEXT data if present, and
+ * closes the clipboard again.
+ *
+ * @param hWnd Handle to the window requesting clipboard access.
+ * @return The clipboard text, or an empty string if unavailable.
+ */
 std::wstring GetClipboardTextContent(HWND hWnd)
 {
     std::wstring text;
@@ -143,16 +170,21 @@ std::wstring GetClipboardTextContent(HWND hWnd)
     return text;
 }
 
-//
-//  FUNCTION: WndProc(HWND, UINT, WPARAM, LPARAM)
-//
-//  PURPOSE: Processes messages for the main window.
-//
-//  WM_COMMAND  - process the application menu
-//  WM_PAINT    - Paint the main window
-//  WM_DESTROY  - post a quit message and return
-//
-//
+/**
+ * @brief Processes messages for the main window.
+ *
+ * Handles the following messages:
+ * - @c WM_COMMAND: processes the application menu (About, Exit).
+ * - @c WM_PAINT: paints the current clipboard text into the main window.
+ * - @c WM_CLIPBOARDUPDATE: refreshes the cached clipboard text and repaints.
+ * - @c WM_DESTROY: unregisters the clipboard format listener and quits.
+ *
+ * @param hWnd    Handle to the window.
+ * @param message The message code.
+ * @param wParam  Additional message-specific information.
+ * @param lParam  Additional message-specific information.
+ * @return The result of message processing, depending on the message sent.
+ */
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
@@ -200,7 +232,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-// Message handler for about box.
+/**
+ * @brief Message handler for the About dialog box.
+ *
+ * @param hDlg    Handle to the dialog box.
+ * @param message The message code.
+ * @param wParam  Additional message-specific information.
+ * @param lParam  Additional message-specific information (unused).
+ * @return @c TRUE if the message was handled; otherwise @c FALSE.
+ */
 INT_PTR CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 {
     UNREFERENCED_PARAMETER(lParam);
