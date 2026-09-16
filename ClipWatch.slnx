@@ -1,0 +1,8 @@
+<Solution>
+  <Configurations>
+    <Platform Name="ARM64" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="ClipWatch.vcxproj" Id="ee23803e-110c-4f40-aa51-a402384f3abc" />
+</Solution>
