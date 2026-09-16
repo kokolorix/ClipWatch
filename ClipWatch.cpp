@@ -4,6 +4,7 @@
 #include "pch.h"
 #include "framework.h"
 #include "ClipWatch.h"
+#include <string>
 
 #define MAX_LOADSTRING 100
 
@@ -11,12 +12,14 @@
 HINSTANCE hInst;                                // current instance
 WCHAR szTitle[MAX_LOADSTRING];                  // The title bar text
 WCHAR szWindowClass[MAX_LOADSTRING];            // the main window class name
+std::wstring g_clipboardText;                   // current clipboard text content
 
 // Forward declarations of functions included in this code module:
 ATOM                MyRegisterClass(HINSTANCE hInstance);
 BOOL                InitInstance(HINSTANCE, int);
 LRESULT CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    About(HWND, UINT, WPARAM, LPARAM);
+std::wstring        GetClipboardTextContent(HWND hWnd);
 
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
                      _In_opt_ HINSTANCE hPrevInstance,
@@ -105,11 +108,39 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    {
       return FALSE;
    }
+   g_clipboardText = GetClipboardTextContent(hWnd);
 
    ShowWindow(hWnd, nCmdShow);
    UpdateWindow(hWnd);
 
+   AddClipboardFormatListener(hWnd);
+
    return TRUE;
+}
+
+// Retrieves the current text content of the clipboard, if any.
+std::wstring GetClipboardTextContent(HWND hWnd)
+{
+    std::wstring text;
+
+    if (!OpenClipboard(hWnd))
+    {
+        return text;
+    }
+
+    HANDLE hData = GetClipboardData(CF_UNICODETEXT);
+    if (hData != nullptr)
+    {
+        LPCWSTR pszText = static_cast<LPCWSTR>(GlobalLock(hData));
+        if (pszText != nullptr)
+        {
+            text = pszText;
+            GlobalUnlock(hData);
+        }
+    }
+
+    CloseClipboard();
+    return text;
 }
 
 //
@@ -146,12 +177,21 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     case WM_PAINT:
         {
             PAINTSTRUCT ps;
-            BeginPaint(hWnd, &ps);
-            // TODO: Add any drawing code here...
+            HDC hdc = BeginPaint(hWnd, &ps);
+            RECT rect;
+            GetClientRect(hWnd, &rect);
+            rect.left += 10;
+            rect.top += 10;
+            DrawTextW(hdc, g_clipboardText.c_str(), -1, &rect, DT_LEFT | DT_TOP | DT_WORDBREAK);
             EndPaint(hWnd, &ps);
         }
         break;
+    case WM_CLIPBOARDUPDATE:
+        g_clipboardText = GetClipboardTextContent(hWnd);
+        InvalidateRect(hWnd, nullptr, TRUE);
+        break;
     case WM_DESTROY:
+        RemoveClipboardFormatListener(hWnd);
         PostQuitMessage(0);
         break;
     default:
