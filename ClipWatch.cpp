@@ -26,6 +26,8 @@ BOOL                InitInstance(HINSTANCE, int);
 LRESULT CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    About(HWND, UINT, WPARAM, LPARAM);
 std::wstring        GetClipboardTextContent(HWND hWnd);
+bool                SetClipboardTextContent(HWND hWnd, std::wstring_view text);
+HWND                CreateControlTooltip(HWND hDlg, int controlId, LPCWSTR text);
 
 /**
  * @brief Application entry point.
@@ -47,7 +49,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     UNREFERENCED_PARAMETER(hPrevInstance);
     UNREFERENCED_PARAMETER(lpCmdLine);
 
-    // TODO: Place code here.
+    // Registers the tooltip window class used by the about dialog.
+    INITCOMMONCONTROLSEX controls{};
+    controls.dwSize = sizeof(controls);
+    controls.dwICC  = ICC_BAR_CLASSES;
+    InitCommonControlsEx(&controls);
 
     // Initialize global strings
     LoadStringW(hInstance, IDS_APP_TITLE, szTitle, MAX_LOADSTRING);
@@ -192,6 +198,108 @@ std::wstring GetClipboardTextContent(HWND hWnd)
 
     CloseClipboard();
     return text;
+}
+
+/**
+ * @brief Places Unicode text on the clipboard.
+ *
+ * Ownership of the allocated block passes to the clipboard on success, so it
+ * must not be freed here in that case.
+ *
+ * @param hWnd Handle to the window requesting clipboard access.
+ * @param text The text to place on the clipboard.
+ * @return @c true on success; otherwise @c false.
+ */
+bool SetClipboardTextContent(HWND hWnd, std::wstring_view text)
+{
+    if (!OpenClipboard(hWnd))
+    {
+        return false;
+    }
+
+    bool succeeded = false;
+
+    if (EmptyClipboard())
+    {
+        const SIZE_T bytes = (text.size() + 1) * sizeof(wchar_t);
+        HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+
+        if (hMem != nullptr)
+        {
+            if (auto* buffer = static_cast<wchar_t*>(GlobalLock(hMem)))
+            {
+                if (!text.empty())
+                {
+                    memcpy(buffer, text.data(), text.size() * sizeof(wchar_t));
+                }
+                buffer[text.size()] = L'\0';
+                GlobalUnlock(hMem);
+
+                // The clipboard takes ownership of hMem once this succeeds.
+                succeeded = SetClipboardData(CF_UNICODETEXT, hMem) != nullptr;
+            }
+
+            if (!succeeded)
+            {
+                GlobalFree(hMem);
+            }
+        }
+    }
+
+    CloseClipboard();
+    return succeeded;
+}
+
+/**
+ * @brief Attaches a tooltip to a single dialog control.
+ *
+ * The tool is registered with @c TTF_SUBCLASS, so the tooltip subclasses the
+ * control and no message relaying is needed in the dialog procedure. The
+ * control needs @c SS_NOTIFY (statics) or must otherwise receive mouse
+ * messages for this to work.
+ *
+ * @param hDlg      Handle to the dialog owning the control.
+ * @param controlId Identifier of the control.
+ * @param text      Tooltip text; the tooltip keeps the pointer, so it must
+ *                  stay valid for the lifetime of the dialog.
+ * @return The tooltip window, or @c nullptr on failure.
+ */
+HWND CreateControlTooltip(HWND hDlg, int controlId, LPCWSTR text)
+{
+    HWND hControl = GetDlgItem(hDlg, controlId);
+    if (hControl == nullptr)
+    {
+        return nullptr;
+    }
+
+    HWND hTooltip = CreateWindowExW(0, TOOLTIPS_CLASSW, nullptr,
+                                    WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                                    CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                                    hDlg, nullptr, hInst, nullptr);
+    if (hTooltip == nullptr)
+    {
+        return nullptr;
+    }
+
+    TTTOOLINFOW info{};
+#ifdef TTTOOLINFOW_V2_SIZE
+    // The V2 size is understood by both the v5 and the v6 common controls.
+    info.cbSize = TTTOOLINFOW_V2_SIZE;
+#else
+    info.cbSize = sizeof(info);
+#endif
+    info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    info.hwnd   = hDlg;
+    info.uId    = reinterpret_cast<UINT_PTR>(hControl);
+    info.lpszText = const_cast<LPWSTR>(text);
+
+    if (SendMessageW(hTooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info)) == FALSE)
+    {
+        DestroyWindow(hTooltip);
+        return nullptr;
+    }
+
+    return hTooltip;
 }
 
 /**
