@@ -10,7 +10,12 @@
 #include "framework.h"
 #include "ClipWatch.h"
 #include "WindowState.h"
+#include "Version.h"
+#include <commctrl.h>
 #include <string>
+#include <string_view>
+
+#pragma comment(lib, "Comctl32.lib")
 
 #define MAX_LOADSTRING 100
 
