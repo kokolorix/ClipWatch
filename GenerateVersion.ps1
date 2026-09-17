@@ -31,6 +31,10 @@
 .PARAMETER OutputPath
     Path of the generated header.
 
+.PARAMETER DoxygenPath
+    Path of the generated doxygen fragment, which carries PROJECT_NUMBER and
+    is pulled in by ClipWatch.dox through @INCLUDE.
+
 .PARAMETER VersionFile
     Text file holding the base version as a single "major.minor.patch" line.
 
@@ -48,9 +52,10 @@
 
 [CmdletBinding()]
 param(
-    [string] $ProjectDir  = $PSScriptRoot,
-    [string] $OutputPath  = (Join-Path $PSScriptRoot 'Version.h'),
-    [string] $VersionFile = (Join-Path $PSScriptRoot 'Version.txt'),
+    [string] $ProjectDir   = $PSScriptRoot,
+    [string] $OutputPath   = (Join-Path $PSScriptRoot 'Version.h'),
+    [string] $DoxygenPath  = (Join-Path $PSScriptRoot 'Version.doxyfile'),
+    [string] $VersionFile  = (Join-Path $PSScriptRoot 'Version.txt'),
 
     [ValidateSet('normal', 'no')]
     [string] $UntrackedFiles = 'normal'
@@ -325,44 +330,108 @@ function New-VersionHeader
     return (($lines -join "`r`n"))
 }
 
+<#
+.SYNOPSIS
+    Builds the content of the doxygen fragment.
+
+.DESCRIPTION
+    Only PROJECT_NUMBER, so the documentation header states which build it
+    was generated from. ClipWatch.dox pulls the file in with @INCLUDE after
+    its own PROJECT_NUMBER, and the later assignment wins.
+#>
+function New-DoxygenFragment
+{
+    param(
+        [hashtable] $Version,
+        [hashtable] $Git
+    )
+
+    $versionString = '{0}.{1}.{2}.{3}' -f $Version.Major, $Version.Minor, $Version.Patch, $Git.Count
+
+    $dirtySuffix = ''
+    if ($Git.Dirty)
+    {
+        $dirtySuffix = ' (dirty)'
+    }
+
+    $lines = @(
+        '# Version information for ClipWatch.dox.',
+        '#',
+        '# GENERATED FILE - DO NOT EDIT AND DO NOT COMMIT.',
+        '#',
+        '# Written by GenerateVersion.ps1 in the pre-build step and pulled in by',
+        '# ClipWatch.dox through "@INCLUDE = Version.doxyfile".',
+        '',
+        # Same shape as the FileDescription in ClipWatch.rc, and without
+        # nested parentheses for a dirty build.
+        ('PROJECT_NUMBER         = "{0} - {1}: {2}{3}"' -f `
+            $versionString, $Git.Branch, $Git.Short, $dirtySuffix),
+        ''
+    )
+
+    return (($lines -join "`r`n"))
+}
+
+<#
+.SYNOPSIS
+    Writes a file only when its content differs from what is already there.
+
+.OUTPUTS
+    "written", "unchanged" or "failed".
+#>
+function Save-IfChanged
+{
+    param(
+        [string] $Path,
+        [string] $Content
+    )
+
+    $existing = $null
+    if (Test-Path -LiteralPath $Path)
+    {
+        $existing = Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue
+    }
+
+    if ($existing -eq $Content)
+    {
+        return 'unchanged'
+    }
+
+    try
+    {
+        # ASCII keeps rc.exe, the compiler and doxygen happy: no byte order mark.
+        Set-Content -LiteralPath $Path -Value $Content -Encoding ASCII -NoNewline
+    }
+    catch
+    {
+        Write-BuildError ("'{0}' could not be written: {1}" -f $Path, $_.Exception.Message)
+        return 'failed'
+    }
+
+    return 'written'
+}
+
 # --- Main ------------------------------------------------------------------
 
 $baseVersion = Get-BaseVersion -Path $VersionFile
 $gitInfo     = Get-GitInformation -WorkingDirectory $ProjectDir -Untracked $UntrackedFiles
-$content     = New-VersionHeader -Version $baseVersion -Git $gitInfo
 
-$existing = $null
-if (Test-Path -LiteralPath $OutputPath)
-{
-    $existing = Get-Content -LiteralPath $OutputPath -Raw -ErrorAction SilentlyContinue
-}
+$headerState  = Save-IfChanged -Path $OutputPath  -Content (New-VersionHeader -Version $baseVersion -Git $gitInfo)
+$doxygenState = Save-IfChanged -Path $DoxygenPath -Content (New-DoxygenFragment -Version $baseVersion -Git $gitInfo)
 
-$state = ''
+$dirtyState = ''
 if ($gitInfo.Dirty)
 {
-    $state = ' (dirty)'
+    $dirtyState = ' (dirty)'
 }
 
-if ($existing -eq $content)
-{
-    Write-Host ('Version.h is up to date ({0}.{1}.{2}.{3}, {4}: {5}{6}).' -f `
-        $baseVersion.Major, $baseVersion.Minor, $baseVersion.Patch, $gitInfo.Count, `
-        $gitInfo.Branch, $gitInfo.Short, $state)
-    exit 0
-}
+Write-Host ('Version {0}.{1}.{2}.{3} from {4}: {5}{6} - Version.h {7}, Version.doxyfile {8}.' -f `
+    $baseVersion.Major, $baseVersion.Minor, $baseVersion.Patch, $gitInfo.Count, `
+    $gitInfo.Branch, $gitInfo.Short, $dirtyState, $headerState, $doxygenState)
 
-try
+if ($headerState -eq 'failed' -or $doxygenState -eq 'failed')
 {
-    # ASCII keeps rc.exe and the compiler happy: no byte order mark.
-    Set-Content -LiteralPath $OutputPath -Value $content -Encoding ASCII -NoNewline
-}
-catch
-{
-    Write-BuildError ("'{0}' could not be written: {1}" -f $OutputPath, $_.Exception.Message)
     exit 1
 }
 
-Write-Host ('Version.h written ({0}.{1}.{2}.{3}, {4}: {5}{6}).' -f `
-    $baseVersion.Major, $baseVersion.Minor, $baseVersion.Patch, $gitInfo.Count, `
-    $gitInfo.Branch, $gitInfo.Short, $state)
 exit 0
