@@ -213,8 +213,8 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <PreBuildEvent>
-      <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)GenerateVersion.ps1" -ProjectDir "$(ProjectDir)." -OutputPath "$(ProjectDir)Version.h" -VersionFile "$(ProjectDir)Version.txt"</Command>
-      <Message>Generating Version.h from Version.txt and git</Message>
+      <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)GenerateVersion.ps1" -ProjectDir "$(ProjectDir)." -OutputPath "$(ProjectDir)Version.h" -DoxygenPath "$(ProjectDir)Version.doxyfile" -VersionFile "$(ProjectDir)Version.txt"</Command>
+      <Message>Generating Version.h and Version.doxyfile from Version.txt and git</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
