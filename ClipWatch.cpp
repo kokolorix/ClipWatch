@@ -222,6 +222,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             {
             case IDM_ABOUT:
                 DialogBox(hInst, MAKEINTRESOURCE(IDD_ABOUTBOX), hWnd, About);
+                g_clipboardText = GetClipboardTextContent(hWnd);
+                InvalidateRect(hWnd, nullptr, TRUE);
                 break;
             case IDM_EXIT:
                 DestroyWindow(hWnd);
@@ -269,27 +271,106 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 /**
  * @brief Message handler for the About dialog box.
  *
+ * Shows the version and, the way GitKraken does it, the abbreviated commit
+ * the binary was built from. Hovering the hash reveals the full one, and
+ * both the @c Copy button and a click on the hash itself put the full hash
+ * on the clipboard; the button confirms this for a moment. A build made
+ * from a working tree with uncommitted changes is called out in red,
+ * because its commit hash does not describe the binary exactly.
+ *
  * @param hDlg    Handle to the dialog box.
  * @param message The message code.
  * @param wParam  Additional message-specific information.
- * @param lParam  Additional message-specific information (unused).
+ * @param lParam  Additional message-specific information.
  * @return @c TRUE if the message was handled; otherwise @c FALSE.
  */
 INT_PTR CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
+    /// Colour of the warning about uncommitted changes.
+    static constexpr COLORREF kDirtyTextColor = RGB(176, 0, 0);
+
+    /// Timer that restores the copy button's caption.
+    static constexpr UINT_PTR kCopyFeedbackTimer = 1;
+
+    /// How long the copy confirmation stays on the button, in milliseconds.
+    static constexpr UINT kCopyFeedbackDelay = 1200;
+
+    /// Default caption of the copy button.
+    static constexpr LPCWSTR kCopyCaption = L"&Copy";
+
     switch (message)
     {
     case WM_INITDIALOG:
-        return (INT_PTR)TRUE;
+        SetDlgItemTextW(hDlg, IDC_ABOUT_VERSION,
+                        L"ClipWatch  " VER_WIDEN(VER_VERSION_STR));
+        SetDlgItemTextW(hDlg, IDC_ABOUT_COMMIT, VER_WIDEN(VER_COMMIT_SHORT));
 
-    case WM_COMMAND:
-        if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)
+        // The full hash would dominate the dialog, so it lives in a tooltip
+        // and on the clipboard.
+        CreateControlTooltip(hDlg, IDC_ABOUT_COMMIT, VER_WIDEN(VER_COMMIT_FULL));
+
+#if VER_DIRTY
+        SetDlgItemTextW(hDlg, IDC_ABOUT_DIRTY,
+                        L"Uncommitted changes - binary differs from "
+                        VER_WIDEN(VER_COMMIT_SHORT) L".");
+#endif
+
+        // Focus the OK button; the dialog manager would otherwise focus the
+        // copy button.
+        SetFocus(GetDlgItem(hDlg, IDOK));
+        return (INT_PTR)FALSE;
+
+    case WM_CTLCOLORSTATIC:
+        if (GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == IDC_ABOUT_DIRTY)
         {
-            EndDialog(hDlg, LOWORD(wParam));
+            HDC hdc = reinterpret_cast<HDC>(wParam);
+            SetTextColor(hdc, kDirtyTextColor);
+            SetBkColor(hdc, GetSysColor(COLOR_3DFACE));
+            return reinterpret_cast<INT_PTR>(GetSysColorBrush(COLOR_3DFACE));
+        }
+        break;
+
+    case WM_TIMER:
+        if (wParam == kCopyFeedbackTimer)
+        {
+            KillTimer(hDlg, kCopyFeedbackTimer);
+            SetDlgItemTextW(hDlg, IDC_ABOUT_COPY, kCopyCaption);
             return (INT_PTR)TRUE;
         }
         break;
+
+    case WM_COMMAND:
+        switch (LOWORD(wParam))
+        {
+        case IDC_ABOUT_COMMIT:
+            // SS_NOTIFY: clicking the hash copies it, too.
+            if (HIWORD(wParam) != STN_CLICKED)
+            {
+                break;
+            }
+            [[fallthrough]];
+
+        case IDC_ABOUT_COPY:
+            if (SetClipboardTextContent(hDlg, VER_WIDEN(VER_COMMIT_FULL)))
+            {
+                SetDlgItemTextW(hDlg, IDC_ABOUT_COPY, L"Copied");
+                SetTimer(hDlg, kCopyFeedbackTimer, kCopyFeedbackDelay, nullptr);
+            }
+            return (INT_PTR)TRUE;
+
+        case IDOK:
+        case IDCANCEL:
+            EndDialog(hDlg, LOWORD(wParam));
+            return (INT_PTR)TRUE;
+
+        default:
+            break;
+        }
+        break;
+
+    default:
+        break;
     }
+
     return (INT_PTR)FALSE;
 }
