@@ -27,6 +27,9 @@ Hauptfenster der Anwendung anzeigt.
 Die Anwendung startet in `wWinMain`, welches die Fensterklasse registriert,
 das Hauptfenster erzeugt und die Windows-Nachrichtenschleife ausführt.
 
+### Wichtige Namespaces, Klassen und Funktionen
+In `Json` ist der ganze JSON - Parser enthalten.
+
 ## Build
 
 Das Projekt wird mit Visual Studio über `ClipWatch.vcxproj` gebaut.
