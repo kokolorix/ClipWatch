@@ -1,0 +1,176 @@
+/**
+ * @file WindowState.cpp
+ * @brief Implementation of the window state persistence.
+ */
+
+#include "pch.h"
+#include "framework.h"
+#include "WindowState.h"
+#include "Json.h"
+
+#include <ShlObj.h>
+#include <algorithm>
+#include <limits>
+
+#pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "Ole32.lib")
+
+namespace
+{
+    /// Sub directory below %LOCALAPPDATA% used for all ClipWatch settings.
+    constexpr wchar_t kSettingsFolder[] = L"ClipWatch";
+
+    /// File name of the window state file.
+    constexpr wchar_t kSettingsFile[] = L"window.json";
+
+    /// Smallest window size accepted from the settings file, in pixels.
+    constexpr int kMinWindowWidth  = 200;
+    constexpr int kMinWindowHeight = 150;
+
+    /// Sentinel for "no value in the settings file".
+    constexpr int kMissing = std::numeric_limits<int>::min();
+}
+
+std::filesystem::path GetSettingsFilePath()
+{
+    PWSTR folder = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &folder)))
+    {
+        return {};
+    }
+
+    std::filesystem::path path(folder);
+    CoTaskMemFree(folder);
+
+    path /= kSettingsFolder;
+    path /= kSettingsFile;
+    return path;
+}
+
+bool LoadWindowState(WindowState& state)
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return false;
+    }
+
+    const Json::ParseResult document = Json::ParseFile(path);
+    if (!document)
+    {
+        return false;
+    }
+
+    WindowState loaded;
+    loaded.x         = document.value.GetInt("window.x", kMissing);
+    loaded.y         = document.value.GetInt("window.y", kMissing);
+    loaded.width     = document.value.GetInt("window.width", kMissing);
+    loaded.height    = document.value.GetInt("window.height", kMissing);
+    loaded.maximized = document.value.GetBoolean("window.maximized", false);
+
+    if (loaded.x == kMissing || loaded.y == kMissing ||
+        loaded.width == kMissing || loaded.height == kMissing)
+    {
+        return false;
+    }
+
+    if (loaded.width < kMinWindowWidth || loaded.height < kMinWindowHeight)
+    {
+        return false;
+    }
+
+    state = loaded;
+    return true;
+}
+
+bool SaveWindowState(const WindowState& state)
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return false;
+    }
+
+    // Keep unrelated settings that may already live in the file.
+    Json::ParseResult document = Json::ParseFile(path);
+    Json::Value root = document ? std::move(document.value) : Json::Value();
+    if (!root.IsObject())
+    {
+        root = Json::Value::Object{};
+    }
+
+    Json::Value* window = root.Find("window");
+    if (window == nullptr || !window->IsObject())
+    {
+        window = &root.Set("window", Json::Value::Object{});
+    }
+
+    window->Set("x", state.x);
+    window->Set("y", state.y);
+    window->Set("width", state.width);
+    window->Set("height", state.height);
+    window->Set("maximized", state.maximized);
+
+    return Json::SaveFile(path, root);
+}
+
+bool CaptureWindowState(HWND hWnd, WindowState& state)
+{
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+
+    if (!GetWindowPlacement(hWnd, &placement))
+    {
+        return false;
+    }
+
+    const RECT& normal = placement.rcNormalPosition;
+
+    state.x         = normal.left;
+    state.y         = normal.top;
+    state.width     = normal.right - normal.left;
+    state.height    = normal.bottom - normal.top;
+    state.maximized = (placement.showCmd == SW_SHOWMAXIMIZED) ||
+                      ((placement.flags & WPF_RESTORETOMAXIMIZED) != 0);
+
+    return state.width > 0 && state.height > 0;
+}
+
+void ClampToVisibleArea(WindowState& state)
+{
+    if (!state.HasGeometry())
+    {
+        return;
+    }
+
+    const RECT bounds{ state.x,
+                       state.y,
+                       state.x + state.width,
+                       state.y + state.height };
+
+    HMONITOR monitor = MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST);
+
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (monitor == nullptr || !GetMonitorInfoW(monitor, &info))
+    {
+        return;
+    }
+
+    // RECT members are LONG; std::clamp needs all three arguments to have the
+    // same type, so the work area is converted to int once.
+    const int workLeft   = static_cast<int>(info.rcWork.left);
+    const int workTop    = static_cast<int>(info.rcWork.top);
+    const int workRight  = static_cast<int>(info.rcWork.right);
+    const int workBottom = static_cast<int>(info.rcWork.bottom);
+
+    // std::clamp requires lo <= hi, so the upper bounds are widened for work
+    // areas that are smaller than the accepted minimum window size.
+    state.width  = std::clamp(state.width, kMinWindowWidth,
+                              std::max(kMinWindowWidth, workRight - workLeft));
+    state.height = std::clamp(state.height, kMinWindowHeight,
+                              std::max(kMinWindowHeight, workBottom - workTop));
+
+    state.x = std::clamp(state.x, workLeft, std::max(workLeft, workRight - state.width));
+    state.y = std::clamp(state.y, workTop, std::max(workTop, workBottom - state.height));
+}

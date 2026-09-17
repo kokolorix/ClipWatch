@@ -1,0 +1,98 @@
+/**
+ * @file WindowState.h
+ * @brief Persistence of the main window's position, size and state.
+ *
+ * The state is stored as a small JSON file below the user's local
+ * application data folder:
+ * @code
+ * %LOCALAPPDATA%\ClipWatch\window.json
+ * @endcode
+ *
+ * The file is intentionally written with a dependency-free minimal JSON
+ * writer/reader, so the project does not need an external JSON library.
+ */
+
+#pragma once
+
+#include <windows.h>
+#include <filesystem>
+
+/**
+ * @brief Persisted geometry and show state of a window.
+ *
+ * The coordinates always describe the @em restored (non-maximized)
+ * rectangle in screen coordinates, as returned by @c GetWindowPlacement.
+ * This way a window that was closed while maximized comes back maximized
+ * but still remembers a sensible size for the restored state.
+ */
+struct WindowState
+{
+    int  x         = CW_USEDEFAULT;  ///< Left edge of the restored window.
+    int  y         = CW_USEDEFAULT;  ///< Top edge of the restored window.
+    int  width     = CW_USEDEFAULT;  ///< Width of the restored window.
+    int  height    = CW_USEDEFAULT;  ///< Height of the restored window.
+    bool maximized = false;          ///< @c true if the window was maximized.
+
+    /// @brief Returns @c true if the geometry members hold usable values.
+    [[nodiscard]] bool HasGeometry() const noexcept
+    {
+        return x != CW_USEDEFAULT && y != CW_USEDEFAULT &&
+               width > 0 && height > 0;
+    }
+};
+
+/**
+ * @brief Returns the full path of the settings file.
+ *
+ * @return @c %LOCALAPPDATA%\\ClipWatch\\window.json, or an empty path if the
+ *         known folder could not be resolved.
+ */
+std::filesystem::path GetSettingsFilePath();
+
+/**
+ * @brief Reads the persisted window state.
+ *
+ * Missing, unreadable or malformed files are treated as "no state
+ * available"; @p state is then left untouched.
+ *
+ * @param[out] state Receives the persisted values on success.
+ * @return @c true if a usable state was read; otherwise @c false.
+ */
+bool LoadWindowState(WindowState& state);
+
+/**
+ * @brief Writes the window state to the settings file.
+ *
+ * Creates the containing directory if necessary and writes atomically via
+ * a temporary file, so an interrupted write cannot leave a truncated file
+ * behind.
+ *
+ * @param state The state to persist.
+ * @return @c true on success; otherwise @c false.
+ */
+bool SaveWindowState(const WindowState& state);
+
+/**
+ * @brief Captures the current state of a window.
+ *
+ * Uses @c GetWindowPlacement so that the restored rectangle is recorded
+ * even while the window is maximized. A minimized window is recorded as
+ * "normal", because starting up minimized is rarely what the user wants.
+ *
+ * @param      hWnd  Handle of the window to inspect.
+ * @param[out] state Receives the captured state.
+ * @return @c true on success; otherwise @c false.
+ */
+bool CaptureWindowState(HWND hWnd, WindowState& state);
+
+/**
+ * @brief Moves a stored rectangle back onto a currently attached monitor.
+ *
+ * Guards against monitor setups that changed since the last run (e.g. a
+ * window restored onto a display that is no longer connected). The size is
+ * clamped to the work area of the nearest monitor and the position is
+ * shifted so that the whole window is visible.
+ *
+ * @param[in,out] state The state to adjust; unchanged if it has no geometry.
+ */
+void ClampToVisibleArea(WindowState& state);
