@@ -9,6 +9,7 @@
 #include "pch.h"
 #include "framework.h"
 #include "ClipWatch.h"
+#include "WindowState.h"
 #include <string>
 
 #define MAX_LOADSTRING 100
@@ -108,7 +109,8 @@ ATOM MyRegisterClass(HINSTANCE hInstance)
 /**
  * @brief Saves the instance handle and creates the main window.
  *
- * Stores the instance handle in the global @c hInst variable, creates and
+ * Stores the instance handle in the global @c hInst variable, restores the
+ * window position, size and state persisted by the previous run, creates and
  * displays the main program window, loads the initial clipboard content,
  * and registers the window as a clipboard format listener.
  *
@@ -120,14 +122,36 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 {
    hInst = hInstance; // Store instance handle in our global variable
 
+   // Restore the geometry of the previous session. Missing or unusable
+   // settings simply fall back to the system defaults.
+   WindowState state;
+   bool haveState = LoadWindowState(state);
+   if (haveState)
+   {
+      ClampToVisibleArea(state);
+      haveState = state.HasGeometry();
+   }
+
+   const int x  = haveState ? state.x      : CW_USEDEFAULT;
+   const int y  = haveState ? state.y      : 0;
+   const int cx = haveState ? state.width  : CW_USEDEFAULT;
+   const int cy = haveState ? state.height : 0;
+
    HWND hWnd = CreateWindowW(szWindowClass, szTitle, WS_OVERLAPPEDWINDOW,
-      CW_USEDEFAULT, 0, CW_USEDEFAULT, 0, nullptr, nullptr, hInstance, nullptr);
+      x, y, cx, cy, nullptr, nullptr, hInstance, nullptr);
 
    if (!hWnd)
    {
       return FALSE;
    }
    g_clipboardText = GetClipboardTextContent(hWnd);
+
+   // A show command explicitly requested by the shell (e.g. "Run minimized"
+   // in a shortcut) takes precedence over the persisted state.
+   if (haveState && state.maximized && nCmdShow == SW_SHOWNORMAL)
+   {
+      nCmdShow = SW_SHOWMAXIMIZED;
+   }
 
    ShowWindow(hWnd, nCmdShow);
    UpdateWindow(hWnd);
@@ -177,7 +201,8 @@ std::wstring GetClipboardTextContent(HWND hWnd)
  * - @c WM_COMMAND: processes the application menu (About, Exit).
  * - @c WM_PAINT: paints the current clipboard text into the main window.
  * - @c WM_CLIPBOARDUPDATE: refreshes the cached clipboard text and repaints.
- * - @c WM_DESTROY: unregisters the clipboard format listener and quits.
+ * - @c WM_DESTROY: persists the window geometry, unregisters the clipboard
+ *   format listener and quits.
  *
  * @param hWnd    Handle to the window.
  * @param message The message code.
@@ -223,6 +248,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         InvalidateRect(hWnd, nullptr, TRUE);
         break;
     case WM_DESTROY:
+        {
+            // The window handle is still valid here, so the placement can be
+            // queried before the window goes away.
+            WindowState state;
+            if (CaptureWindowState(hWnd, state))
+            {
+                SaveWindowState(state);
+            }
+        }
         RemoveClipboardFormatListener(hWnd);
         PostQuitMessage(0);
         break;
