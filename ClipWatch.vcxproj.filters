@@ -16,6 +16,9 @@
     <Filter Include="Doc">
       <UniqueIdentifier>{5fe670c7-da67-4185-8c89-f02a10fc8361}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Build">
+      <UniqueIdentifier>{b7c41f2a-8d64-4f0e-9c2b-6a1d3e57c904}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
@@ -81,6 +84,12 @@
     </None>
     <None Include="mainpage.md">
       <Filter>Doc</Filter>
+    </None>
+    <None Include="GenerateVersion.ps1">
+      <Filter>Build</Filter>
+    </None>
+    <None Include="Version.txt">
+      <Filter>Build</Filter>
     </None>
   </ItemGroup>
 </Project>
