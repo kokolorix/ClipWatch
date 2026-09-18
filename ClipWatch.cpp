@@ -167,7 +167,7 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    const int cx = haveState ? state.width  : CW_USEDEFAULT;
    const int cy = haveState ? state.height : 0;
 
-   HWND hWnd = CreateWindowW(szWindowClass, szTitle, WS_OVERLAPPEDWINDOW,
+   HWND hWnd = CreateWindowW(szWindowClass, szTitle, WS_OVERLAPPEDWINDOW | WS_VSCROLL,
       x, y, cx, cy, nullptr, nullptr, hInstance, nullptr);
 
    if (!hWnd)
@@ -177,6 +177,7 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
       return FALSE;
    }
    g_clipboardText = GetClipboardTextContent(hWnd);
+   UpdateScrollInfo(hWnd);
 
    // A show command explicitly requested by the shell (e.g. "Run minimized"
    // in a shortcut) takes precedence over the persisted state.
@@ -332,8 +333,11 @@ HWND CreateControlTooltip(HWND hDlg, int controlId, LPCWSTR text)
  * @brief Processes messages for the main window.
  *
  * Handles the following messages:
- * - @c WM_COMMAND: processes the application menu (About, Exit).
- * - @c WM_PAINT: paints the current clipboard text into the main window.
+ * - @c WM_COMMAND: processes the application menu (About, Exit, log commands).
+ * - @c WM_PAINT: paints the current clipboard text, shifted by the scroll
+ *   position.
+ * - @c WM_SIZE: recomputes the wrapped text height and the scroll bar.
+ * - @c WM_VSCROLL, @c WM_MOUSEWHEEL, @c WM_KEYDOWN: scroll the view.
  * - @c WM_CLIPBOARDUPDATE: refreshes the cached clipboard text and repaints.
  * - @c WM_DESTROY: persists the window geometry, unregisters the clipboard
  *   format listener and quits.
@@ -377,15 +381,93 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             }
         }
         break;
+    case WM_SIZE:
+        // The wrapped height depends on the width, so both the content height
+        // and the scroll bar have to be recomputed on every resize.
+        UpdateScrollInfo(hWnd);
+        InvalidateRect(hWnd, nullptr, TRUE);
+        break;
+    case WM_VSCROLL:
+        {
+            SCROLLINFO info{};
+            info.cbSize = sizeof(info);
+            info.fMask  = SIF_TRACKPOS;
+            GetScrollInfo(hWnd, SB_VERT, &info);
+
+            RECT client{};
+            GetClientRect(hWnd, &client);
+            const int page = std::max(g_lineHeight, static_cast<int>(client.bottom - client.top) - g_lineHeight);
+
+            int position = g_scrollPosition;
+            switch (LOWORD(wParam))
+            {
+            case SB_TOP:           position = 0;                       break;
+            case SB_BOTTOM:        position = MaximumScrollPosition(hWnd); break;
+            case SB_LINEUP:        position -= g_lineHeight;           break;
+            case SB_LINEDOWN:      position += g_lineHeight;           break;
+            case SB_PAGEUP:        position -= page;                   break;
+            case SB_PAGEDOWN:      position += page;                   break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION: position = info.nTrackPos;          break;
+            default:                                                   break;
+            }
+
+            ScrollTo(hWnd, position);
+        }
+        break;
+    case WM_MOUSEWHEEL:
+        {
+            // Keep the remainder of high resolution wheels, so slow turning
+            // does not get swallowed.
+            static int accumulated = 0;
+            accumulated += GET_WHEEL_DELTA_WPARAM(wParam);
+
+            UINT linesPerNotch = 3;
+            SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &linesPerNotch, 0);
+
+            RECT client{};
+            GetClientRect(hWnd, &client);
+            const int step = (linesPerNotch == WHEEL_PAGESCROLL)
+                ? std::max(g_lineHeight, static_cast<int>(client.bottom - client.top) - g_lineHeight)
+                : static_cast<int>(linesPerNotch) * g_lineHeight;
+
+            const int notches = accumulated / WHEEL_DELTA;
+            if (notches != 0)
+            {
+                accumulated -= notches * WHEEL_DELTA;
+                ScrollTo(hWnd, g_scrollPosition - notches * step);
+            }
+        }
+        break;
+    case WM_KEYDOWN:
+        {
+            RECT client{};
+            GetClientRect(hWnd, &client);
+            const int page = std::max(g_lineHeight, static_cast<int>(client.bottom - client.top) - g_lineHeight);
+
+            switch (wParam)
+            {
+            case VK_UP:    ScrollTo(hWnd, g_scrollPosition - g_lineHeight); break;
+            case VK_DOWN:  ScrollTo(hWnd, g_scrollPosition + g_lineHeight); break;
+            case VK_PRIOR: ScrollTo(hWnd, g_scrollPosition - page);         break;
+            case VK_NEXT:  ScrollTo(hWnd, g_scrollPosition + page);         break;
+            case VK_HOME:  ScrollTo(hWnd, 0);                               break;
+            case VK_END:   ScrollTo(hWnd, MaximumScrollPosition(hWnd));     break;
+            default:       return DefWindowProc(hWnd, message, wParam, lParam);
+            }
+        }
+        break;
     case WM_PAINT:
         {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hWnd, &ps);
-            RECT rect;
-            GetClientRect(hWnd, &rect);
-            rect.left += 10;
-            rect.top += 10;
-            DrawTextW(hdc, g_clipboardText.c_str(), -1, &rect, DT_LEFT | DT_TOP | DT_WORDBREAK);
+
+            RECT rect = GetTextArea(hWnd);
+            rect.top -= g_scrollPosition;
+            rect.bottom = rect.top + g_contentHeight;
+
+            DrawTextW(hdc, g_clipboardText.c_str(), -1, &rect,
+                      DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
             EndPaint(hWnd, &ps);
         }
         break;
