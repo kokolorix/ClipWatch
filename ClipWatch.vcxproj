@@ -213,7 +213,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <PreBuildEvent>
-      <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)GenerateVersion.ps1" -ProjectDir "$(ProjectDir)." -OutputPath "$(ProjectDir)Version.h" -DoxygenPath "$(ProjectDir)Version.doxyfile" -VersionFile "$(ProjectDir)Version.txt"</Command>
+      <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\GenerateVersion.ps1" -ProjectDir "$(ProjectDir)." -OutputPath "$(ProjectDir)Version.h" -DoxygenPath "$(ProjectDir)Version.doxyfile" -VersionFile "$(ProjectDir)Version.txt"</Command>
       <Message>Generating Version.h and Version.doxyfile from Version.txt and git</Message>
     </PreBuildEvent>
     <PostBuildEvent>
@@ -287,7 +287,7 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
     <None Include="ClipWatch\html\index.html" />
     <None Include="Debug-Log.cmd" />
     <None Include="Debug-Log.ps1" />
-    <None Include="GenerateVersion.ps1" />
+    <None Include="Tools\GenerateVersion.ps1" />
     <None Include="mainpage.md" />
     <None Include="Version.txt" />
   </ItemGroup>

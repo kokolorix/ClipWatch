@@ -91,7 +91,7 @@
     <None Include="mainpage.md">
       <Filter>Doc</Filter>
     </None>
-    <None Include="GenerateVersion.ps1">
+    <None Include="Tools\GenerateVersion.ps1">
       <Filter>Build</Filter>
     </None>
     <None Include="Version.txt">

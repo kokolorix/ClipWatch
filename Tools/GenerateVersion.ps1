@@ -43,19 +43,22 @@
     excluded by .gitignore never count), "no" looks at tracked files only.
 
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File GenerateVersion.ps1
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools\GenerateVersion.ps1
 
 .NOTES
     Written for Windows PowerShell 5.1 as well as PowerShell 7, so it avoids
     7-only syntax.
+
+    The script lives in the Tools subdirectory, so the defaults below resolve
+    against its parent, the project directory.
 #>
 
 [CmdletBinding()]
 param(
-    [string] $ProjectDir   = $PSScriptRoot,
-    [string] $OutputPath   = (Join-Path $PSScriptRoot 'Version.h'),
-    [string] $DoxygenPath  = (Join-Path $PSScriptRoot 'Version.doxyfile'),
-    [string] $VersionFile  = (Join-Path $PSScriptRoot 'Version.txt'),
+    [string] $ProjectDir   = (Split-Path -Parent $PSScriptRoot),
+    [string] $OutputPath   = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Version.h'),
+    [string] $DoxygenPath  = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Version.doxyfile'),
+    [string] $VersionFile  = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Version.txt'),
 
     [ValidateSet('normal', 'no')]
     [string] $UntrackedFiles = 'normal'
