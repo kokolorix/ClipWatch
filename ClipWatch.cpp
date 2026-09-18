@@ -9,6 +9,7 @@
 #include "pch.h"
 #include "framework.h"
 #include "ClipWatch.h"
+#include "Log.h"
 #include "WindowState.h"
 #include "Version.h"
 #include <commctrl.h>
@@ -60,6 +61,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     controls.dwICC  = ICC_BAR_CLASSES;
     InitCommonControlsEx(&controls);
 
+    Log::NameCurrentThread(L"MainThread");
+    Log::Start();
+    LOG_DETAILED_MESSAGE(Info, L"ClipWatch started", VER_WIDEN(VER_FILEVERSION_STR));
+
     // Initialize global strings
     LoadStringW(hInstance, IDS_APP_TITLE, szTitle, MAX_LOADSTRING);
     LoadStringW(hInstance, IDC_CLIPWATCH, szWindowClass, MAX_LOADSTRING);
@@ -68,6 +73,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     // Perform application initialization:
     if (!InitInstance (hInstance, nCmdShow))
     {
+        LOG_MESSAGE(Error, L"Initialization failed");
+        Log::Stop();
         return FALSE;
     }
 
@@ -84,6 +91,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
             DispatchMessage(&msg);
         }
     }
+
+    LOG_MESSAGE(Info, L"ClipWatch stopped");
+    Log::Stop();
 
     return (int) msg.wParam;
 }
@@ -136,11 +146,20 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    // Restore the geometry of the previous session. Missing or unusable
    // settings simply fall back to the system defaults.
    WindowState state;
-   bool haveState = LoadWindowState(state);
+   bool haveState = false;
+   {
+      LOG_DURATION_DETAILED(Debug, L"LoadWindowState", GetSettingsFilePath().wstring());
+      haveState = LoadWindowState(state);
+   }
+
    if (haveState)
    {
       ClampToVisibleArea(state);
       haveState = state.HasGeometry();
+   }
+   else
+   {
+      LOG_MESSAGE(Info, L"No usable window state, falling back to the system defaults");
    }
 
    const int x  = haveState ? state.x      : CW_USEDEFAULT;
@@ -153,6 +172,8 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 
    if (!hWnd)
    {
+      LOG_DETAILED_MESSAGE(Error, L"CreateWindowW failed",
+                           L"GetLastError: " + std::to_wstring(GetLastError()));
       return FALSE;
    }
    g_clipboardText = GetClipboardTextContent(hWnd);
@@ -335,8 +356,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             {
             case IDM_ABOUT:
                 DialogBox(hInst, MAKEINTRESOURCE(IDD_ABOUTBOX), hWnd, About);
-                g_clipboardText = GetClipboardTextContent(hWnd);
-                InvalidateRect(hWnd, nullptr, TRUE);
+                break;
+            case IDM_LOG_FOLDER:
+                LOG_MESSAGE(Debug, L"Help: open log folder");
+                Log::OpenFolder(hWnd);
+                break;
+            case IDM_LOG_OPEN:
+                LOG_DETAILED_MESSAGE(Debug, L"Help: open log", Log::FilePath().wstring());
+                Log::OpenLog(hWnd);
+                break;
+            case IDM_LOG_HTML:
+                LOG_MESSAGE(Debug, L"Help: open HTML view");
+                Log::OpenHtmlView(hWnd);
                 break;
             case IDM_EXIT:
                 DestroyWindow(hWnd);
@@ -359,17 +390,38 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_CLIPBOARDUPDATE:
-        g_clipboardText = GetClipboardTextContent(hWnd);
-        InvalidateRect(hWnd, nullptr, TRUE);
+        {
+            LOG_DURATION(Debug, L"WM_CLIPBOARDUPDATE");
+            g_clipboardText = GetClipboardTextContent(hWnd);
+            InvalidateRect(hWnd, nullptr, TRUE);
+
+            // Long clipboard content would bloat the log, so it is cut off.
+            constexpr size_t kMaxLoggedLength = 200;
+            std::wstring preview = g_clipboardText.substr(0, kMaxLoggedLength);
+            if (g_clipboardText.size() > kMaxLoggedLength)
+            {
+                preview += L" [...]";
+            }
+            LOG_DETAILED_MESSAGE(Info,
+                                 L"Clipboard changed, " + std::to_wstring(g_clipboardText.size()) +
+                                 L" characters",
+                                 preview);
+        }
         break;
     case WM_DESTROY:
         {
+            LOG_DURATION(Debug, L"SaveWindowState");
+
             // The window handle is still valid here, so the placement can be
             // queried before the window goes away.
             WindowState state;
             if (CaptureWindowState(hWnd, state))
             {
-                SaveWindowState(state);
+                if (!SaveWindowState(state))
+                {
+                    LOG_DETAILED_MESSAGE(Warning, L"Window state could not be saved",
+                                         GetSettingsFilePath().wstring());
+                }
             }
         }
         RemoveClipboardFormatListener(hWnd);
