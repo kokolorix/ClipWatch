@@ -393,6 +393,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         {
             LOG_DURATION(Debug, L"WM_CLIPBOARDUPDATE");
             g_clipboardText = GetClipboardTextContent(hWnd);
+
+            // New content starts at the top.
+            g_scrollPosition = 0;
+            UpdateScrollInfo(hWnd);
             InvalidateRect(hWnd, nullptr, TRUE);
 
             // Long clipboard content would bloat the log, so it is cut off.
