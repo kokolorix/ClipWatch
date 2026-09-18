@@ -24,6 +24,7 @@
  * rectangle in screen coordinates, as returned by @c GetWindowPlacement.
  * This way a window that was closed while maximized comes back maximized
  * but still remembers a sensible size for the restored state.
+ * 
  */
 struct WindowState
 {

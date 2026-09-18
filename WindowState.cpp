@@ -82,7 +82,9 @@ bool LoadWindowState(WindowState& state)
     state = loaded;
     return true;
 }
-
+/**
+ * 
+ */
 bool SaveWindowState(const WindowState& state)
 {
     const std::filesystem::path path = GetSettingsFilePath();
