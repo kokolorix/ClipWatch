@@ -13,6 +13,7 @@
 #include "WindowState.h"
 #include "Version.h"
 #include <commctrl.h>
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -20,11 +21,17 @@
 
 #define MAX_LOADSTRING 100
 
+/// Distance between the client edge and the text, in pixels.
+constexpr int kTextMargin = 10;
+
 // Global Variables:
 HINSTANCE hInst;                                ///< Current instance handle.
 WCHAR szTitle[MAX_LOADSTRING];                  ///< The title bar text.
 WCHAR szWindowClass[MAX_LOADSTRING];            ///< The main window class name.
 std::wstring g_clipboardText;                   ///< Current clipboard text content.
+int g_scrollPosition = 0;                       ///< Topmost visible pixel of the text.
+int g_contentHeight = 0;                        ///< Height of the wrapped text in pixels.
+int g_lineHeight = 16;                          ///< Height of one line, for line scrolling.
 
 // Forward declarations of functions included in this code module:
 ATOM                MyRegisterClass(HINSTANCE hInstance);
@@ -34,6 +41,10 @@ INT_PTR CALLBACK    About(HWND, UINT, WPARAM, LPARAM);
 std::wstring        GetClipboardTextContent(HWND hWnd);
 bool                SetClipboardTextContent(HWND hWnd, std::wstring_view text);
 HWND                CreateControlTooltip(HWND hDlg, int controlId, LPCWSTR text);
+RECT                GetTextArea(HWND hWnd);
+void                UpdateScrollInfo(HWND hWnd);
+void                ScrollTo(HWND hWnd, int position);
+int                 MaximumScrollPosition(HWND hWnd);
 
 /**
  * @brief Application entry point.
@@ -192,6 +203,119 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    AddClipboardFormatListener(hWnd);
 
    return TRUE;
+}
+
+/**
+ * @brief Returns the client rectangle reduced by the text margin.
+ *
+ * @param hWnd Handle to the main window.
+ * @return The area the clipboard text is laid out in, never inverted.
+ */
+RECT GetTextArea(HWND hWnd)
+{
+    RECT area{};
+    GetClientRect(hWnd, &area);
+
+    area.left   += kTextMargin;
+    area.top    += kTextMargin;
+    area.right  -= kTextMargin;
+    area.bottom -= kTextMargin;
+
+    area.right  = std::max(area.right, area.left);
+    area.bottom = std::max(area.bottom, area.top);
+    return area;
+}
+
+/**
+ * @brief Largest scroll position that still shows content.
+ *
+ * @param hWnd Handle to the main window.
+ * @return The position, or 0 when everything fits.
+ */
+int MaximumScrollPosition(HWND hWnd)
+{
+    RECT client{};
+    GetClientRect(hWnd, &client);
+
+    const int total = g_contentHeight + 2 * kTextMargin;
+    return std::max(0, total - static_cast<int>(client.bottom - client.top));
+}
+
+/**
+ * @brief Recomputes the text height and updates the scroll bar.
+ *
+ * Measures how tall the word wrapped text is at the current window width
+ * using @c DT_CALCRECT, then hands range, page size and position to the
+ * scroll bar. The position is clamped, so shrinking content cannot leave the
+ * view scrolled past its end.
+ *
+ * @param hWnd Handle to the main window.
+ */
+void UpdateScrollInfo(HWND hWnd)
+{
+    RECT area = GetTextArea(hWnd);
+
+    if (HDC hdc = GetDC(hWnd))
+    {
+        TEXTMETRICW metrics{};
+        if (GetTextMetricsW(hdc, &metrics))
+        {
+            g_lineHeight = std::max(1L, metrics.tmHeight + metrics.tmExternalLeading);
+        }
+
+        g_contentHeight = 0;
+        if (!g_clipboardText.empty())
+        {
+            RECT calculated = area;
+            calculated.top = 0;
+            calculated.bottom = 0;
+            DrawTextW(hdc, g_clipboardText.c_str(), -1, &calculated,
+                      DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+            g_contentHeight = calculated.bottom - calculated.top;
+        }
+
+        ReleaseDC(hWnd, hdc);
+    }
+
+    RECT client{};
+    GetClientRect(hWnd, &client);
+
+    g_scrollPosition = std::clamp(g_scrollPosition, 0, MaximumScrollPosition(hWnd));
+
+    SCROLLINFO info{};
+    info.cbSize = sizeof(info);
+    info.fMask  = SIF_RANGE | SIF_PAGE | SIF_POS;
+    info.nMin   = 0;
+    info.nMax   = std::max(0, g_contentHeight + 2 * kTextMargin - 1);
+    info.nPage  = static_cast<UINT>(std::max(0L, client.bottom - client.top));
+    info.nPos   = g_scrollPosition;
+
+    SetScrollInfo(hWnd, SB_VERT, &info, TRUE);
+}
+
+/**
+ * @brief Scrolls the view to an absolute position.
+ *
+ * Moves the existing pixels with @c ScrollWindowEx and repaints only the
+ * newly exposed strip, which keeps scrolling free of flicker.
+ *
+ * @param hWnd     Handle to the main window.
+ * @param position Desired topmost pixel; clamped to the valid range.
+ */
+void ScrollTo(HWND hWnd, int position)
+{
+    position = std::clamp(position, 0, MaximumScrollPosition(hWnd));
+    if (position == g_scrollPosition)
+    {
+        return;
+    }
+
+    const int delta = g_scrollPosition - position;
+    g_scrollPosition = position;
+
+    ScrollWindowEx(hWnd, 0, delta, nullptr, nullptr, nullptr, nullptr, SW_INVALIDATE | SW_ERASE);
+    SetScrollPos(hWnd, SB_VERT, g_scrollPosition, TRUE);
+    UpdateWindow(hWnd);
 }
 
 /**
