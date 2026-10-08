@@ -1,0 +1,122 @@
+/**
+ * @file ClipboardImage.h
+ * @brief Reading images from the clipboard or from files, and drawing them.
+ *
+ * Images arrive on the clipboard as @c CF_DIB, @c CF_DIBV5 or @c CF_BITMAP,
+ * and many applications (browsers, Office, ShareX, Snipping Tool) add the
+ * registered format "PNG". PNG is preferred, because it is lossless and
+ * carries real transparency. Windows synthesizes the three standard formats
+ * from each other, so reading the packed DIB formats covers all of them. The content is converted once into a 32 bpp
+ * DIB section, which makes painting independent of the source format
+ * (palettes, bit fields, RLE, bottom-up or top-down rows).
+ *
+ * Image files are decoded with the Windows Imaging Component, so every
+ * format with an installed WIC codec works (PNG, JPEG, GIF, BMP, TIFF, ICO,
+ * JPEG XR, DDS and, with the store extensions, HEIF, WebP, AVIF and camera
+ * RAW formats).
+ */
+
+#pragma once
+
+#include <windows.h>
+#include <filesystem>
+#include <string>
+
+/**
+ * @brief Format details of an image file, as reported by WIC.
+ */
+struct ImageFileInfo
+{
+    std::wstring codec;        ///< Friendly name of the decoder, e.g. "PNG Decoder".
+    std::wstring mimeTypes;    ///< MIME types of the container format.
+    std::wstring pixelFormat;  ///< Friendly name of the stored pixel format.
+    SIZE         size{};       ///< Stored size of the first frame in pixels.
+    UINT         frames = 0;   ///< Number of frames (pages, animation frames).
+    double       dpiX = 0.0;   ///< Horizontal resolution.
+    double       dpiY = 0.0;   ///< Vertical resolution.
+    UINT         orientation = 1;  ///< EXIF orientation, 1 means upright.
+};
+
+/**
+ * @brief Owns a copy of the image currently held by the clipboard.
+ *
+ * Move-only; the bitmap is released when the object is destroyed or reset.
+ */
+class ClipboardImage
+{
+public:
+    ClipboardImage() noexcept = default;
+    ~ClipboardImage();
+
+    ClipboardImage(const ClipboardImage&)            = delete;
+    ClipboardImage& operator=(const ClipboardImage&) = delete;
+    ClipboardImage(ClipboardImage&& other) noexcept;
+    ClipboardImage& operator=(ClipboardImage&& other) noexcept;
+
+    /**
+     * @brief Reads the image from the clipboard, which must already be open.
+     *
+     * Tries the formats in this order, moving on when one cannot be decoded:
+     * "PNG" / "image/png" (decoded with WIC), @c CF_DIBV5 when an application
+     * placed it natively, @c CF_DIB, and finally @c CF_DIBV5 even when
+     * synthesized. Transparent pixels are composited onto @p background, so
+     * the result can be drawn with plain GDI. COM must be initialized on the
+     * calling thread for the PNG path.
+     *
+     * @param background Colour transparent areas are blended with.
+     * @param[out] source Receives the name of the format that was used; may
+     *                   be @c nullptr.
+     * @return The image, or an empty object if the clipboard holds none or it
+     *         could not be decoded.
+     */
+    [[nodiscard]] static ClipboardImage FromClipboard(COLORREF background, std::wstring* source = nullptr);
+
+    /**
+     * @brief Decodes the first frame of an image file.
+     *
+     * The EXIF orientation is applied, so photos appear upright. Images
+     * larger than the internal pixel limit are scaled down while decoding.
+     * COM must be initialized on the calling thread.
+     *
+     * @param path       File to decode.
+     * @param background Colour transparent areas are blended with.
+     * @param[out] info  Receives the format details on success; may be
+     *                   @c nullptr.
+     * @return The image, or an empty object if no installed codec accepts
+     *         the file.
+     */
+    [[nodiscard]] static ClipboardImage FromFile(const std::filesystem::path& path, COLORREF background,
+                                                 ImageFileInfo* info = nullptr);
+
+    /// @brief Releases the bitmap.
+    void Reset() noexcept;
+
+    /// @brief Returns @c true if no image is held.
+    [[nodiscard]] bool Empty() const noexcept { return m_bitmap == nullptr; }
+
+    /// @brief Original size of the image in pixels.
+    [[nodiscard]] SIZE Size() const noexcept { return m_size; }
+
+    /**
+     * @brief Size the image is displayed at within a given width.
+     *
+     * Large images are scaled down proportionally, small ones are never
+     * enlarged.
+     *
+     * @param maxWidth Available width in pixels.
+     * @return The display size; {0, 0} if empty.
+     */
+    [[nodiscard]] SIZE FitToWidth(int maxWidth) const noexcept;
+
+    /**
+     * @brief Draws the image scaled into a rectangle.
+     *
+     * @param hdc  Target device context.
+     * @param dest Destination rectangle.
+     */
+    void Draw(HDC hdc, const RECT& dest) const;
+
+private:
+    HBITMAP m_bitmap = nullptr;  ///< 32 bpp top-down DIB section.
+    SIZE    m_size{};            ///< Size of @c m_bitmap in pixels.
+};
