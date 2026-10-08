@@ -223,6 +223,9 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="ClipboardImage.h" />
+    <ClInclude Include="ContentView.h" />
+    <ClInclude Include="FileInspector.h" />
     <ClInclude Include="ClipWatch.h" />
     <ClInclude Include="framework.h" />
     <ClInclude Include="Json.h" />
@@ -234,6 +237,9 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
     <ClInclude Include="WindowState.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="ClipboardImage.cpp" />
+    <ClCompile Include="ContentView.cpp" />
+    <ClCompile Include="FileInspector.cpp" />
     <ClCompile Include="ClipWatch.cpp" />
     <ClCompile Include="Json.cpp" />
     <ClCompile Include="Log.cpp" />
@@ -294,4 +300,4 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
-</Project>
+</Project>
