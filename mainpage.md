@@ -37,13 +37,47 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 - Zeigt alles untereinander im Client-Bereich des Hauptfensters an; Bilder
   werden auf die Fensterbreite verkleinert, nie vergrößert.
 
+## Fenster, Toolbar und Selektion
+
+- Beliebig viele Fenster; die Anwendung endet mit dem letzten. Das zuletzt
+  geschlossene Fenster bestimmt die Geometrie für den nächsten Start.
+- Toolbar und Menü:
+  | Befehl | Kürzel | Wirkung |
+  |---|---|---|
+  | Monitor clipboard | Ctrl+M | Überwachung dieses Fensters an/aus; beim Einschalten wird der aktuelle Inhalt geholt. Pausierte Fenster tragen „– paused“ im Titel. |
+  | New window | Ctrl+N | Öffnet ein weiteres, um eine Titelleiste versetztes Fenster. |
+  | Copy | Ctrl+C, Ctrl+Ins | Kopiert die Selektion. |
+  | Select all | Ctrl+A | Markiert den ganzen Text. |
+  | Close window | Ctrl+W | Schließt dieses Fenster. |
+- **Kopieren** schaltet zuerst die Überwachung des Fensters ab, damit es die
+  Quelle weiter zeigt, und legt die Selektion in die Zwischenablage. Überwacht
+  bereits ein anderes Fenster die Zwischenablage, zeigt dieses den kopierten
+  Inhalt (es wird nach vorne geholt, der Fokus bleibt); nur sonst öffnet sich
+  ein versetztes neues Fenster dafür.
+- **Text** wird per Ziehen markiert (auch über mehrere Blöcke, mit
+  Auto-Scroll am Rand), Shift+Klick erweitert, Doppelklick markiert ein Wort,
+  Escape hebt auf. Eigenschaftstabellen werden als `Label<TAB>Wert` kopiert.
+- Auf **Bildern** spannt Ziehen ein Rechteck auf (Größe in Bildpixeln wird
+  angezeigt); kopiert wird der Ausschnitt in Originalauflösung als 24-bpp
+  `CF_DIB`.
+- Quelltexte enthalten nur ASCII; Sonderzeichen in Literalen stehen als
+  `\uXXXX`-Escape, weil MSVC Dateien ohne BOM in der ANSI-Codepage liest.
+- Der Text wird selbst umgebrochen (`ContentView`), weil die Selektion die
+  Position jedes Zeichens braucht: Umbruch an Leerzeichen, Tabs, `-`, `\`,
+  `/`, `,` und `;`; überlange Wörter werden hart umgebrochen.
+- Die Toolbar-Symbole stammen aus *Segoe Fluent Icons* bzw. *Segoe MDL2
+  Assets* und sind damit DPI-unabhängig; fehlt beides, zeigt sie nur Text.
+
 ## Aufbau
 
 | Datei | Beschreibung |
 |---|---|
-| [ClipWatch.cpp](@ref ClipWatch.cpp) | Enthält den Einstiegspunkt `wWinMain`, die Fensterprozedur `WndProc` sowie die Hilfsfunktion `GetClipboardTextContent`. |
+| [ClipWatch.cpp](@ref ClipWatch.cpp) | Einstiegspunkt `wWinMain` mit Nachrichtenschleife und der About-Dialog. |
+| MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
+| ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
+| Clipboard.h / .cpp | Lesen und Schreiben der Zwischenablage, Formatliste und blockierender Prozess fürs Log. |
 | ClipboardImage.h / .cpp | Klasse `ClipboardImage`: liest Bilder aus der Zwischenablage oder per WIC aus Dateien und zeichnet sie skaliert. |
-| ContentView.h / .cpp | `ContentBlock` und `ContentView`: Layout und Zeichnen von Text, Überschriften, Monospace, Eigenschaftstabellen und Bildern. |
+| ContentView.h / .cpp | `ContentBlock` und `ContentView`: Layout, Zeichnen, Hit-Testing und Selektion von Text, Überschriften, Monospace, Eigenschaftstabellen und Bildern. |
 | FileInspector.h / .cpp | `GetClipboardFiles` und `InspectFiles`: untersuchen kopierte Dateien und erzeugen die anzuzeigenden Blöcke. |
 | ClipWatch.h | Zentrale Includes für die Anwendung. |
 | framework.h / pch.h | Precompiled-Header und Windows-Includes. |
@@ -51,8 +85,11 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 
 ## Einstiegspunkt
 
-Die Anwendung startet in `wWinMain`, welches die Fensterklasse registriert,
-das Hauptfenster erzeugt und die Windows-Nachrichtenschleife ausführt.
+Die Anwendung startet in `wWinMain`, welches die Fensterklassen registriert,
+das erste Hauptfenster mit der gespeicherten Geometrie erzeugt und die
+Windows-Nachrichtenschleife ausführt. Tastenkürzel werden an das
+Top-Level-Fenster der Nachricht übersetzt, damit sie auch bei fokussierter
+Toolbar wirken.
 
 ### Wichtige Namespaces, Klassen und Funktionen
 In `Json` ist der ganze JSON - Parser enthalten. Im Namespace `Log` befindet sich
@@ -67,18 +104,41 @@ hide empty members
 
 class "ClipWatch.cpp" as Main <<file>> {
   +wWinMain(hInstance, hPrevInstance, lpCmdLine, nCmdShow) : int
-  +InitInstance(hInstance, nCmdShow) : BOOL
-  +WndProc(hWnd, message, wParam, lParam) : LRESULT
-  +GetClipboardTextContent(hWnd) : std::wstring
-  +SetClipboardTextContent(hWnd, text)
+  +About(hDlg, message, wParam, lParam) : INT_PTR
+}
+
+class MainWindow {
+  +{static} Create(state, showCommand) : HWND
+  +{static} CreateNear(source) : HWND
+  +{static} CloseAll()
+  -SetMonitoring(on)
+  -CopySelection()
+  -RefreshFromClipboard(resetScroll)
+  -StartFileInspection(files)
+}
+
+class ContentWindow {
+  +Replace(first, blocks, resetScroll)
+  +SelectAll()
+  +SelectedText() : wstring
+  +SelectedImage() : ClipboardImage
+}
+
+class "Clipboard.cpp" as Clip <<file>> {
+  +GetClipboardTextContent() : wstring
+  +SetClipboardContent(hWnd, text, image) : bool
+  +ListClipboardFormats() : wstring
+  +DescribeClipboardBlocker() : wstring
 }
 
 class ClipboardImage {
-  +FromClipboard(hWnd, background) : ClipboardImage
+  +FromClipboard(background, source) : ClipboardImage
   +FromFile(path, background, info) : ClipboardImage
   +Empty() : bool
   +Size() : SIZE
   +FitToWidth(maxWidth) : SIZE
+  +Crop(area) : ClipboardImage
+  +CreatePackedDib() : HGLOBAL
   +Draw(hdc, dest)
 }
 
@@ -86,7 +146,12 @@ class ContentView {
   +UpdateFonts()
   +Replace(first, blocks)
   +Layout(hdc, width)
-  +Paint(hdc, origin, clip)
+  +Paint(hdc, origin, clip, active)
+  +HitTest(hdc, point) : Hit
+  +SetTextSelection(anchor, caret)
+  +SetImageSelection(block, from, to)
+  +SelectedText() : wstring
+  +SelectedImage() : ClipboardImage
 }
 
 struct ContentBlock {
@@ -97,7 +162,7 @@ struct ContentBlock {
 }
 
 class "FileInspector.cpp" as Inspector <<file>> {
-  +GetClipboardFiles(hWnd) : ClipboardFiles
+  +GetClipboardFiles() : ClipboardFiles
   +InspectFiles(files, background, stop) : vector<ContentBlock>
 }
 
@@ -170,9 +235,13 @@ namespace Log {
   ScopeTimer --> Text
 }
 
-Main ..> ContentView : Layout / Paint
-Main ..> Inspector : Worker-Thread
-Main ..> WindowState : lädt / speichert
+Main ..> MainWindow : Create()
+MainWindow *-- ContentWindow
+ContentWindow *-- ContentView
+MainWindow ..> Clip : lesen / schreiben
+MainWindow ..> Inspector : Worker-Thread
+Main ..> WindowState : lädt
+MainWindow ..> WindowState : speichert / versetzt
 Main ..> Log.Entry : LOG_MESSAGE(...)
 WindowState ..> Json.ParseResult : ParseFile()
 WindowState ..> Json.Value : GetInt/GetBoolean/Set
@@ -199,6 +268,20 @@ WindowState ..> Json.Value : GetInt/GetBoolean/Set
 ## Build
 
 Das Projekt wird mit Visual Studio über `ClipWatch.vcxproj` gebaut.
+
+Die Dokumentation erzeugt Doxygen als Custom-Build-Schritt aus
+`ClipWatch.dox`. Diagramme stehen als ```` ```plantuml ````-Blöcke direkt in
+Markdown; Doxygen rendert sie seit 1.9.8 selbst als Bild (der VS-Code-Preview
+ebenfalls). Voraussetzungen:
+
+- `PLANTUML_JAR_PATH` zeigt auf `Tools/plantuml-java8-SNAPSHOT.jar`
+  (relativ zum Projektverzeichnis, aus dem der Custom Build Doxygen startet).
+  Ist der Pfad falsch, meldet Doxygen einen Fehler, schaltet PlantUML ab und
+  zeigt die Blöcke als Quelltext.
+- `java` ist im `PATH` oder `JAVA_HOME` ist gesetzt.
+- Nach `@startuml` darf ein Name stehen (`@startuml ClipWatch-Classes`), er
+  wird zum Dateinamen des Bildes. Andere Diagrammarten wie `@startjson`
+  funktionieren im selben Block.
 
 ## Repository
 
