@@ -109,6 +109,25 @@ public:
     [[nodiscard]] SIZE FitToWidth(int maxWidth) const noexcept;
 
     /**
+     * @brief Copies a part of the image into a new one.
+     *
+     * @param area Rectangle in image pixels; clipped to the image.
+     * @return The part, or an empty object if the area is empty.
+     */
+    [[nodiscard]] ClipboardImage Crop(const RECT& area) const;
+
+    /**
+     * @brief Encodes the image as a packed 24 bpp DIB for @c CF_DIB.
+     *
+     * 24 bpp because transparency has already been blended away, and readers
+     * disagree about how to treat the unused byte of 32 bpp DIBs.
+     *
+     * @return A movable global memory block; the caller owns it until
+     *         @c SetClipboardData succeeds. @c nullptr on failure.
+     */
+    [[nodiscard]] HGLOBAL CreatePackedDib() const;
+
+    /**
      * @brief Draws the image scaled into a rectangle.
      *
      * @param hdc  Target device context.

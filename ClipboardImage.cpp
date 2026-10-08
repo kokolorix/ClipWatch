@@ -719,6 +719,97 @@ SIZE ClipboardImage::FitToWidth(int maxWidth) const noexcept
     return { maxWidth, std::max(1L, height) };
 }
 
+ClipboardImage ClipboardImage::Crop(const RECT& area) const
+{
+    ClipboardImage part;
+
+    RECT bounds{ 0, 0, m_size.cx, m_size.cy };
+    RECT clipped{};
+    if (Empty() || !IntersectRect(&clipped, &area, &bounds))
+    {
+        return part;
+    }
+
+    const int width = clipped.right - clipped.left;
+    const int height = clipped.bottom - clipped.top;
+
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateTopDownDib(width, height, bits);
+    if (bitmap == nullptr)
+    {
+        return part;
+    }
+
+    HDC sourceDc = CreateCompatibleDC(nullptr);
+    HDC targetDc = CreateCompatibleDC(nullptr);
+    if (sourceDc != nullptr && targetDc != nullptr)
+    {
+        HGDIOBJ previousSource = SelectObject(sourceDc, m_bitmap);
+        HGDIOBJ previousTarget = SelectObject(targetDc, bitmap);
+        BitBlt(targetDc, 0, 0, width, height, sourceDc, clipped.left, clipped.top, SRCCOPY);
+        SelectObject(targetDc, previousTarget);
+        SelectObject(sourceDc, previousSource);
+    }
+    if (sourceDc != nullptr)
+    {
+        DeleteDC(sourceDc);
+    }
+    if (targetDc != nullptr)
+    {
+        DeleteDC(targetDc);
+    }
+
+    part.m_bitmap = bitmap;
+    part.m_size = { width, height };
+    return part;
+}
+
+HGLOBAL ClipboardImage::CreatePackedDib() const
+{
+    if (Empty())
+    {
+        return nullptr;
+    }
+
+    BITMAPINFOHEADER header{};
+    header.biSize        = sizeof(header);
+    header.biWidth       = m_size.cx;
+    header.biHeight      = m_size.cy;  // bottom-up, the most compatible layout
+    header.biPlanes      = 1;
+    header.biBitCount    = 24;
+    header.biCompression = BI_RGB;
+
+    const std::uint64_t stride = Stride(static_cast<std::uint64_t>(m_size.cx), 24);
+    const std::uint64_t bitsSize = stride * static_cast<std::uint64_t>(m_size.cy);
+    header.biSizeImage = static_cast<DWORD>(bitsSize);
+
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(sizeof(header) + bitsSize));
+    if (memory == nullptr)
+    {
+        return nullptr;
+    }
+
+    bool converted = false;
+    if (auto* bytes = static_cast<std::uint8_t*>(GlobalLock(memory)))
+    {
+        std::memcpy(bytes, &header, sizeof(header));
+        if (HDC screen = GetDC(nullptr))
+        {
+            converted = GetDIBits(screen, m_bitmap, 0, static_cast<UINT>(m_size.cy), bytes + sizeof(header),
+                                  reinterpret_cast<BITMAPINFO*>(bytes), DIB_RGB_COLORS) != 0;
+            ReleaseDC(nullptr, screen);
+        }
+        GlobalUnlock(memory);
+    }
+
+    if (!converted)
+    {
+        GlobalFree(memory);
+        return nullptr;
+    }
+    return memory;
+}
+
 void ClipboardImage::Draw(HDC hdc, const RECT& dest) const
 {
     if (Empty())
