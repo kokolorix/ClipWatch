@@ -1,0 +1,1626 @@
+/**
+ * @file FileInspector.cpp
+ * @brief Implementation of the clipboard file inspection.
+ */
+
+#include "pch.h"
+#include "FileInspector.h"
+#include "Log.h"
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <propsys.h>
+#include <propvarutil.h>
+#include <winver.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+#pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "Shlwapi.lib")
+#pragma comment(lib, "Propsys.lib")
+#pragma comment(lib, "Version.lib")
+#pragma comment(lib, "Ole32.lib")
+
+using Microsoft::WRL::ComPtr;
+using namespace std::string_view_literals;
+
+namespace fs = std::filesystem;
+
+namespace
+{
+    /// Bytes read from the start of a file: text preview and signature check.
+    constexpr std::size_t kMaxReadBytes = 256 * 1024;
+
+    /// Part of the read bytes the text detection looks at.
+    constexpr std::size_t kTextSampleBytes = 64 * 1024;
+
+    /// Bytes from the end of a file, enough for a ZIP end record with comment.
+    constexpr std::size_t kTailBytes = 64 * 1024 + 22;
+
+    /// Length of the hex dump of unrecognized files.
+    constexpr std::size_t kHexDumpBytes = 256;
+
+    /// Files described in detail; the rest are only listed.
+    constexpr std::size_t kMaxDetailedFiles = 20;
+
+    /// Shell property values are cut off after this many characters.
+    constexpr std::size_t kMaxPropertyLength = 512;
+
+    /// Folder entries counted before giving up.
+    constexpr std::size_t kMaxDirectoryEntries = 100000;
+
+    using Bytes = std::vector<std::uint8_t>;
+    using Properties = std::vector<ContentBlock::Property>;
+
+    // ------------------------------------------------------------------
+    // Small helpers
+    // ------------------------------------------------------------------
+
+    /// Closes a file handle when it goes out of scope.
+    struct HandleCloser
+    {
+        void operator()(HANDLE handle) const noexcept
+        {
+            if (handle != INVALID_HANDLE_VALUE && handle != nullptr)
+            {
+                CloseHandle(handle);
+            }
+        }
+    };
+    using UniqueHandle = std::unique_ptr<void, HandleCloser>;
+
+    /// Frees memory allocated by COM when it goes out of scope.
+    struct CoTaskMemDeleter
+    {
+        void operator()(void* memory) const noexcept { CoTaskMemFree(memory); }
+    };
+    using CoTaskString = std::unique_ptr<wchar_t, CoTaskMemDeleter>;
+
+    /// @brief Bounds checked read of a little endian value.
+    template <typename T>
+    bool ReadValue(const Bytes& data, std::size_t offset, T& value) noexcept
+    {
+        if (offset > data.size() || data.size() - offset < sizeof(T))
+        {
+            return false;
+        }
+        std::memcpy(&value, data.data() + offset, sizeof(T));
+        return true;
+    }
+
+    /// @brief Returns @c true if @p magic is found at @p offset.
+    bool Matches(const Bytes& data, std::size_t offset, std::string_view magic) noexcept
+    {
+        return offset <= data.size() && data.size() - offset >= magic.size() &&
+               std::memcmp(data.data() + offset, magic.data(), magic.size()) == 0;
+    }
+
+    /// @brief Printable ASCII text taken from the data, for four character codes.
+    std::wstring AsciiAt(const Bytes& data, std::size_t offset, std::size_t length)
+    {
+        std::wstring text;
+        for (std::size_t i = offset; i < offset + length && i < data.size(); ++i)
+        {
+            const auto c = data[i];
+            text += (c >= 0x20 && c < 0x7F) ? static_cast<wchar_t>(c) : L'.';
+        }
+        return text;
+    }
+
+    /// @brief System message for a Win32 error code.
+    std::wstring ErrorText(DWORD error)
+    {
+        LPWSTR buffer = nullptr;
+        const DWORD length = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                                            FORMAT_MESSAGE_IGNORE_INSERTS,
+                                            nullptr, error, 0, reinterpret_cast<LPWSTR>(&buffer), 0, nullptr);
+        std::wstring text = length != 0 ? std::wstring(buffer, length) : std::wstring();
+        LocalFree(buffer);
+
+        while (!text.empty() && (text.back() == L'\r' || text.back() == L'\n' || text.back() == L' '))
+        {
+            text.pop_back();
+        }
+        return text.empty() ? std::format(L"Error {}", error) : std::format(L"{} (error {})", text, error);
+    }
+
+    /// @brief Number with the user's thousands separator.
+    std::wstring GroupDigits(std::uint64_t value)
+    {
+        wchar_t separator[8] = L",";
+        GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_STHOUSAND, separator, ARRAYSIZE(separator));
+
+        std::wstring digits = std::to_wstring(value);
+        std::wstring result;
+        for (std::size_t i = 0; i < digits.size(); ++i)
+        {
+            if (i > 0 && (digits.size() - i) % 3 == 0)
+            {
+                result += separator;
+            }
+            result += digits[i];
+        }
+        return result;
+    }
+
+    /// @brief "1'234'567 bytes (1.17 MB)".
+    std::wstring FormatSize(std::uint64_t bytes)
+    {
+        std::wstring text = GroupDigits(bytes) + (bytes == 1 ? L" byte" : L" bytes");
+        if (bytes >= 1024)
+        {
+            wchar_t shortSize[64]{};
+            if (SUCCEEDED(StrFormatByteSizeEx(bytes, SFBS_FLAGS_ROUND_TO_NEAREST_DISPLAYED_DIGIT,
+                                              shortSize, ARRAYSIZE(shortSize))))
+            {
+                text += L" (" + std::wstring(shortSize) + L")";
+            }
+        }
+        return text;
+    }
+
+    /// @brief Local date and time in the user's short format; empty for 0.
+    std::wstring FormatFileTime(const FILETIME& time)
+    {
+        if (time.dwLowDateTime == 0 && time.dwHighDateTime == 0)
+        {
+            return {};
+        }
+
+        SYSTEMTIME utc{};
+        SYSTEMTIME local{};
+        if (!FileTimeToSystemTime(&time, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local))
+        {
+            return {};
+        }
+
+        wchar_t date[80]{};
+        wchar_t clock[80]{};
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_SHORTDATE, &local, nullptr, date, ARRAYSIZE(date), nullptr);
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &local, nullptr, clock, ARRAYSIZE(clock));
+        return std::wstring(date) + L" " + clock;
+    }
+
+    /// @brief Seconds since 1970 (as in PE headers) in local time.
+    std::wstring FormatUnixTime(std::uint32_t seconds)
+    {
+        const std::uint64_t ticks = (static_cast<std::uint64_t>(seconds) + 11644473600ull) * 10000000ull;
+        FILETIME time{ static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32) };
+        return FormatFileTime(time);
+    }
+
+    /// @brief Names of the set file attributes.
+    std::wstring FormatAttributes(DWORD attributes)
+    {
+        static constexpr std::pair<DWORD, const wchar_t*> kNames[] = {
+            { FILE_ATTRIBUTE_READONLY,            L"Read-only" },
+            { FILE_ATTRIBUTE_HIDDEN,              L"Hidden" },
+            { FILE_ATTRIBUTE_SYSTEM,              L"System" },
+            { FILE_ATTRIBUTE_DIRECTORY,           L"Directory" },
+            { FILE_ATTRIBUTE_ARCHIVE,             L"Archive" },
+            { FILE_ATTRIBUTE_TEMPORARY,           L"Temporary" },
+            { FILE_ATTRIBUTE_SPARSE_FILE,         L"Sparse" },
+            { FILE_ATTRIBUTE_REPARSE_POINT,       L"Reparse point" },
+            { FILE_ATTRIBUTE_COMPRESSED,          L"Compressed" },
+            { FILE_ATTRIBUTE_OFFLINE,             L"Offline" },
+            { FILE_ATTRIBUTE_NOT_CONTENT_INDEXED, L"Not indexed" },
+            { FILE_ATTRIBUTE_ENCRYPTED,           L"Encrypted" },
+            { 0x00080000 /* PINNED */,            L"Always keep on this device" },
+            { 0x00100000 /* UNPINNED */,          L"Free up space" },
+            { 0x00400000 /* RECALL_ON_DATA_ACCESS */, L"Online-only" },
+        };
+
+        std::wstring text;
+        for (const auto& [flag, name] : kNames)
+        {
+            if ((attributes & flag) != 0)
+            {
+                if (!text.empty())
+                {
+                    text += L", ";
+                }
+                text += name;
+            }
+        }
+        return text.empty() ? L"Normal" : text;
+    }
+
+    /// @brief Appends a property unless the value is empty.
+    void Add(Properties& properties, std::wstring label, std::wstring value)
+    {
+        if (!value.empty())
+        {
+            properties.emplace_back(std::move(label), std::move(value));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // File access
+    // ------------------------------------------------------------------
+
+    /// @brief Opens a file for reading without locking others out.
+    UniqueHandle OpenForReading(const fs::path& path)
+    {
+        HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        return UniqueHandle(handle == INVALID_HANDLE_VALUE ? nullptr : handle);
+    }
+
+    /// @brief Reads up to @p count bytes at @p offset; @p error is set on failure.
+    bool ReadBytes(HANDLE file, std::uint64_t offset, std::size_t count, Bytes& data, DWORD& error)
+    {
+        data.assign(count, 0);
+
+        LARGE_INTEGER position{};
+        position.QuadPart = static_cast<LONGLONG>(offset);
+        if (!SetFilePointerEx(file, position, nullptr, FILE_BEGIN))
+        {
+            error = GetLastError();
+            data.clear();
+            return false;
+        }
+
+        std::size_t total = 0;
+        while (total < count)
+        {
+            DWORD read = 0;
+            const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(count - total, 1 << 20));
+            if (!ReadFile(file, data.data() + total, chunk, &read, nullptr))
+            {
+                error = GetLastError();
+                data.resize(total);
+                return false;
+            }
+            if (read == 0)
+            {
+                break;
+            }
+            total += read;
+        }
+
+        data.resize(total);
+        return true;
+    }
+
+    // ------------------------------------------------------------------
+    // Text detection
+    // ------------------------------------------------------------------
+
+    /// Encodings the text detection distinguishes.
+    enum class Encoding
+    {
+        None,     ///< Not text.
+        Utf8Bom,
+        Utf8,
+        Ascii,
+        Utf16Le,
+        Utf16Be,
+        Ansi
+    };
+
+    /**
+     * @brief Checks for well formed UTF-8.
+     *
+     * @param data      Bytes to check.
+     * @param truncated The data is the start of a longer file, so a sequence
+     *                  cut off at the end is not an error.
+     * @param[out] ascii Set if all bytes are below 0x80.
+     */
+    bool IsUtf8(std::span<const std::uint8_t> data, bool truncated, bool& ascii)
+    {
+        ascii = true;
+        std::size_t i = 0;
+        while (i < data.size())
+        {
+            const std::uint8_t lead = data[i];
+            if (lead < 0x80)
+            {
+                ++i;
+                continue;
+            }
+            ascii = false;
+
+            std::size_t length = 0;
+            std::uint32_t minimum = 0;
+            std::uint32_t code = 0;
+            if ((lead & 0xE0) == 0xC0)      { length = 2; minimum = 0x80;    code = lead & 0x1F; }
+            else if ((lead & 0xF0) == 0xE0) { length = 3; minimum = 0x800;   code = lead & 0x0F; }
+            else if ((lead & 0xF8) == 0xF0) { length = 4; minimum = 0x10000; code = lead & 0x07; }
+            else                            { return false; }
+
+            if (i + length > data.size())
+            {
+                return truncated;
+            }
+
+            for (std::size_t k = 1; k < length; ++k)
+            {
+                if ((data[i + k] & 0xC0) != 0x80)
+                {
+                    return false;
+                }
+                code = (code << 6) | (data[i + k] & 0x3F);
+            }
+
+            if (code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
+            {
+                return false;
+            }
+            i += length;
+        }
+        return true;
+    }
+
+    /// @brief Decides from the content whether a file is text, and how encoded.
+    Encoding DetectEncoding(const Bytes& data, bool truncated)
+    {
+        if (Matches(data, 0, "\xFF\xFE\x00\x00"sv) || Matches(data, 0, "\x00\x00\xFE\xFF"sv))
+        {
+            return Encoding::None;  // UTF-32, rare enough to be shown as binary.
+        }
+        if (Matches(data, 0, "\xEF\xBB\xBF"sv)) return Encoding::Utf8Bom;
+        if (Matches(data, 0, "\xFF\xFE"sv))     return Encoding::Utf16Le;
+        if (Matches(data, 0, "\xFE\xFF"sv))     return Encoding::Utf16Be;
+
+        const std::size_t sample = std::min(data.size(), kTextSampleBytes);
+        if (sample == 0)
+        {
+            return Encoding::Ascii;
+        }
+
+        // UTF-16 without BOM: Latin text has a zero in every other byte.
+        if (sample >= 4)
+        {
+            std::size_t evenZeros = 0;
+            std::size_t oddZeros = 0;
+            for (std::size_t i = 0; i + 1 < sample; i += 2)
+            {
+                evenZeros += data[i] == 0;
+                oddZeros  += data[i + 1] == 0;
+            }
+            const std::size_t pairs = sample / 2;
+            if (oddZeros > pairs * 3 / 10 && evenZeros < pairs / 20) return Encoding::Utf16Le;
+            if (evenZeros > pairs * 3 / 10 && oddZeros < pairs / 20) return Encoding::Utf16Be;
+        }
+
+        // Binary data has zeros and control characters that text lacks.
+        std::size_t controls = 0;
+        for (std::size_t i = 0; i < sample; ++i)
+        {
+            const std::uint8_t c = data[i];
+            if (c == 0)
+            {
+                return Encoding::None;
+            }
+            if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v' && c != 0x1B) ||
+                c == 0x7F)
+            {
+                ++controls;
+            }
+        }
+        if (controls * 100 > sample)
+        {
+            return Encoding::None;
+        }
+
+        bool ascii = false;
+        if (IsUtf8({ data.data(), data.size() }, truncated, ascii))
+        {
+            return ascii ? Encoding::Ascii : Encoding::Utf8;
+        }
+        return Encoding::Ansi;
+    }
+
+    /// @brief Display name of an encoding.
+    std::wstring EncodingName(Encoding encoding)
+    {
+        switch (encoding)
+        {
+        case Encoding::Utf8Bom: return L"UTF-8 with BOM";
+        case Encoding::Utf8:    return L"UTF-8";
+        case Encoding::Ascii:   return L"ASCII (7-bit, also valid UTF-8)";
+        case Encoding::Utf16Le: return L"UTF-16 LE";
+        case Encoding::Utf16Be: return L"UTF-16 BE";
+        case Encoding::Ansi:    return std::format(L"ANSI, code page {}", GetACP());
+        default:                return {};
+        }
+    }
+
+    /// @brief Converts the bytes to UTF-16, dropping a BOM and a cut off tail.
+    std::wstring DecodeText(const Bytes& data, Encoding encoding, bool truncated)
+    {
+        std::size_t begin = 0;
+        std::size_t end = data.size();
+
+        switch (encoding)
+        {
+        case Encoding::Utf16Le:
+        case Encoding::Utf16Be:
+        {
+            if (Matches(data, 0, "\xFF\xFE"sv) || Matches(data, 0, "\xFE\xFF"sv))
+            {
+                begin = 2;
+            }
+            end -= (end - begin) % 2;
+
+            std::wstring text;
+            text.reserve((end - begin) / 2);
+            for (std::size_t i = begin; i < end; i += 2)
+            {
+                const auto first = static_cast<wchar_t>(data[i]);
+                const auto second = static_cast<wchar_t>(data[i + 1]);
+                text += encoding == Encoding::Utf16Le ? static_cast<wchar_t>(first | (second << 8))
+                                                      : static_cast<wchar_t>((first << 8) | second);
+            }
+            return text;
+        }
+
+        case Encoding::Utf8Bom:
+        case Encoding::Utf8:
+        case Encoding::Ascii:
+        {
+            if (encoding == Encoding::Utf8Bom)
+            {
+                begin = 3;
+            }
+            if (truncated)
+            {
+                // Drop a sequence the read limit cut in half.
+                std::size_t k = end;
+                while (k > begin && end - k < 4 && (data[k - 1] & 0xC0) == 0x80)
+                {
+                    --k;
+                }
+                if (k > begin && data[k - 1] >= 0xC0)
+                {
+                    const std::uint8_t lead = data[k - 1];
+                    const std::size_t length = (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : 4;
+                    if (end - (k - 1) < length)
+                    {
+                        end = k - 1;
+                    }
+                }
+            }
+            break;
+        }
+
+        default:
+            break;
+        }
+
+        if (end <= begin)
+        {
+            return {};
+        }
+
+        const UINT codePage = encoding == Encoding::Ansi ? CP_ACP : CP_UTF8;
+        const auto* bytes = reinterpret_cast<const char*>(data.data() + begin);
+        const int size = static_cast<int>(end - begin);
+
+        const int length = MultiByteToWideChar(codePage, 0, bytes, size, nullptr, 0);
+        std::wstring text(static_cast<std::size_t>(std::max(0, length)), L'\0');
+        if (length > 0)
+        {
+            MultiByteToWideChar(codePage, 0, bytes, size, text.data(), length);
+        }
+        return text;
+    }
+
+    /// @brief Line count and line ending style of a text.
+    void DescribeLines(const std::wstring& text, bool truncated, Properties& properties)
+    {
+        std::size_t crlf = 0;
+        std::size_t lf = 0;
+        std::size_t cr = 0;
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] == L'\r')
+            {
+                if (i + 1 < text.size() && text[i + 1] == L'\n')
+                {
+                    ++crlf;
+                    ++i;
+                }
+                else
+                {
+                    ++cr;
+                }
+            }
+            else if (text[i] == L'\n')
+            {
+                ++lf;
+            }
+        }
+
+        std::wstring endings;
+        auto append = [&](std::size_t count, const wchar_t* name)
+        {
+            if (count != 0)
+            {
+                endings += (endings.empty() ? L"" : L", ") + std::wstring(name) +
+                           std::format(L" ({})", GroupDigits(count));
+            }
+        };
+        append(crlf, L"CRLF (Windows)");
+        append(lf, L"LF (Unix)");
+        append(cr, L"CR (classic Mac)");
+        if ((crlf != 0) + (lf != 0) + (cr != 0) > 1)
+        {
+            endings = L"Mixed: " + endings;
+        }
+
+        const std::size_t breaks = crlf + lf + cr;
+        const bool endsWithBreak = !text.empty() && (text.back() == L'\n' || text.back() == L'\r');
+        const std::size_t lines = text.empty() ? 0 : breaks + (endsWithBreak ? 0 : 1);
+
+        Add(properties, L"Lines", GroupDigits(lines) + (truncated ? L" in the part shown" : L""));
+        Add(properties, L"Line endings", endings.empty() ? L"None (single line)" : endings);
+    }
+
+    // ------------------------------------------------------------------
+    // Format detection from the file signature
+    // ------------------------------------------------------------------
+
+    /// A "magic number" identifying a file format.
+    struct Signature
+    {
+        std::size_t      offset;
+        std::string_view magic;
+        const wchar_t*   description;
+    };
+
+    /// Binary formats recognizable by a fixed byte sequence. More specific
+    /// entries come first. Formats with a WIC codec never get this far.
+    constexpr Signature kSignatures[] = {
+        { 0,      "!<arch>\ndebian"sv,                      L"Debian package (.deb)" },
+        { 0,      "!<arch>\n"sv,                            L"ar archive / static library (.lib, .a)" },
+        { 0,      "7z\xBC\xAF\x27\x1C"sv,                   L"7-Zip archive" },
+        { 0,      "Rar!\x1A\x07\x01\x00"sv,                 L"RAR archive (version 5)" },
+        { 0,      "Rar!\x1A\x07\x00"sv,                     L"RAR archive (version 4)" },
+        { 0,      "\x1F\x8B"sv,                             L"gzip compressed data" },
+        { 0,      "BZh"sv,                                  L"bzip2 compressed data" },
+        { 0,      "\xFD" "7zXZ\x00"sv,                      L"xz compressed data" },
+        { 0,      "\x28\xB5\x2F\xFD"sv,                     L"Zstandard compressed data" },
+        { 0,      "\x04\x22\x4D\x18"sv,                     L"LZ4 compressed data" },
+        { 0,      "\x1F\x9D"sv,                             L"compress (.Z) data" },
+        { 257,    "ustar"sv,                                L"tar archive" },
+        { 0,      "MSCF"sv,                                 L"Microsoft Cabinet archive (.cab)" },
+        { 0,      "MSWIM\x00\x00\x00"sv,                    L"Windows Imaging Format (.wim)" },
+        { 0,      "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"sv,     L"OLE compound document (legacy Office, MSI, MSG, ...)" },
+        { 0,      "%PDF-"sv,                                L"PDF document" },
+        { 0,      "AT&TFORM"sv,                             L"DjVu document" },
+        { 0,      "ITSF"sv,                                 L"Compiled HTML Help (.chm)" },
+        { 0,      "L\x00\x00\x00\x01\x14\x02\x00"sv,        L"Windows shortcut (.lnk)" },
+        { 0,      "regf"sv,                                 L"Windows registry hive" },
+        { 0,      "Microsoft C/C++ MSF 7.00\r\n\x1A" "DS"sv, L"Program database (.pdb, MSF 7.0)" },
+        { 0,      "\xCA\xFE\xBA\xBE"sv,                     L"Java class file or Mach-O universal binary" },
+        { 0,      "\xFE\xED\xFA\xCE"sv,                     L"Mach-O binary (32-bit, big endian)" },
+        { 0,      "\xCE\xFA\xED\xFE"sv,                     L"Mach-O binary (32-bit)" },
+        { 0,      "\xFE\xED\xFA\xCF"sv,                     L"Mach-O binary (64-bit, big endian)" },
+        { 0,      "\xCF\xFA\xED\xFE"sv,                     L"Mach-O binary (64-bit)" },
+        { 0,      "\x00" "asm"sv,                           L"WebAssembly module" },
+        { 0,      "\xED\xAB\xEE\xDB"sv,                     L"RPM package" },
+        { 0,      "SQLite format 3\x00"sv,                  L"SQLite 3 database" },
+        { 0,      "PAR1"sv,                                 L"Apache Parquet file" },
+        { 0,      "ARROW1"sv,                               L"Apache Arrow file" },
+        { 0,      "ID3"sv,                                  L"MP3 audio (with ID3 tag)" },
+        { 0,      "\xFF\xFB"sv,                             L"MPEG audio layer III (MP3)" },
+        { 0,      "\xFF\xF3"sv,                             L"MPEG audio layer III (MP3)" },
+        { 0,      "\xFF\xF1"sv,                             L"AAC audio (ADTS)" },
+        { 0,      "fLaC"sv,                                 L"FLAC audio" },
+        { 0,      "OggS"sv,                                 L"Ogg container (Vorbis, Opus, Theora)" },
+        { 0,      "MThd"sv,                                 L"MIDI file" },
+        { 0,      "\x1A\x45\xDF\xA3"sv,                     L"Matroska / WebM video" },
+        { 0,      "\x00\x00\x01\xBA"sv,                     L"MPEG program stream video" },
+        { 0,      "FLV\x01"sv,                              L"Flash video (.flv)" },
+        { 0,      "FWS"sv,                                  L"Flash (.swf, uncompressed)" },
+        { 0,      "CWS"sv,                                  L"Flash (.swf, zlib)" },
+        { 0,      "8BPS"sv,                                 L"Adobe Photoshop image (.psd)" },
+        { 0,      "gimp xcf"sv,                             L"GIMP image (.xcf)" },
+        { 128,    "DICM"sv,                                 L"DICOM medical image" },
+        { 0,      "glTF"sv,                                 L"glTF binary 3D model (.glb)" },
+        { 0,      "wOFF"sv,                                 L"WOFF web font" },
+        { 0,      "wOF2"sv,                                 L"WOFF2 web font" },
+        { 0,      "OTTO"sv,                                 L"OpenType font (CFF outlines)" },
+        { 0,      "ttcf"sv,                                 L"TrueType font collection" },
+        { 0,      "\x00\x01\x00\x00\x00"sv,                 L"TrueType font" },
+        { 0,      "vhdxfile"sv,                             L"Hyper-V virtual disk (.vhdx)" },
+        { 0,      "conectix"sv,                             L"Virtual PC disk (.vhd)" },
+        { 0,      "KDMV"sv,                                 L"VMware virtual disk (.vmdk)" },
+        { 0x8001, "CD001"sv,                                L"ISO 9660 CD/DVD image" },
+    };
+
+    /// @brief Name of a PE machine type.
+    std::wstring MachineName(WORD machine)
+    {
+        switch (machine)
+        {
+        case 0x014C: return L"x86";
+        case 0x8664: return L"x64";
+        case 0xAA64: return L"ARM64";
+        case 0xA641: return L"ARM64EC";
+        case 0xA64E: return L"ARM64X";
+        case 0x01C4: return L"ARM (Thumb-2)";
+        case 0x01C0: return L"ARM";
+        case 0x0200: return L"Itanium";
+        case 0x5064: return L"RISC-V 64";
+        default:     return std::format(L"0x{:04X}", machine);
+        }
+    }
+
+    /// @brief Name of a PE subsystem.
+    std::wstring SubsystemName(WORD subsystem)
+    {
+        switch (subsystem)
+        {
+        case 1:  return L"Native (driver or boot-time)";
+        case 2:  return L"Windows GUI";
+        case 3:  return L"Windows console";
+        case 5:  return L"OS/2 console";
+        case 7:  return L"POSIX console";
+        case 9:  return L"Windows CE GUI";
+        case 10: return L"EFI application";
+        case 11: return L"EFI boot service driver";
+        case 12: return L"EFI runtime driver";
+        case 13: return L"EFI ROM";
+        case 14: return L"Xbox";
+        case 16: return L"Windows boot application";
+        default: return std::format(L"{}", subsystem);
+        }
+    }
+
+    /**
+     * @brief Describes a Windows PE image (EXE, DLL, SYS, ...).
+     *
+     * @return The format description, or empty if it is no MZ file.
+     */
+    std::wstring AnalyzePe(const Bytes& data, Properties& details)
+    {
+        IMAGE_DOS_HEADER dos{};
+        if (!ReadValue(data, 0, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE)
+        {
+            return {};
+        }
+
+        const std::size_t peOffset = static_cast<std::size_t>(static_cast<std::uint32_t>(dos.e_lfanew));
+        DWORD signature = 0;
+        IMAGE_FILE_HEADER file{};
+        WORD magic = 0;
+        const std::size_t optionalOffset = peOffset + 4 + sizeof(IMAGE_FILE_HEADER);
+        if (!ReadValue(data, peOffset, signature) || signature != IMAGE_NT_SIGNATURE ||
+            !ReadValue(data, peOffset + 4, file) || !ReadValue(data, optionalOffset, magic))
+        {
+            if (Matches(data, peOffset, "NE"sv)) return L"16-bit Windows executable (NE)";
+            if (Matches(data, peOffset, "LE"sv)) return L"Linear executable (LE, VxD)";
+            return L"MS-DOS executable";
+        }
+
+        WORD subsystem = 0;
+        WORD dllCharacteristics = 0;
+        bool managed = false;
+        std::wstring format;
+        std::wstring linker;
+        std::wstring minimumOs;
+
+        auto readOptional = [&](const auto& optional)
+        {
+            subsystem = optional.Subsystem;
+            dllCharacteristics = optional.DllCharacteristics;
+            managed = optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR &&
+                      optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR].VirtualAddress != 0;
+            linker = std::format(L"{}.{}", optional.MajorLinkerVersion, optional.MinorLinkerVersion);
+            minimumOs = std::format(L"{}.{}", optional.MajorOperatingSystemVersion,
+                                    optional.MinorOperatingSystemVersion);
+            Add(details, L"Image base", std::format(L"0x{:X}", static_cast<std::uint64_t>(optional.ImageBase)));
+            Add(details, L"Entry point (RVA)", std::format(L"0x{:X}", optional.AddressOfEntryPoint));
+        };
+
+        if (IMAGE_OPTIONAL_HEADER64 optional64{}; magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
+                                                  ReadValue(data, optionalOffset, optional64))
+        {
+            format = L"PE32+";
+            readOptional(optional64);
+        }
+        else if (IMAGE_OPTIONAL_HEADER32 optional32{}; magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC &&
+                                                       ReadValue(data, optionalOffset, optional32))
+        {
+            format = L"PE32";
+            readOptional(optional32);
+        }
+        else
+        {
+            format = L"PE";
+        }
+
+        const bool dll = (file.Characteristics & IMAGE_FILE_DLL) != 0;
+        const std::wstring kind = subsystem == 1 ? L"driver" : dll ? L"DLL" : L"executable";
+
+        std::wstring flags;
+        static constexpr std::pair<WORD, const wchar_t*> kDllFlags[] = {
+            { 0x0040, L"ASLR" },
+            { 0x0020, L"High entropy ASLR" },
+            { 0x0100, L"DEP" },
+            { 0x4000, L"Control Flow Guard" },
+            { 0x0080, L"Integrity check" },
+            { 0x1000, L"AppContainer" },
+            { 0x0400, L"No SEH" },
+            { 0x8000, L"Terminal Server aware" },
+        };
+        for (const auto& [flag, name] : kDllFlags)
+        {
+            if ((dllCharacteristics & flag) != 0)
+            {
+                flags += (flags.empty() ? L"" : L", ") + std::wstring(name);
+            }
+        }
+        if ((file.Characteristics & IMAGE_FILE_LARGE_ADDRESS_AWARE) != 0)
+        {
+            flags += (flags.empty() ? L"" : L", ") + std::wstring(L"Large address aware");
+        }
+
+        Add(details, L"Machine", MachineName(file.Machine));
+        Add(details, L"Subsystem", SubsystemName(subsystem));
+        Add(details, L"Managed code", managed ? L"Yes (.NET assembly)" : L"No");
+        Add(details, L"Sections", std::to_wstring(file.NumberOfSections));
+        // Reproducible builds (the MSVC default nowadays) store a hash here.
+        FILETIME now{};
+        GetSystemTimeAsFileTime(&now);
+        const std::uint64_t nowSeconds =
+            ((static_cast<std::uint64_t>(now.dwHighDateTime) << 32 | now.dwLowDateTime) / 10000000ull) - 11644473600ull;
+        const bool plausible = file.TimeDateStamp >= 631152000u /* 1990 */ && file.TimeDateStamp <= nowSeconds;
+        Add(details, L"Linker timestamp",
+            std::format(L"0x{:08X}  {}", file.TimeDateStamp,
+                        plausible ? FormatUnixTime(file.TimeDateStamp) : L"(no date, reproducible build hash)"));
+        Add(details, L"Linker version", linker);
+        Add(details, L"Minimum OS version", minimumOs);
+        Add(details, L"Security features", flags);
+
+        return std::format(L"Windows {} {}, {}{}", format, kind, MachineName(file.Machine),
+                           managed ? L", .NET" : L"");
+    }
+
+    /// @brief Describes an ELF binary (Linux, Android, ...).
+    std::wstring AnalyzeElf(const Bytes& data, Properties& details)
+    {
+        if (!Matches(data, 0, "\x7F" "ELF"sv) || data.size() < 20)
+        {
+            return {};
+        }
+
+        const bool bigEndian = data[5] == 2;
+        auto read16 = [&](std::size_t offset) -> std::uint16_t
+        {
+            return bigEndian ? static_cast<std::uint16_t>((data[offset] << 8) | data[offset + 1])
+                             : static_cast<std::uint16_t>(data[offset] | (data[offset + 1] << 8));
+        };
+
+        const std::uint16_t type = read16(16);
+        const std::uint16_t machine = read16(18);
+
+        std::wstring typeName;
+        switch (type)
+        {
+        case 1:  typeName = L"relocatable object"; break;
+        case 2:  typeName = L"executable"; break;
+        case 3:  typeName = L"shared object or PIE executable"; break;
+        case 4:  typeName = L"core dump"; break;
+        default: typeName = std::format(L"type {}", type); break;
+        }
+
+        std::wstring machineName;
+        switch (machine)
+        {
+        case 0x03: machineName = L"x86"; break;
+        case 0x3E: machineName = L"x86-64"; break;
+        case 0x28: machineName = L"ARM"; break;
+        case 0xB7: machineName = L"AArch64"; break;
+        case 0xF3: machineName = L"RISC-V"; break;
+        case 0x08: machineName = L"MIPS"; break;
+        case 0x14: machineName = L"PowerPC"; break;
+        case 0x15: machineName = L"PowerPC 64"; break;
+        default:   machineName = std::format(L"0x{:X}", machine); break;
+        }
+
+        Add(details, L"Class", data[4] == 2 ? L"64-bit" : L"32-bit");
+        Add(details, L"Byte order", bigEndian ? L"Big endian" : L"Little endian");
+        Add(details, L"Machine", machineName);
+        return L"ELF " + typeName + L", " + machineName;
+    }
+
+    /**
+     * @brief Describes ZIP based formats from the first entry and the end record.
+     *
+     * Office Open XML, OpenDocument, EPUB, JAR and APK files are all ZIP
+     * archives; the first entry usually tells them apart.
+     */
+    std::wstring AnalyzeZip(const Bytes& data, const Bytes& tail, Properties& details)
+    {
+        if (!Matches(data, 0, "PK\x03\x04"sv))
+        {
+            return Matches(data, 0, "PK\x05\x06"sv) ? L"ZIP archive (empty)" : L"";
+        }
+
+        std::uint16_t method = 0;
+        std::uint32_t compressed = 0;
+        std::uint16_t nameLength = 0;
+        std::uint16_t extraLength = 0;
+        ReadValue(data, 8, method);
+        ReadValue(data, 18, compressed);
+        ReadValue(data, 26, nameLength);
+        ReadValue(data, 28, extraLength);
+
+        std::string name;
+        if (30 + static_cast<std::size_t>(nameLength) <= data.size())
+        {
+            name.assign(reinterpret_cast<const char*>(data.data()) + 30, nameLength);
+        }
+        Add(details, L"First entry", std::wstring(name.begin(), name.end()));
+
+        // Total entry count from the end of central directory record, which
+        // sits in front of an optional comment of up to 64 KB.
+        for (std::size_t i = tail.size() >= 22 ? tail.size() - 21 : 0; i-- > 0;)
+        {
+            if (Matches(tail, i, "PK\x05\x06"sv))
+            {
+                std::uint16_t entries = 0;
+                std::uint16_t commentLength = 0;
+                ReadValue(tail, i + 10, entries);
+                ReadValue(tail, i + 20, commentLength);
+                Add(details, L"Entries", entries == 0xFFFF ? L"65535 or more (ZIP64)" : GroupDigits(entries));
+                if (commentLength != 0 && i + 22 + commentLength <= tail.size())
+                {
+                    Add(details, L"Archive comment", AsciiAt(tail, i + 22, std::min<std::size_t>(commentLength, 200)));
+                }
+                break;
+            }
+        }
+
+        if (name == "mimetype" && method == 0)
+        {
+            const std::size_t offset = 30 + static_cast<std::size_t>(nameLength) + extraLength;
+            const std::wstring mime = AsciiAt(data, offset, std::min<std::uint32_t>(compressed, 100));
+            Add(details, L"Package MIME type", mime);
+            if (mime == L"application/epub+zip")
+            {
+                return L"EPUB e-book (ZIP)";
+            }
+            if (mime.starts_with(L"application/vnd.oasis.opendocument."))
+            {
+                return L"OpenDocument file (ZIP)";
+            }
+            return L"ZIP based package";
+        }
+        if (name == "[Content_Types].xml" || name.starts_with("_rels/"))
+        {
+            return L"Office Open XML / OPC package (ZIP: docx, xlsx, pptx, nupkg, vsix, ...)";
+        }
+        if (name.starts_with("META-INF/"))
+        {
+            return L"Java archive (JAR) or other ZIP with manifest";
+        }
+        if (name == "AndroidManifest.xml" || name == "classes.dex")
+        {
+            return L"Android package (APK)";
+        }
+        return L"ZIP archive";
+    }
+
+    /// @brief Describes RIFF containers: WAV, AVI, WebP, ...
+    std::wstring AnalyzeRiff(const Bytes& data, Properties& details)
+    {
+        if (!Matches(data, 0, "RIFF"sv) || data.size() < 12)
+        {
+            return {};
+        }
+
+        const std::wstring form = AsciiAt(data, 8, 4);
+        if (form == L"AVI ") return L"AVI video";
+        if (form == L"WEBP") return L"WebP image (no WIC codec installed)";
+        if (form == L"ACON") return L"Animated cursor (.ani)";
+        if (form != L"WAVE") return L"RIFF container, form " + form;
+
+        // Walk the chunks to the format description.
+        std::size_t offset = 12;
+        while (offset + 8 <= data.size())
+        {
+            std::uint32_t size = 0;
+            ReadValue(data, offset + 4, size);
+            if (Matches(data, offset, "fmt "sv))
+            {
+                std::uint16_t tag = 0;
+                std::uint16_t channels = 0;
+                std::uint32_t rate = 0;
+                std::uint32_t byteRate = 0;
+                std::uint16_t bits = 0;
+                ReadValue(data, offset + 8, tag);
+                ReadValue(data, offset + 10, channels);
+                ReadValue(data, offset + 12, rate);
+                ReadValue(data, offset + 16, byteRate);
+                ReadValue(data, offset + 22, bits);
+
+                std::wstring codec;
+                switch (tag)
+                {
+                case 0x0001: codec = L"PCM"; break;
+                case 0x0002: codec = L"Microsoft ADPCM"; break;
+                case 0x0003: codec = L"IEEE float"; break;
+                case 0x0006: codec = L"A-law"; break;
+                case 0x0007: codec = L"mu-law"; break;
+                case 0x0055: codec = L"MP3"; break;
+                case 0xFFFE: codec = L"Extensible"; break;
+                default:     codec = std::format(L"0x{:04X}", tag); break;
+                }
+
+                Add(details, L"Audio format", codec);
+                Add(details, L"Channels", std::to_wstring(channels));
+                Add(details, L"Sample rate", GroupDigits(rate) + L" Hz");
+                Add(details, L"Bits per sample", std::to_wstring(bits));
+                Add(details, L"Bit rate", GroupDigits(static_cast<std::uint64_t>(byteRate) * 8 / 1000) + L" kbit/s");
+                break;
+            }
+            offset += 8 + size + (size & 1);
+        }
+        return L"WAV audio";
+    }
+
+    /// @brief Describes ISO base media files (MP4, MOV, HEIF, ...) by brand.
+    std::wstring AnalyzeFtyp(const Bytes& data, Properties& details)
+    {
+        if (!Matches(data, 4, "ftyp"sv) || data.size() < 12)
+        {
+            return {};
+        }
+
+        const std::wstring brand = AsciiAt(data, 8, 4);
+        Add(details, L"Major brand", brand);
+
+        if (brand == L"qt  ")                                        return L"QuickTime movie";
+        if (brand == L"M4A " || brand == L"M4B ")                    return L"MPEG-4 audio";
+        if (brand == L"M4V ")                                        return L"MPEG-4 video (iTunes)";
+        if (brand.starts_with(L"3g"))                                return L"3GPP multimedia";
+        if (brand == L"heic" || brand == L"heix" || brand == L"mif1" ||
+            brand == L"msf1" || brand == L"hevc")                    return L"HEIF image (no WIC codec installed)";
+        if (brand == L"avif" || brand == L"avis")                    return L"AVIF image (no WIC codec installed)";
+        if (brand == L"crx ")                                        return L"Canon RAW 3 image";
+        return L"MPEG-4 / ISO base media file";
+    }
+
+    /**
+     * @brief Recognizes the format of binary data.
+     *
+     * @param head    Start of the file.
+     * @param tail    End of the file, for formats with trailing records.
+     * @param details Receives format specific properties.
+     * @return Description of the format, empty if unknown.
+     */
+    std::wstring DetectFormat(const Bytes& head, const Bytes& tail, Properties& details)
+    {
+        for (auto analyze : { AnalyzePe, AnalyzeElf, AnalyzeRiff, AnalyzeFtyp })
+        {
+            if (std::wstring format = analyze(head, details); !format.empty())
+            {
+                return format;
+            }
+        }
+
+        if (std::wstring format = AnalyzeZip(head, tail, details); !format.empty())
+        {
+            return format;
+        }
+
+        if (Matches(head, 0, "%PDF-"sv))
+        {
+            Add(details, L"PDF version", AsciiAt(head, 5, 3));
+        }
+
+        for (const Signature& signature : kSignatures)
+        {
+            if (Matches(head, signature.offset, signature.magic))
+            {
+                return signature.description;
+            }
+        }
+        return {};
+    }
+
+    /// @brief Classic hex dump: offset, 16 bytes, ASCII column.
+    std::wstring HexDump(const Bytes& data, std::size_t count)
+    {
+        count = std::min(count, data.size());
+
+        std::wstring dump;
+        for (std::size_t line = 0; line < count; line += 16)
+        {
+            dump += std::format(L"{:08X}  ", line);
+            for (std::size_t i = 0; i < 16; ++i)
+            {
+                dump += line + i < count ? std::format(L"{:02X} ", data[line + i]) : L"   ";
+                if (i == 7)
+                {
+                    dump += L' ';
+                }
+            }
+            dump += L" |" + AsciiAt(data, line, std::min<std::size_t>(16, count - line)) + L"|\n";
+        }
+        if (!dump.empty())
+        {
+            dump.pop_back();
+        }
+        return dump;
+    }
+
+    // ------------------------------------------------------------------
+    // Shell and version information
+    // ------------------------------------------------------------------
+
+    /// @brief Explorer's type name, associated program and MIME type.
+    void AddShellType(const fs::path& path, DWORD attributes, Properties& properties)
+    {
+        SHFILEINFOW info{};
+        if (SHGetFileInfoW(path.c_str(), attributes, &info, sizeof(info), SHGFI_TYPENAME) != 0)
+        {
+            Add(properties, L"Type", info.szTypeName);
+        }
+
+        const std::wstring extension = path.extension().wstring();
+        if (extension.empty() || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        {
+            return;
+        }
+
+        auto query = [&](ASSOCSTR what)
+        {
+            wchar_t buffer[MAX_PATH * 2]{};
+            DWORD length = ARRAYSIZE(buffer);
+            const HRESULT hr = AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE, what,
+                                                 extension.c_str(), nullptr, buffer, &length);
+            return hr == S_OK ? std::wstring(buffer) : std::wstring();
+        };
+
+        const std::wstring lower = [&]
+        {
+            std::wstring text = extension;
+            CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
+            return text;
+        }();
+
+        // Programs open themselves; asking for their association is noise.
+        if (lower != L".exe" && lower != L".com" && lower != L".scr")
+        {
+            Add(properties, L"Opens with", query(ASSOCSTR_FRIENDLYAPPNAME));
+            Add(properties, L"Program", query(ASSOCSTR_EXECUTABLE));
+        }
+        Add(properties, L"MIME type", query(ASSOCSTR_CONTENTTYPE));
+
+        PERCEIVED perceived = PERCEIVED_TYPE_UNSPECIFIED;
+        PERCEIVEDFLAG flags = 0;
+        PWSTR name = nullptr;
+        if (SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &perceived, &flags, &name)) && name != nullptr)
+        {
+            Add(properties, L"Perceived type", name);
+        }
+        CoTaskMemFree(name);
+    }
+
+    /// @brief Version resource of PE files: description, company, versions.
+    void AddVersionInfo(const fs::path& path, Properties& properties)
+    {
+        DWORD handle = 0;
+        const DWORD size = GetFileVersionInfoSizeExW(FILE_VER_GET_NEUTRAL, path.c_str(), &handle);
+        if (size == 0)
+        {
+            return;
+        }
+
+        std::vector<std::uint8_t> buffer(size);
+        if (!GetFileVersionInfoExW(FILE_VER_GET_NEUTRAL, path.c_str(), 0, size, buffer.data()))
+        {
+            return;
+        }
+
+        // Language and code page pairs; the common defaults as fallback.
+        struct Translation { WORD language; WORD codePage; };
+        std::vector<Translation> translations;
+        Translation* listed = nullptr;
+        UINT length = 0;
+        if (VerQueryValueW(buffer.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&listed), &length))
+        {
+            translations.assign(listed, listed + length / sizeof(Translation));
+        }
+        translations.push_back({ 0x0409, 0x04B0 });
+        translations.push_back({ 0x0409, 0x04E4 });
+        translations.push_back({ 0x0000, 0x04B0 });
+
+        static constexpr std::pair<const wchar_t*, const wchar_t*> kFields[] = {
+            { L"FileDescription",  L"Description" },
+            { L"CompanyName",      L"Company" },
+            { L"ProductName",      L"Product" },
+            { L"FileVersion",      L"File version" },
+            { L"ProductVersion",   L"Product version" },
+            { L"OriginalFilename", L"Original file name" },
+            { L"InternalName",     L"Internal name" },
+            { L"LegalCopyright",   L"Copyright" },
+            { L"LegalTrademarks",  L"Trademarks" },
+            { L"Comments",         L"Comments" },
+            { L"PrivateBuild",     L"Private build" },
+            { L"SpecialBuild",     L"Special build" },
+        };
+
+        for (const auto& [field, label] : kFields)
+        {
+            for (const Translation& translation : translations)
+            {
+                const std::wstring key = std::format(L"\\StringFileInfo\\{:04x}{:04x}\\{}",
+                                                     translation.language, translation.codePage, field);
+                wchar_t* value = nullptr;
+                UINT valueLength = 0;
+                if (VerQueryValueW(buffer.data(), key.c_str(), reinterpret_cast<void**>(&value), &valueLength) &&
+                    value != nullptr && valueLength > 1)
+                {
+                    Add(properties, label, value);
+                    break;
+                }
+            }
+        }
+
+        VS_FIXEDFILEINFO* fixed = nullptr;
+        if (VerQueryValueW(buffer.data(), L"\\", reinterpret_cast<void**>(&fixed), &length) &&
+            fixed != nullptr && length >= sizeof(VS_FIXEDFILEINFO))
+        {
+            Add(properties, L"Binary file version",
+                std::format(L"{}.{}.{}.{}", HIWORD(fixed->dwFileVersionMS), LOWORD(fixed->dwFileVersionMS),
+                            HIWORD(fixed->dwFileVersionLS), LOWORD(fixed->dwFileVersionLS)));
+        }
+    }
+
+    /**
+     * @brief All viewable properties the shell knows for a file.
+     *
+     * These come from the installed property handlers, so they cover Office
+     * documents (author, pages, ...), media (duration, bit rate, ...),
+     * photos (camera, exposure, ...) and much more.
+     */
+    Properties ShellProperties(const fs::path& path, const std::stop_token& stop)
+    {
+        Properties properties;
+
+        ComPtr<IPropertyStore> store;
+        if (FAILED(SHGetPropertyStoreFromParsingName(path.c_str(), nullptr, GPS_BESTEFFORT, IID_PPV_ARGS(&store))))
+        {
+            return properties;
+        }
+
+        DWORD count = 0;
+        store->GetCount(&count);
+
+        for (DWORD i = 0; i < count && !stop.stop_requested(); ++i)
+        {
+            PROPERTYKEY key{};
+            if (FAILED(store->GetAt(i, &key)))
+            {
+                continue;
+            }
+
+            PROPVARIANT value;
+            PropVariantInit(&value);
+            if (FAILED(store->GetValue(key, &value)) || value.vt == VT_EMPTY || value.vt == VT_NULL)
+            {
+                PropVariantClear(&value);
+                continue;
+            }
+
+            std::wstring label;
+            ComPtr<IPropertyDescription> description;
+            if (SUCCEEDED(PSGetPropertyDescription(key, IID_PPV_ARGS(&description))))
+            {
+                PROPDESC_TYPE_FLAGS flags = PDTF_DEFAULT;
+                if (SUCCEEDED(description->GetTypeFlags(PDTF_ISVIEWABLE, &flags)) && (flags & PDTF_ISVIEWABLE) == 0)
+                {
+                    PropVariantClear(&value);
+                    continue;
+                }
+
+                PWSTR name = nullptr;
+                if (SUCCEEDED(description->GetDisplayName(&name)) && name != nullptr)
+                {
+                    label = name;
+                }
+                CoTaskMemFree(name);
+            }
+            if (label.empty())
+            {
+                PWSTR name = nullptr;
+                if (SUCCEEDED(PSGetNameFromPropertyKey(key, &name)) && name != nullptr)
+                {
+                    label = name;
+                }
+                CoTaskMemFree(name);
+            }
+
+            PWSTR text = nullptr;
+            if (FAILED(PSFormatForDisplayAlloc(key, value, PDFF_DEFAULT, &text)))
+            {
+                text = nullptr;
+                PropVariantToStringAlloc(value, &text);
+            }
+            const CoTaskString owned(text);
+            PropVariantClear(&value);
+
+            if (label.empty() || text == nullptr || *text == L'\0')
+            {
+                continue;
+            }
+
+            std::wstring shown = text;
+            if (shown.size() > kMaxPropertyLength)
+            {
+                shown.resize(kMaxPropertyLength);
+                shown += L" [...]";
+            }
+            properties.emplace_back(std::move(label), std::move(shown));
+        }
+
+        std::stable_sort(properties.begin(), properties.end(), [](const auto& left, const auto& right)
+        {
+            return CompareStringEx(LOCALE_NAME_USER_DEFAULT, NORM_IGNORECASE, left.first.c_str(), -1,
+                                   right.first.c_str(), -1, nullptr, nullptr, 0) == CSTR_LESS_THAN;
+        });
+        properties.erase(std::unique(properties.begin(), properties.end()), properties.end());
+        return properties;
+    }
+
+    // ------------------------------------------------------------------
+    // Per item descriptions
+    // ------------------------------------------------------------------
+
+    /// @brief Size, timestamps and attributes shared by all descriptions.
+    void AddBasics(const WIN32_FILE_ATTRIBUTE_DATA& data, bool timestampsInFull, Properties& properties)
+    {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+        {
+            const std::uint64_t size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+            Add(properties, L"Size", FormatSize(size));
+        }
+        Add(properties, L"Modified", FormatFileTime(data.ftLastWriteTime));
+        if (timestampsInFull)
+        {
+            Add(properties, L"Created", FormatFileTime(data.ftCreationTime));
+            Add(properties, L"Accessed", FormatFileTime(data.ftLastAccessTime));
+            Add(properties, L"Attributes", FormatAttributes(data.dwFileAttributes));
+        }
+    }
+
+    /// @brief Size on disk, link target and hard link count of a file.
+    void AddStorageDetails(const fs::path& path, HANDLE file, DWORD attributes, Properties& properties)
+    {
+        if ((attributes & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE)) != 0)
+        {
+            DWORD high = 0;
+            const DWORD low = GetCompressedFileSizeW(path.c_str(), &high);
+            if (low != INVALID_FILE_SIZE || GetLastError() == NO_ERROR)
+            {
+                Add(properties, L"Size on disk", FormatSize((static_cast<std::uint64_t>(high) << 32) | low));
+            }
+        }
+
+        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        {
+            std::error_code error;
+            const fs::path target = fs::read_symlink(path, error);
+            if (!error)
+            {
+                Add(properties, L"Link target", target.wstring());
+            }
+        }
+
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (file != nullptr && GetFileInformationByHandle(file, &info) && info.nNumberOfLinks > 1)
+        {
+            Add(properties, L"Hard links", std::to_wstring(info.nNumberOfLinks));
+        }
+    }
+
+    /// @brief Describes a folder: entry counts and the size of its files.
+    void DescribeDirectory(const fs::path& path, const WIN32_FILE_ATTRIBUTE_DATA& data,
+                           const std::stop_token& stop, std::vector<ContentBlock>& blocks)
+    {
+        Properties properties;
+        AddShellType(path, data.dwFileAttributes, properties);
+
+        std::size_t files = 0;
+        std::size_t folders = 0;
+        std::uint64_t bytes = 0;
+        bool complete = true;
+
+        WIN32_FIND_DATAW entry{};
+        HANDLE find = FindFirstFileExW((path / L"*").c_str(), FindExInfoBasic, &entry,
+                                       FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+        if (find != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if (wcscmp(entry.cFileName, L".") == 0 || wcscmp(entry.cFileName, L"..") == 0)
+                {
+                    continue;
+                }
+                if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                {
+                    ++folders;
+                }
+                else
+                {
+                    ++files;
+                    bytes += (static_cast<std::uint64_t>(entry.nFileSizeHigh) << 32) | entry.nFileSizeLow;
+                }
+                if (files + folders >= kMaxDirectoryEntries || stop.stop_requested())
+                {
+                    complete = false;
+                    break;
+                }
+            } while (FindNextFileW(find, &entry));
+            FindClose(find);
+
+            const std::wstring more = complete ? L"" : L" or more";
+            Add(properties, L"Contains", std::format(L"{}{} {}, {}{} {}",
+                                                     GroupDigits(files), more, files == 1 ? L"file" : L"files",
+                                                     GroupDigits(folders), more, folders == 1 ? L"folder" : L"folders"));
+            Add(properties, L"Size of the files", FormatSize(bytes) + L" (without subfolders)");
+        }
+        else
+        {
+            Add(properties, L"Contents", ErrorText(GetLastError()));
+        }
+
+        AddBasics(data, true, properties);
+        blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+
+        if (Properties shell = ShellProperties(path, stop); !shell.empty())
+        {
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Shell properties"));
+            blocks.push_back(ContentBlock::MakeProperties(std::move(shell)));
+        }
+    }
+
+    /// @brief Describes one file or folder in full.
+    void DescribeItem(const fs::path& path, COLORREF background, const std::stop_token& stop,
+                      std::vector<ContentBlock>& blocks)
+    {
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading, path.wstring()));
+
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+        {
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, ErrorText(GetLastError())));
+            return;
+        }
+
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        {
+            DescribeDirectory(path, data, stop, blocks);
+            return;
+        }
+
+        const std::uint64_t size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+
+        // 1. Images: whatever an installed WIC codec decodes.
+        ImageFileInfo imageInfo;
+        if (ClipboardImage image = ClipboardImage::FromFile(path, background, &imageInfo); !image.Empty())
+        {
+            Properties properties;
+            AddShellType(path, data.dwFileAttributes, properties);
+            AddBasics(data, false, properties);
+            Add(properties, L"Dimensions", std::format(L"{} x {} pixels", imageInfo.size.cx, imageInfo.size.cy));
+            if (static_cast<std::int64_t>(image.Size().cx) * image.Size().cy !=
+                static_cast<std::int64_t>(imageInfo.size.cx) * imageInfo.size.cy)
+            {
+                Add(properties, L"Shown at", std::format(L"{} x {} pixels (reduced, too large)",
+                                                         image.Size().cx, image.Size().cy));
+            }
+            if (imageInfo.orientation != 1)
+            {
+                Add(properties, L"Orientation", std::format(L"EXIF {}, shown upright", imageInfo.orientation));
+            }
+            Add(properties, L"Pixel format", imageInfo.pixelFormat);
+            if (imageInfo.dpiX > 0.0)
+            {
+                Add(properties, L"Resolution", std::format(L"{:.0f} x {:.0f} dpi", imageInfo.dpiX, imageInfo.dpiY));
+            }
+            if (imageInfo.frames > 1)
+            {
+                Add(properties, L"Frames", std::format(L"{} (the first is shown)", imageInfo.frames));
+            }
+            Add(properties, L"Codec", imageInfo.codec);
+            Add(properties, L"Codec MIME types", imageInfo.mimeTypes);
+
+            blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+            blocks.push_back(ContentBlock::MakeImage(std::move(image)));
+            return;
+        }
+
+        if (size == 0)
+        {
+            Properties properties;
+            AddShellType(path, data.dwFileAttributes, properties);
+            AddBasics(data, true, properties);
+            blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"The file is empty."));
+            return;
+        }
+
+        // Read the start (and for archives the end) of the file.
+        Bytes head;
+        Bytes tail;
+        DWORD readError = NO_ERROR;
+        UniqueHandle file = OpenForReading(path);
+        if (file == nullptr)
+        {
+            readError = GetLastError();
+        }
+        else if (ReadBytes(file.get(), 0, static_cast<std::size_t>(std::min<std::uint64_t>(size, kMaxReadBytes)),
+                           head, readError) &&
+                 size > head.size())
+        {
+            // The tail only refines archive details; failing to read it is no error.
+            const std::uint64_t tailSize = std::min<std::uint64_t>(size, kTailBytes);
+            DWORD tailError = NO_ERROR;
+            ReadBytes(file.get(), size - tailSize, static_cast<std::size_t>(tailSize), tail, tailError);
+        }
+        if (tail.empty())
+        {
+            tail = head;
+        }
+
+        Properties details;
+        const std::wstring format = DetectFormat(head, tail, details);
+        const bool truncated = size > head.size();
+
+        // 2. Text: no known binary signature and text-like content.
+        if (format.empty() && readError == NO_ERROR)
+        {
+            if (const Encoding encoding = DetectEncoding(head, truncated); encoding != Encoding::None)
+            {
+                const std::wstring text = DecodeText(head, encoding, truncated);
+
+                Properties properties;
+                AddShellType(path, data.dwFileAttributes, properties);
+                AddBasics(data, false, properties);
+                Add(properties, L"Encoding", EncodingName(encoding));
+                DescribeLines(text, truncated, properties);
+                blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+
+                if (truncated)
+                {
+                    blocks.push_back(ContentBlock::MakeText(
+                        ContentBlock::Style::Note,
+                        L"Showing the first " + FormatSize(head.size()) + L" of " + FormatSize(size) + L"."));
+                }
+                blocks.push_back(text.empty()
+                                     ? ContentBlock::MakeText(ContentBlock::Style::Note, L"Only a byte order mark.")
+                                     : ContentBlock::MakeText(ContentBlock::Style::Monospace, text));
+                return;
+            }
+        }
+
+        // 3. Anything else: as much as can be found out.
+        Properties properties;
+        AddShellType(path, data.dwFileAttributes, properties);
+        Add(properties, L"Detected format", format.empty() ? L"Unknown binary data" : format);
+        AddBasics(data, true, properties);
+        AddStorageDetails(path, file.get(), data.dwFileAttributes, properties);
+        properties.insert(properties.end(), details.begin(), details.end());
+        if (Matches(head, 0, "MZ"sv))
+        {
+            AddVersionInfo(path, properties);
+        }
+        if (readError != NO_ERROR)
+        {
+            Add(properties, L"Read error", ErrorText(readError));
+        }
+        blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+
+        file.reset();
+
+        if (Properties shell = ShellProperties(path, stop); !shell.empty())
+        {
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Shell properties"));
+            blocks.push_back(ContentBlock::MakeProperties(std::move(shell)));
+        }
+
+        if (!head.empty())
+        {
+            blocks.push_back(ContentBlock::MakeText(
+                ContentBlock::Style::Note,
+                std::format(L"First {} bytes", std::min(kHexDumpBytes, head.size()))));
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Monospace, HexDump(head, kHexDumpBytes)));
+        }
+    }
+}
+
+ClipboardFiles GetClipboardFiles()
+{
+    ClipboardFiles files;
+
+    if (!IsClipboardFormatAvailable(CF_HDROP))
+    {
+        return files;
+    }
+
+    if (HANDLE data = GetClipboardData(CF_HDROP))
+    {
+        auto* drop = static_cast<HDROP>(data);
+        const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+        for (UINT i = 0; i < count; ++i)
+        {
+            const UINT length = DragQueryFileW(drop, i, nullptr, 0);
+            std::wstring path(length, L'\0');
+            if (length != 0 && DragQueryFileW(drop, i, path.data(), length + 1) != 0)
+            {
+                files.paths.emplace_back(std::move(path));
+            }
+        }
+    }
+
+    // Explorer marks cut files with DROPEFFECT_MOVE.
+    static const UINT dropEffectFormat = RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
+    if (HANDLE effect = GetClipboardData(dropEffectFormat))
+    {
+        if (const auto* value = static_cast<const DWORD*>(GlobalLock(effect)))
+        {
+            files.cut = (*value & DROPEFFECT_MOVE) != 0;
+            GlobalUnlock(effect);
+        }
+    }
+
+    return files;
+}
+
+std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF background, std::stop_token stop)
+{
+    std::vector<ContentBlock> blocks;
+
+    const std::size_t count = files.paths.size();
+    if (count > 1)
+    {
+        blocks.push_back(ContentBlock::MakeText(
+            ContentBlock::Style::Note,
+            std::format(L"{} items {}", count, files.cut ? L"cut" : L"copied")));
+    }
+    else if (files.cut)
+    {
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Cut, not copied"));
+    }
+
+    for (std::size_t i = 0; i < count && i < kMaxDetailedFiles; ++i)
+    {
+        if (stop.stop_requested())
+        {
+            return blocks;
+        }
+        LOG_DETAILED_MESSAGE(Debug, L"Inspecting file", files.paths[i].wstring());
+        DescribeItem(files.paths[i], background, stop, blocks);
+    }
+
+    if (count > kMaxDetailedFiles)
+    {
+        std::wstring rest;
+        for (std::size_t i = kMaxDetailedFiles; i < count; ++i)
+        {
+            rest += files.paths[i].wstring() + L"\n";
+        }
+        rest.pop_back();
+
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading,
+                                                std::format(L"{} more items", count - kMaxDetailedFiles)));
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Text, std::move(rest)));
+    }
+
+    return blocks;
+}
