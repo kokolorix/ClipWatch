@@ -3,19 +3,29 @@
  * @brief Defines the entry point for the ClipWatch application.
  *
  * ClipWatch is a small Windows desktop utility that monitors the system
- * clipboard and displays its current text content in the main window.
+ * clipboard and displays its current content in the main window: text,
+ * images and copied files. Text and image files show their content, other
+ * files a description of their format.
  */
 
 #include "pch.h"
 #include "framework.h"
 #include "ClipWatch.h"
+#include "ClipboardImage.h"
+#include "ContentView.h"
+#include "FileInspector.h"
 #include "Log.h"
 #include "WindowState.h"
 #include "Version.h"
 #include <commctrl.h>
+#include <objbase.h>
 #include <algorithm>
+#include <memory>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <vector>
 
 #pragma comment(lib, "Comctl32.lib")
 
@@ -24,22 +34,53 @@
 /// Distance between the client edge and the text, in pixels.
 constexpr int kTextMargin = 10;
 
+/// Timer that retries reading a clipboard another application keeps open.
+constexpr UINT_PTR kClipboardRetryTimer = 1;
+
+/// Delay between two attempts to open the clipboard, in milliseconds.
+constexpr UINT kClipboardRetryDelay = 50;
+
+/// Attempts before giving up on one clipboard change (2 seconds in total).
+constexpr int kClipboardRetryLimit = 40;
+
+/// Posted by the file inspection thread; @c lParam owns an InspectionResult.
+constexpr UINT WM_APP_FILES_INSPECTED = WM_APP + 1;
+
+/**
+ * @brief Outcome of a file inspection, handed from the worker to the window.
+ */
+struct InspectionResult
+{
+    unsigned                  generation = 0;  ///< Clipboard change it belongs to.
+    std::vector<ContentBlock> blocks;          ///< Description of the files.
+};
+
 // Global Variables:
 HINSTANCE hInst;                                ///< Current instance handle.
 WCHAR szTitle[MAX_LOADSTRING];                  ///< The title bar text.
 WCHAR szWindowClass[MAX_LOADSTRING];            ///< The main window class name.
 std::wstring g_clipboardText;                   ///< Current clipboard text content.
-int g_scrollPosition = 0;                       ///< Topmost visible pixel of the text.
-int g_contentHeight = 0;                        ///< Height of the wrapped text in pixels.
+ContentView g_view;                             ///< Lays out and paints the content.
+std::size_t g_fileBlocksStart = 0;              ///< Index of the first file block in g_view.
+std::stop_source g_inspectionStop;              ///< Cancels the running file inspection.
+unsigned g_inspectionGeneration = 0;            ///< Identifies the latest file inspection.
+int g_scrollPosition = 0;                       ///< Topmost visible pixel of the content.
+int g_contentHeight = 0;                        ///< Height of all content in pixels.
 int g_lineHeight = 16;                          ///< Height of one line, for line scrolling.
+int g_clipboardRetries = 0;                     ///< Failed attempts to open the clipboard.
 
 // Forward declarations of functions included in this code module:
 ATOM                MyRegisterClass(HINSTANCE hInstance);
 BOOL                InitInstance(HINSTANCE, int);
 LRESULT CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    About(HWND, UINT, WPARAM, LPARAM);
-std::wstring        GetClipboardTextContent(HWND hWnd);
+std::wstring        GetClipboardTextContent();
 bool                SetClipboardTextContent(HWND hWnd, std::wstring_view text);
+bool                ReadClipboardContent(HWND hWnd);
+void                RefreshFromClipboard(HWND hWnd, bool resetScroll);
+std::wstring        ListClipboardFormats();
+std::wstring        DescribeClipboardBlocker();
+void                StartFileInspection(HWND hWnd, ClipboardFiles files);
 HWND                CreateControlTooltip(HWND hDlg, int controlId, LPCWSTR text);
 RECT                GetTextArea(HWND hWnd);
 void                UpdateScrollInfo(HWND hWnd);
@@ -72,6 +113,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     controls.dwICC  = ICC_BAR_CLASSES;
     InitCommonControlsEx(&controls);
 
+    // WIC decodes the clipboard's PNG format on this thread.
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
     Log::NameCurrentThread(L"MainThread");
     Log::Start();
     LOG_DETAILED_MESSAGE(Info, L"ClipWatch started", VER_WIDEN(VER_FILEVERSION_STR));
@@ -86,6 +130,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     {
         LOG_MESSAGE(Error, L"Initialization failed");
         Log::Stop();
+        if (SUCCEEDED(comResult))
+        {
+            CoUninitialize();
+        }
         return FALSE;
     }
 
@@ -105,6 +153,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
     LOG_MESSAGE(Info, L"ClipWatch stopped");
     Log::Stop();
+
+    if (SUCCEEDED(comResult))
+    {
+        CoUninitialize();
+    }
 
     return (int) msg.wParam;
 }
@@ -187,7 +240,11 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
                            L"GetLastError: " + std::to_wstring(GetLastError()));
       return FALSE;
    }
-   g_clipboardText = GetClipboardTextContent(hWnd);
+   g_view.UpdateFonts();
+   if (!ReadClipboardContent(hWnd))
+   {
+      SetTimer(hWnd, kClipboardRetryTimer, kClipboardRetryDelay, nullptr);
+   }
    UpdateScrollInfo(hWnd);
 
    // A show command explicitly requested by the shell (e.g. "Run minimized"
@@ -242,12 +299,11 @@ int MaximumScrollPosition(HWND hWnd)
 }
 
 /**
- * @brief Recomputes the text height and updates the scroll bar.
+ * @brief Recomputes the content height and updates the scroll bar.
  *
- * Measures how tall the word wrapped text is at the current window width
- * using @c DT_CALCRECT, then hands range, page size and position to the
- * scroll bar. The position is clamped, so shrinking content cannot leave the
- * view scrolled past its end.
+ * Lets the view measure all blocks at the current window width, then hands
+ * range, page size and position to the scroll bar. The position is clamped,
+ * so shrinking content cannot leave the view scrolled past its end.
  *
  * @param hWnd Handle to the main window.
  */
@@ -257,25 +313,12 @@ void UpdateScrollInfo(HWND hWnd)
 
     if (HDC hdc = GetDC(hWnd))
     {
-        TEXTMETRICW metrics{};
-        if (GetTextMetricsW(hdc, &metrics))
-        {
-            g_lineHeight = std::max(1L, metrics.tmHeight + metrics.tmExternalLeading);
-        }
-
-        g_contentHeight = 0;
-        if (!g_clipboardText.empty())
-        {
-            RECT calculated = area;
-            calculated.top = 0;
-            calculated.bottom = 0;
-            DrawTextW(hdc, g_clipboardText.c_str(), -1, &calculated,
-                      DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
-            g_contentHeight = calculated.bottom - calculated.top;
-        }
-
+        g_view.Layout(hdc, area.right - area.left);
         ReleaseDC(hWnd, hdc);
     }
+
+    g_lineHeight = g_view.LineHeight();
+    g_contentHeight = g_view.Height();
 
     RECT client{};
     GetClientRect(hWnd, &client);
@@ -319,19 +362,15 @@ void ScrollTo(HWND hWnd, int position)
 }
 
 /**
- * @brief Retrieves the current text content of the clipboard, if any.
+ * @brief Retrieves the text content of the clipboard, which must be open.
  *
- * Opens the clipboard, reads the @c CF_UNICODETEXT data if present, and
- * closes the clipboard again.
- *
- * @param hWnd Handle to the window requesting clipboard access.
- * @return The clipboard text, or an empty string if unavailable.
+ * @return The @c CF_UNICODETEXT data, or an empty string if unavailable.
  */
-std::wstring GetClipboardTextContent(HWND hWnd)
+std::wstring GetClipboardTextContent()
 {
     std::wstring text;
 
-    if (!OpenClipboard(hWnd))
+    if (!IsClipboardFormatAvailable(CF_UNICODETEXT))
     {
         return text;
     }
@@ -347,8 +386,86 @@ std::wstring GetClipboardTextContent(HWND hWnd)
         }
     }
 
-    CloseClipboard();
     return text;
+}
+
+/**
+ * @brief Names of all formats on the clipboard, which must be open.
+ *
+ * Only for the log: when an application's content is not shown, this tells
+ * what it actually put there. Does not render delayed formats.
+ *
+ * @return Comma separated list, e.g. "PNG (49xxx), CF_BITMAP (2)".
+ */
+std::wstring ListClipboardFormats()
+{
+    static constexpr std::pair<UINT, const wchar_t*> kStandard[] = {
+        { CF_TEXT, L"CF_TEXT" }, { CF_BITMAP, L"CF_BITMAP" }, { CF_METAFILEPICT, L"CF_METAFILEPICT" },
+        { CF_SYLK, L"CF_SYLK" }, { CF_DIF, L"CF_DIF" }, { CF_TIFF, L"CF_TIFF" },
+        { CF_OEMTEXT, L"CF_OEMTEXT" }, { CF_DIB, L"CF_DIB" }, { CF_PALETTE, L"CF_PALETTE" },
+        { CF_PENDATA, L"CF_PENDATA" }, { CF_RIFF, L"CF_RIFF" }, { CF_WAVE, L"CF_WAVE" },
+        { CF_UNICODETEXT, L"CF_UNICODETEXT" }, { CF_ENHMETAFILE, L"CF_ENHMETAFILE" },
+        { CF_HDROP, L"CF_HDROP" }, { CF_LOCALE, L"CF_LOCALE" }, { CF_DIBV5, L"CF_DIBV5" },
+    };
+
+    std::wstring list;
+    for (UINT format = EnumClipboardFormats(0); format != 0; format = EnumClipboardFormats(format))
+    {
+        std::wstring name;
+        for (const auto& [id, standard] : kStandard)
+        {
+            if (id == format)
+            {
+                name = standard;
+            }
+        }
+        if (name.empty())
+        {
+            wchar_t buffer[128]{};
+            name = GetClipboardFormatNameW(format, buffer, ARRAYSIZE(buffer)) > 0 ? buffer : L"?";
+        }
+
+        if (!list.empty())
+        {
+            list += L", ";
+        }
+        list += name + L" (" + std::to_wstring(format) + L")";
+    }
+    return list.empty() ? L"(empty)" : list;
+}
+
+/**
+ * @brief Names the process that currently keeps the clipboard open.
+ *
+ * @return E.g. "ShareX.exe (PID 1234)", or a note that nobody holds it.
+ */
+std::wstring DescribeClipboardBlocker()
+{
+    HWND holder = GetOpenClipboardWindow();
+    if (holder == nullptr)
+    {
+        return L"no window holds the clipboard";
+    }
+
+    DWORD processId = 0;
+    GetWindowThreadProcessId(holder, &processId);
+
+    std::wstring name = L"unknown process";
+    if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId))
+    {
+        wchar_t path[MAX_PATH]{};
+        DWORD length = ARRAYSIZE(path);
+        if (QueryFullProcessImageNameW(process, 0, path, &length))
+        {
+            name = path;
+            if (const auto slash = name.find_last_of(L'\\'); slash != std::wstring::npos)
+            {
+                name.erase(0, slash + 1);
+            }
+        }
+        CloseHandle(process);
+    }
+    return name + L" (PID " + std::to_wstring(processId) + L")";
 }
 
 /**
@@ -399,6 +516,192 @@ bool SetClipboardTextContent(HWND hWnd, std::wstring_view text)
 
     CloseClipboard();
     return succeeded;
+}
+
+/**
+ * @brief Rebuilds the displayed content from the clipboard.
+ *
+ * Text, image and file list are all read, because many applications place
+ * several formats at once (an office suite puts the text and a picture of
+ * copied cells); everything found is shown in that order. Transparent image
+ * areas are blended with the window background.
+ *
+ * The clipboard is opened once for all of it, so the formats belong to the
+ * same content. Opening fails while another application keeps it open; a
+ * screenshot tool writing through the OLE clipboard does so right after the
+ * change notification, while it renders its formats. The caller retries.
+ *
+ * Files are only listed as pending here; reading them may take a while (large
+ * files, network shares, slow shell property handlers), so that happens on a
+ * worker thread, see StartFileInspection.
+ *
+ * @param hWnd Handle to the main window.
+ * @return @c false if the clipboard could not be opened; the displayed
+ *         content is unchanged then.
+ */
+bool ReadClipboardContent(HWND hWnd)
+{
+    if (!OpenClipboard(hWnd))
+    {
+        LOG_DETAILED_MESSAGE(Debug, L"OpenClipboard failed",
+                             L"attempt " + std::to_wstring(g_clipboardRetries + 1) + L", " +
+                             DescribeClipboardBlocker());
+        return false;
+    }
+
+    LOG_DETAILED_MESSAGE(Debug, L"Clipboard formats", ListClipboardFormats());
+
+    std::vector<ContentBlock> blocks;
+
+    g_clipboardText = GetClipboardTextContent();
+    if (!g_clipboardText.empty())
+    {
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Text, g_clipboardText));
+    }
+
+    std::wstring imageSource;
+    if (ClipboardImage image = ClipboardImage::FromClipboard(GetSysColor(COLOR_WINDOW), &imageSource);
+        !image.Empty())
+    {
+        LOG_DETAILED_MESSAGE(Info, L"Clipboard image",
+                             std::to_wstring(image.Size().cx) + L" x " +
+                             std::to_wstring(image.Size().cy) + L" pixels from " + imageSource);
+        blocks.push_back(ContentBlock::MakeImage(std::move(image)));
+    }
+
+    ClipboardFiles files = GetClipboardFiles();
+
+    CloseClipboard();
+
+    g_fileBlocksStart = blocks.size();
+    if (files.Empty())
+    {
+        // Results of an inspection still running would belong to old content.
+        g_inspectionStop.request_stop();
+        ++g_inspectionGeneration;
+    }
+    else
+    {
+        LOG_DETAILED_MESSAGE(Info, L"Clipboard files",
+                             std::to_wstring(files.paths.size()) + L" item(s), first: " +
+                             files.paths.front().wstring());
+        blocks.push_back(ContentBlock::MakeText(
+            ContentBlock::Style::Note,
+            L"Reading " + std::to_wstring(files.paths.size()) +
+            (files.paths.size() == 1 ? L" file..." : L" files...")));
+        StartFileInspection(hWnd, std::move(files));
+    }
+
+    g_view.Replace(0, std::move(blocks));
+    return true;
+}
+
+/**
+ * @brief Reads the clipboard and repaints, retrying while it is in use.
+ *
+ * A failed attempt arms a timer instead of blocking the window; after
+ * kClipboardRetryLimit attempts this clipboard change is given up on.
+ *
+ * @param hWnd        Handle to the main window.
+ * @param resetScroll @c true to show new content from the top.
+ */
+void RefreshFromClipboard(HWND hWnd, bool resetScroll)
+{
+    KillTimer(hWnd, kClipboardRetryTimer);
+
+    if (!ReadClipboardContent(hWnd))
+    {
+        if (++g_clipboardRetries < kClipboardRetryLimit)
+        {
+            SetTimer(hWnd, kClipboardRetryTimer, kClipboardRetryDelay, nullptr);
+        }
+        else
+        {
+            LOG_DETAILED_MESSAGE(Warning, L"Clipboard stayed locked, change not shown",
+                                 DescribeClipboardBlocker());
+            g_clipboardRetries = 0;
+        }
+        return;
+    }
+
+    if (g_clipboardRetries > 0)
+    {
+        LOG_DETAILED_MESSAGE(Debug, L"Clipboard opened after retrying",
+                             std::to_wstring(g_clipboardRetries) + L" failed attempt(s)");
+    }
+    g_clipboardRetries = 0;
+
+    if (resetScroll)
+    {
+        g_scrollPosition = 0;
+    }
+    UpdateScrollInfo(hWnd);
+    InvalidateRect(hWnd, nullptr, TRUE);
+
+    // Long clipboard content would bloat the log, so it is cut off.
+    constexpr size_t kMaxLoggedLength = 200;
+    std::wstring preview = g_clipboardText.substr(0, kMaxLoggedLength);
+    if (g_clipboardText.size() > kMaxLoggedLength)
+    {
+        preview += L" [...]";
+    }
+    LOG_DETAILED_MESSAGE(Info,
+                         L"Clipboard changed, " + std::to_wstring(g_clipboardText.size()) +
+                         L" characters",
+                         preview);
+}
+
+/**
+ * @brief Inspects files on a worker thread.
+ *
+ * The thread posts @c WM_APP_FILES_INSPECTED with the result. A newer
+ * clipboard change cancels it through its stop token, and the generation
+ * number lets the window drop a result that arrives late anyway. The thread
+ * is detached: a file on a hanging network share must not block the window,
+ * neither now nor on exit. Should the window be gone by then, posting fails
+ * and the thread frees the result itself.
+ *
+ * @param hWnd  Window to notify.
+ * @param files Files to inspect.
+ */
+void StartFileInspection(HWND hWnd, ClipboardFiles files)
+{
+    g_inspectionStop.request_stop();
+    g_inspectionStop = std::stop_source();
+
+    const unsigned generation = ++g_inspectionGeneration;
+    const COLORREF background = GetSysColor(COLOR_WINDOW);
+
+    std::thread([hWnd, generation, background, files = std::move(files),
+                 stop = g_inspectionStop.get_token()]
+    {
+        Log::NameCurrentThread(L"FileInspector");
+
+        // Apartment threaded: some shell property handlers require it.
+        const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        {
+            auto result = std::make_unique<InspectionResult>();
+            result->generation = generation;
+            {
+                LOG_DURATION_DETAILED(Debug, L"InspectFiles",
+                                      std::to_wstring(files.paths.size()) + L" item(s)");
+                result->blocks = InspectFiles(files, background, stop);
+            }
+
+            if (!stop.stop_requested())
+            {
+                InspectionResult* raw = result.release();
+                if (!PostMessageW(hWnd, WM_APP_FILES_INSPECTED, 0, reinterpret_cast<LPARAM>(raw)))
+                {
+                    delete raw;
+                }
+            }
+        }
+        if (SUCCEEDED(hr))
+        {
+            CoUninitialize();
+        }
+    }).detach();
 }
 
 /**
@@ -458,11 +761,16 @@ HWND CreateControlTooltip(HWND hDlg, int controlId, LPCWSTR text)
  *
  * Handles the following messages:
  * - @c WM_COMMAND: processes the application menu (About, Exit, log commands).
- * - @c WM_PAINT: paints the current clipboard text, shifted by the scroll
- *   position.
- * - @c WM_SIZE: recomputes the wrapped text height and the scroll bar.
+ * - @c WM_PAINT: paints the content blocks, shifted by the scroll position.
+ * - @c WM_SIZE: recomputes the content height and the scroll bar.
  * - @c WM_VSCROLL, @c WM_MOUSEWHEEL, @c WM_KEYDOWN: scroll the view.
- * - @c WM_CLIPBOARDUPDATE: refreshes the cached clipboard text and repaints.
+ * - @c WM_CLIPBOARDUPDATE: refreshes the cached clipboard content and repaints.
+ * - @c WM_TIMER: retries reading a clipboard that another application kept
+ *   open.
+ * - @c WM_APP_FILES_INSPECTED: shows the result of the file inspection.
+ * - @c WM_SYSCOLORCHANGE: re-reads the content, whose transparent image areas
+ *   are blended with the window colour.
+ * - @c WM_SETTINGCHANGE: recreates the fonts when the system font changed.
  * - @c WM_DESTROY: persists the window geometry, unregisters the clipboard
  *   format listener and quits.
  *
@@ -586,38 +894,53 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hWnd, &ps);
 
-            RECT rect = GetTextArea(hWnd);
-            rect.top -= g_scrollPosition;
-            rect.bottom = rect.top + g_contentHeight;
+            const RECT area = GetTextArea(hWnd);
+            g_view.Paint(hdc, POINT{ area.left, area.top - g_scrollPosition }, ps.rcPaint);
 
-            DrawTextW(hdc, g_clipboardText.c_str(), -1, &rect,
-                      DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
             EndPaint(hWnd, &ps);
         }
         break;
     case WM_CLIPBOARDUPDATE:
         {
             LOG_DURATION(Debug, L"WM_CLIPBOARDUPDATE");
-            g_clipboardText = GetClipboardTextContent(hWnd);
 
-            // New content starts at the top.
-            g_scrollPosition = 0;
-            UpdateScrollInfo(hWnd);
-            InvalidateRect(hWnd, nullptr, TRUE);
-
-            // Long clipboard content would bloat the log, so it is cut off.
-            constexpr size_t kMaxLoggedLength = 200;
-            std::wstring preview = g_clipboardText.substr(0, kMaxLoggedLength);
-            if (g_clipboardText.size() > kMaxLoggedLength)
-            {
-                preview += L" [...]";
-            }
-            LOG_DETAILED_MESSAGE(Info,
-                                 L"Clipboard changed, " + std::to_wstring(g_clipboardText.size()) +
-                                 L" characters",
-                                 preview);
+            // A new change starts a new series of attempts; new content
+            // starts at the top.
+            g_clipboardRetries = 0;
+            RefreshFromClipboard(hWnd, true);
         }
         break;
+    case WM_TIMER:
+        if (wParam == kClipboardRetryTimer)
+        {
+            RefreshFromClipboard(hWnd, true);
+        }
+        break;
+    case WM_APP_FILES_INSPECTED:
+        {
+            std::unique_ptr<InspectionResult> result(reinterpret_cast<InspectionResult*>(lParam));
+            if (result && result->generation == g_inspectionGeneration)
+            {
+                // Keeps the scroll position: the user may already be reading
+                // the clipboard text above the files.
+                g_view.Replace(g_fileBlocksStart, std::move(result->blocks));
+                UpdateScrollInfo(hWnd);
+                InvalidateRect(hWnd, nullptr, TRUE);
+            }
+        }
+        break;
+    case WM_SYSCOLORCHANGE:
+        g_clipboardRetries = 0;
+        RefreshFromClipboard(hWnd, false);
+        break;
+    case WM_SETTINGCHANGE:
+        if (wParam == SPI_SETNONCLIENTMETRICS)
+        {
+            g_view.UpdateFonts();
+            UpdateScrollInfo(hWnd);
+            InvalidateRect(hWnd, nullptr, TRUE);
+        }
+        return DefWindowProc(hWnd, message, wParam, lParam);
     case WM_DESTROY:
         {
             LOG_DURATION(Debug, L"SaveWindowState");
@@ -634,6 +957,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 }
             }
         }
+        g_inspectionStop.request_stop();
+        KillTimer(hWnd, kClipboardRetryTimer);
         RemoveClipboardFormatListener(hWnd);
         PostQuitMessage(0);
         break;
