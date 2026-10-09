@@ -5,7 +5,9 @@
  * Wraps a ContentView in a window with a vertical scroll bar:
  *
  * - Mouse wheel, scroll bar and the keys Up, Down, Page Up, Page Down,
- *   Home and End scroll.
+ *   Home and End scroll. Without word wrap the content may be wider than
+ *   the window; then a horizontal scroll bar appears, and Shift+wheel, the
+ *   tilt wheel and Left/Right scroll sideways.
  * - Dragging over text selects it, Shift+click extends the selection, a
  *   double click selects a word; dragging beyond the edge scrolls.
  * - Dragging over an image spans a rectangle on it.
@@ -21,6 +23,7 @@
 #include "ContentView.h"
 #include <windows.h>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -72,6 +75,23 @@ public:
     /// @brief Selects all text.
     void SelectAll();
 
+    /// @brief Shows JSON and XML re-indented and CSV as a table, or not.
+    void SetFormatting(bool formatting);
+
+    [[nodiscard]] bool Formatting() const noexcept { return m_view.Formatting(); }
+
+    /// @brief Wraps long lines at the window width, or scrolls sideways.
+    void SetWordWrap(bool wrap);
+
+    [[nodiscard]] bool WordWrap() const noexcept { return m_view.WordWrap(); }
+
+    /// @brief Highlights the code content as @p language, or as detected.
+    void SetLanguageOverride(std::optional<Language> language);
+
+    [[nodiscard]] std::optional<Language> LanguageOverride() const noexcept { return m_view.LanguageOverride(); }
+    [[nodiscard]] Language DetectedLanguage() const noexcept { return m_view.DetectedLanguage(); }
+    [[nodiscard]] bool HasCode() const noexcept { return m_view.HasCode(); }
+
 private:
     /// What a drag with the left button does.
     enum class Drag
@@ -87,8 +107,12 @@ private:
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
 
     void UpdateLayout();
+    void ApplyLayout();
     void ScrollTo(int position);
+    void ScrollToX(int position);
     [[nodiscard]] int MaximumScroll() const;
+    [[nodiscard]] int MaximumScrollX() const;
+    [[nodiscard]] int WheelStep(bool horizontal) const;
     [[nodiscard]] int PageSize() const;
     [[nodiscard]] POINT ToContent(POINT client) const noexcept;
 
@@ -102,6 +126,10 @@ private:
     HWND        m_hwnd = nullptr;
     ContentView m_view;
     int         m_scroll = 0;          ///< Topmost visible content pixel.
+    int         m_scrollX = 0;         ///< Leftmost visible content pixel.
+    int         m_wheelRemainderX = 0; ///< Horizontal wheel delta not yet scrolled.
+    bool        m_laying = false;      ///< UpdateLayout is running.
+    bool        m_layAgain = false;    ///< The client size changed meanwhile.
     int         m_wheelRemainder = 0;  ///< Wheel delta not yet scrolled.
 
     Drag        m_drag = Drag::None;

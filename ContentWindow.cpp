@@ -39,7 +39,7 @@ bool ContentWindow::Register(HINSTANCE instance)
 
 HWND ContentWindow::Create(HWND parent, int id, HINSTANCE instance)
 {
-    return CreateWindowExW(0, kClassName, nullptr, WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_TABSTOP,
+    return CreateWindowExW(0, kClassName, nullptr, WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP,
                            0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                            instance, nullptr);
 }
@@ -81,6 +81,7 @@ void ContentWindow::Replace(std::size_t first, std::vector<ContentBlock>&& block
     if (resetScroll)
     {
         m_scroll = 0;
+        m_scrollX = 0;
     }
     UpdateLayout();
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -101,6 +102,33 @@ void ContentWindow::SelectAll()
     SelectionChanged();
 }
 
+void ContentWindow::SetFormatting(bool formatting)
+{
+    EndDrag();
+    m_view.SetFormatting(formatting);
+    UpdateLayout();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+    SelectionChanged();
+}
+
+void ContentWindow::SetWordWrap(bool wrap)
+{
+    EndDrag();
+    m_view.SetWordWrap(wrap);
+    m_scrollX = 0;
+    UpdateLayout();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void ContentWindow::SetLanguageOverride(std::optional<Language> language)
+{
+    EndDrag();
+    m_view.SetLanguageOverride(language);
+    UpdateLayout();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+    SelectionChanged();
+}
+
 void ContentWindow::SelectionChanged()
 {
     SendMessageW(GetParent(m_hwnd), WM_CONTENT_SELECTION_CHANGED, m_view.HasSelection() ? TRUE : FALSE, 0);
@@ -108,7 +136,7 @@ void ContentWindow::SelectionChanged()
 
 POINT ContentWindow::ToContent(POINT client) const noexcept
 {
-    return POINT{ client.x - kMargin, client.y - kMargin + m_scroll };
+    return POINT{ client.x - kMargin + m_scrollX, client.y - kMargin + m_scroll };
 }
 
 int ContentWindow::PageSize() const
@@ -127,7 +155,39 @@ int ContentWindow::MaximumScroll() const
     return std::max(0, total - static_cast<int>(client.bottom - client.top));
 }
 
+int ContentWindow::MaximumScrollX() const
+{
+    RECT client{};
+    GetClientRect(m_hwnd, &client);
+
+    const int total = m_view.ContentWidth() + 2 * kMargin;
+    return std::max(0, total - static_cast<int>(client.right - client.left));
+}
+
 void ContentWindow::UpdateLayout()
+{
+    // Showing or hiding a scroll bar resizes the client area, which comes
+    // back here through WM_SIZE; that is handled by another pass instead.
+    if (m_laying)
+    {
+        m_layAgain = true;
+        return;
+    }
+
+    m_laying = true;
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        m_layAgain = false;
+        ApplyLayout();
+        if (!m_layAgain)
+        {
+            break;
+        }
+    }
+    m_laying = false;
+}
+
+void ContentWindow::ApplyLayout()
 {
     RECT client{};
     GetClientRect(m_hwnd, &client);
@@ -139,7 +199,9 @@ void ContentWindow::UpdateLayout()
     }
 
     m_scroll = std::clamp(m_scroll, 0, MaximumScroll());
+    m_scrollX = std::clamp(m_scrollX, 0, MaximumScrollX());
 
+    // A range smaller than the page hides the scroll bar.
     SCROLLINFO info{};
     info.cbSize = sizeof(info);
     info.fMask  = SIF_RANGE | SIF_PAGE | SIF_POS;
@@ -148,6 +210,11 @@ void ContentWindow::UpdateLayout()
     info.nPage  = static_cast<UINT>(std::max(0L, client.bottom - client.top));
     info.nPos   = m_scroll;
     SetScrollInfo(m_hwnd, SB_VERT, &info, TRUE);
+
+    info.nMax   = std::max(0, m_view.ContentWidth() + 2 * kMargin - 1);
+    info.nPage  = static_cast<UINT>(std::max(0L, client.right - client.left));
+    info.nPos   = m_scrollX;
+    SetScrollInfo(m_hwnd, SB_HORZ, &info, TRUE);
 }
 
 void ContentWindow::ScrollTo(int position)
@@ -165,6 +232,34 @@ void ContentWindow::ScrollTo(int position)
     ScrollWindowEx(m_hwnd, 0, delta, nullptr, nullptr, nullptr, nullptr, SW_INVALIDATE);
     SetScrollPos(m_hwnd, SB_VERT, m_scroll, TRUE);
     UpdateWindow(m_hwnd);
+}
+
+void ContentWindow::ScrollToX(int position)
+{
+    position = std::clamp(position, 0, MaximumScrollX());
+    if (position == m_scrollX)
+    {
+        return;
+    }
+
+    const int delta = m_scrollX - position;
+    m_scrollX = position;
+
+    ScrollWindowEx(m_hwnd, delta, 0, nullptr, nullptr, nullptr, nullptr, SW_INVALIDATE);
+    SetScrollPos(m_hwnd, SB_HORZ, m_scrollX, TRUE);
+    UpdateWindow(m_hwnd);
+}
+
+int ContentWindow::WheelStep(bool horizontal) const
+{
+    UINT amount = 3;
+    SystemParametersInfoW(horizontal ? SPI_GETWHEELSCROLLCHARS : SPI_GETWHEELSCROLLLINES, 0, &amount, 0);
+    if (!horizontal && amount == WHEEL_PAGESCROLL)
+    {
+        return PageSize();
+    }
+    // A "character" is taken as half a line height, roughly a digit.
+    return static_cast<int>(amount) * (horizontal ? std::max(1, m_view.LineHeight() / 2) : m_view.LineHeight());
 }
 
 void ContentWindow::OnPaint()
@@ -187,7 +282,7 @@ void ContentWindow::OnPaint()
             SetViewportOrgEx(buffer, -area.left, -area.top, nullptr);
 
             FillRect(buffer, &area, GetSysColorBrush(COLOR_WINDOW));
-            m_view.Paint(buffer, POINT{ kMargin, kMargin - m_scroll }, area, GetFocus() == m_hwnd);
+            m_view.Paint(buffer, POINT{ kMargin - m_scrollX, kMargin - m_scroll }, area, GetFocus() == m_hwnd);
 
             SetViewportOrgEx(buffer, 0, 0, nullptr);
             BitBlt(hdc, area.left, area.top, width, height, buffer, 0, 0, SRCCOPY);
@@ -196,7 +291,7 @@ void ContentWindow::OnPaint()
         else
         {
             FillRect(hdc, &area, GetSysColorBrush(COLOR_WINDOW));
-            m_view.Paint(hdc, POINT{ kMargin, kMargin - m_scroll }, area, GetFocus() == m_hwnd);
+            m_view.Paint(hdc, POINT{ kMargin - m_scrollX, kMargin - m_scroll }, area, GetFocus() == m_hwnd);
         }
 
         if (bitmap != nullptr)
@@ -276,25 +371,23 @@ void ContentWindow::OnAutoScroll()
     RECT client{};
     GetClientRect(m_hwnd, &client);
 
-    // The further outside, the faster.
-    int distance = 0;
-    if (m_lastMouse.y < client.top)
+    // The further outside, the faster; in both directions.
+    auto outside = [](LONG position, LONG low, LONG high)
     {
-        distance = m_lastMouse.y - client.top;
-    }
-    else if (m_lastMouse.y >= client.bottom)
-    {
-        distance = m_lastMouse.y - client.bottom + 1;
-    }
+        return position < low ? position - low : position >= high ? position - high + 1 : 0;
+    };
+    const int distance = outside(m_lastMouse.y, client.top, client.bottom);
+    const int distanceX = outside(m_lastMouse.x, client.left, client.right);
 
-    if (distance == 0 || m_drag == Drag::None)
+    if ((distance == 0 && distanceX == 0) || m_drag == Drag::None)
     {
         KillTimer(m_hwnd, kAutoScrollTimer);
         return;
     }
 
-    const int step = std::clamp(distance, -4 * m_view.LineHeight(), 4 * m_view.LineHeight());
-    ScrollTo(m_scroll + step);
+    const int limit = 4 * m_view.LineHeight();
+    ScrollTo(m_scroll + std::clamp(distance, -limit, limit));
+    ScrollToX(m_scrollX + std::clamp(distanceX, -limit, limit));
     UpdateDrag(m_lastMouse);
 }
 
@@ -360,22 +453,59 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
-    case WM_MOUSEWHEEL:
+    case WM_HSCROLL:
     {
+        SCROLLINFO info{};
+        info.cbSize = sizeof(info);
+        info.fMask  = SIF_TRACKPOS;
+        GetScrollInfo(m_hwnd, SB_HORZ, &info);
+
+        RECT client{};
+        GetClientRect(m_hwnd, &client);
+        const int page = std::max(m_view.LineHeight(), static_cast<int>(client.right - client.left) - m_view.LineHeight());
+
+        int position = m_scrollX;
+        switch (LOWORD(wParam))
+        {
+        case SB_LEFT:          position = 0;                          break;
+        case SB_RIGHT:         position = MaximumScrollX();           break;
+        case SB_LINELEFT:      position -= 2 * m_view.LineHeight();   break;
+        case SB_LINERIGHT:     position += 2 * m_view.LineHeight();   break;
+        case SB_PAGELEFT:      position -= page;                      break;
+        case SB_PAGERIGHT:     position += page;                      break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: position = info.nTrackPos;             break;
+        default:                                                      break;
+        }
+        ScrollToX(position);
+        return 0;
+    }
+
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+    {
+        // Shift turns the wheel sideways, like in most editors. Tilting
+        // reports right as positive, the wheel reports up as positive.
+        const bool horizontal = message == WM_MOUSEHWHEEL || (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0;
+        const int delta = GET_WHEEL_DELTA_WPARAM(wParam) * (message == WM_MOUSEHWHEEL ? -1 : 1);
+
         // Keep the remainder of high resolution wheels, so slow turning
         // does not get swallowed.
-        m_wheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
+        int& remainder = horizontal ? m_wheelRemainderX : m_wheelRemainder;
+        remainder += delta;
 
-        UINT linesPerNotch = 3;
-        SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &linesPerNotch, 0);
-        const int step = linesPerNotch == WHEEL_PAGESCROLL ? PageSize()
-                                                           : static_cast<int>(linesPerNotch) * m_view.LineHeight();
-
-        const int notches = m_wheelRemainder / WHEEL_DELTA;
+        const int notches = remainder / WHEEL_DELTA;
         if (notches != 0)
         {
-            m_wheelRemainder -= notches * WHEEL_DELTA;
-            ScrollTo(m_scroll - notches * step);
+            remainder -= notches * WHEEL_DELTA;
+            if (horizontal)
+            {
+                ScrollToX(m_scrollX - notches * WheelStep(true));
+            }
+            else
+            {
+                ScrollTo(m_scroll - notches * WheelStep(false));
+            }
             if (m_drag != Drag::None)
             {
                 UpdateDrag(m_lastMouse);
@@ -388,6 +518,8 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         switch (wParam)
         {
         case VK_UP:     ScrollTo(m_scroll - m_view.LineHeight()); return 0;
+        case VK_LEFT:   ScrollToX(m_scrollX - 2 * m_view.LineHeight()); return 0;
+        case VK_RIGHT:  ScrollToX(m_scrollX + 2 * m_view.LineHeight()); return 0;
         case VK_DOWN:   ScrollTo(m_scroll + m_view.LineHeight()); return 0;
         case VK_PRIOR:  ScrollTo(m_scroll - PageSize());          return 0;
         case VK_NEXT:   ScrollTo(m_scroll + PageSize());          return 0;
@@ -418,7 +550,8 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
             RECT client{};
             GetClientRect(m_hwnd, &client);
-            if (m_lastMouse.y < client.top || m_lastMouse.y >= client.bottom)
+            if (m_lastMouse.y < client.top || m_lastMouse.y >= client.bottom ||
+                m_lastMouse.x < client.left || m_lastMouse.x >= client.right)
             {
                 SetTimer(m_hwnd, kAutoScrollTimer, kAutoScrollInterval, nullptr);
             }
