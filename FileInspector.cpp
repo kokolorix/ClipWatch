@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "FileInspector.h"
 #include "Log.h"
+#include "SyntaxHighlighter.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -1131,7 +1132,7 @@ namespace
         std::vector<Translation> translations;
         Translation* listed = nullptr;
         UINT length = 0;
-        if (VerQueryValueW(buffer.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&listed), &length))
+        if (VerQueryValueW(buffer.data(), LR"(\VarFileInfo\Translation)", reinterpret_cast<void**>(&listed), &length))
         {
             translations.assign(listed, listed + length / sizeof(Translation));
         }
@@ -1158,7 +1159,7 @@ namespace
         {
             for (const Translation& translation : translations)
             {
-                const std::wstring key = std::format(L"\\StringFileInfo\\{:04x}{:04x}\\{}",
+                const std::wstring key = std::format(LR"(\StringFileInfo\{:04x}{:04x}\{})",
                                                      translation.language, translation.codePage, field);
                 wchar_t* value = nullptr;
                 UINT valueLength = 0;
@@ -1493,6 +1494,19 @@ namespace
                 AddShellType(path, data.dwFileAttributes, properties);
                 AddBasics(data, false, properties);
                 Add(properties, L"Encoding", EncodingName(encoding));
+
+                // The extension is more reliable than guessing from the content.
+                Language language = LanguageFromExtension(path);
+                const bool fromExtension = language != Language::None;
+                if (!fromExtension)
+                {
+                    language = DetectLanguage(text);
+                }
+                if (language != Language::None)
+                {
+                    Add(properties, L"Syntax", std::wstring(LanguageName(language)) +
+                                               (fromExtension ? L" (from the extension)" : L" (detected)"));
+                }
                 DescribeLines(text, truncated, properties);
                 blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
 
@@ -1504,7 +1518,7 @@ namespace
                 }
                 blocks.push_back(text.empty()
                                      ? ContentBlock::MakeText(ContentBlock::Style::Note, L"Only a byte order mark.")
-                                     : ContentBlock::MakeText(ContentBlock::Style::Monospace, text));
+                                     : ContentBlock::MakeCode(ContentBlock::Style::Monospace, text, language));
                 return;
             }
         }
