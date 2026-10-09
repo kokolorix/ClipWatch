@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Konvertiert BrServerApp Debug-Logs in eine interaktive HTML-Ansicht.
     Kann mehrere Log-Dateien zusammenfuehren (z.B. Server + Client).
@@ -9,7 +9,7 @@
 .PARAMETER HtmlFile
     Optionaler Ausgabepfad. Standard: Name der ersten Datei mit .html
 
-.PARAMETER Encoding
+.PARAMETER Encodinga
     Encoding. Standard: "auto" (erkennt UTF-8/BOM/Windows-1252). Oder: "1252", "utf-8", etc.
 
 .PARAMETER Update
@@ -130,7 +130,8 @@ function AppendEntryJson([System.Text.StringBuilder]$sb, $e, [int]$lineNr, [stri
     [void]$sb.Append("`"$(JsonEnc $e.LogSource)`",")
     [void]$sb.Append("`"$(JsonEnc $tag)`",")
     [void]$sb.Append("`"$(JsonEnc $e.Detail)`",")
-    [void]$sb.Append("`"$(JsonEnc $e.Callstack)`"")
+    [void]$sb.Append("`"$(JsonEnc $e.Callstack)`",")
+    [void]$sb.Append("`"$(JsonEnc $e.Prozess)`"")
     [void]$sb.Append("]")
 }
 
@@ -193,7 +194,12 @@ if ($Update) {
                     AppendEntryJson $sb $e ($i + 2) $tag $true
                 }
 
-                $jsonData = $existingJson.TrimEnd(']') + $sb.ToString() + "]"
+                # Nur die schliessende Klammer des Arrays entfernen: TrimEnd(']') nahm
+                # auch die der letzten Zeile mit. Bei leerem Array kein fuehrendes Komma.
+                $body = $existingJson.Substring(0, $existingJson.Length - 1)
+                $newRows = $sb.ToString()
+                if ($body.TrimEnd().EndsWith('[')) { $newRows = $newRows.TrimStart(',') }
+                $jsonData = $body + $newRows + "]"
                 $total = $totalInLog; $threadCount = $threads.Count
                 $titleMatch = [regex]::Match($htmlContent, '<title>(.+?)\s*-\s*Log Viewer</title>')
                 if ($titleMatch.Success) { $sourceName = $titleMatch.Groups[1].Value }
@@ -227,7 +233,7 @@ if (-not $Update) {
     $total = $allEntries.Count
     Write-Host "Generiere JSON ($total Eintraege)..."
     $levelCounts = @{ "ERROR"=0; "WARNING"=0; "INFO"=0; "DEBUG"=0; "TRACE"=0 }
-    $threads = @{}; $firstTime = ""; $lastTime = ""; $processName = ""
+    $threads = @{}; $firstTime = ""; $lastTime = ""; $processName = ""; $processes = @{}
     $sb = [System.Text.StringBuilder]::new(50MB)
     [void]$sb.Append("[")
     for ($i = 0; $i -lt $total; $i++) {
@@ -235,9 +241,10 @@ if (-not $Update) {
         $lvl = if ($e.LogLevel) { $e.LogLevel.ToUpper() } else { "" }
         if ($levelCounts.ContainsKey($lvl)) { $levelCounts[$lvl]++ }
         if ($e.Thread) { $threads[$e.Thread] = $true }
-        if (-not $firstTime -and $e.Zeit) { $firstTime = $e.Zeit }
-        if ($e.Zeit) { $lastTime = $e.Zeit }
-        if (-not $processName -and $e.Prozess) { $processName = $e.Prozess }
+        # Mehrere Instanzen schreiben nicht chronologisch: Minimum und Maximum.
+        if ($e.Zeit -and (-not $firstTime -or $e.Zeit -lt $firstTime)) { $firstTime = $e.Zeit }
+        if ($e.Zeit -and $e.Zeit -gt $lastTime) { $lastTime = $e.Zeit }
+        if ($e.Prozess) { $processes[$e.Prozess] = $true; if (-not $processName) { $processName = $e.Prozess } }
         AppendEntryJson $sb $e ($i + 2) $tag ($i -gt 0)
         if (($i + 1) % 2000 -eq 0) { Write-Host -NoNewline "`r  $($i+1) / $total..." }
     }
@@ -245,6 +252,8 @@ if (-not $Update) {
     Write-Host "`r  $total / $total konvertiert.     "
     $jsonData = $sb.ToString()
     $threadCount = $threads.Count
+    # Mehrere Instanzen im selben Log: im Untertitel die Anzahl statt nur der ersten.
+    if ($processes.Count -gt 1) { $processName = "$($processes.Count) Prozesse" }
 }
 
 # ═══ HTML generieren ═══
@@ -307,7 +316,7 @@ body{font-family:var(--ui);font-size:13px;background:var(--bg);color:var(--t1);o
 .th:hover{background:#dde3ea}.th::after{content:' \21C5';color:#aaa;font-size:9px}
 .th.sa::after{content:' \2191';color:var(--acc)}.th.sd::after{content:' \2193';color:var(--acc)}
 .resizer{position:absolute;top:0;right:0;width:5px;height:100%;cursor:col-resize;user-select:none}
-.c0{width:55px}.c1{width:105px}.c2{width:72px;text-align:center}.c3{width:155px}.c4{width:68px;text-align:right}.c5{width:170px}.c6{flex:1;min-width:150px}.c7{width:200px}.c8{width:110px}.c9{width:560px}
+.c0{width:55px}.c1{width:105px}.c2{width:72px;text-align:center}.c3{width:155px}.c4{width:68px;text-align:right}.c5{width:170px}.c6{flex:1;min-width:150px}.c7{width:200px}.c8{width:110px}.c9{width:560px}.c11{width:170px}
 #vscroll{position:relative}
 .vr{position:absolute;left:0;right:0;display:flex;align-items:center;cursor:pointer;border-bottom:1px solid #edf0f4;overflow:hidden}
 .vr:hover{background:var(--rh)}.vr.sel{background:var(--rs)!important}
@@ -365,6 +374,7 @@ mark.ERROR{background:var(--ceb);color:var(--ce)}mark.WARNING{background:var(--c
   <div class="th c0" data-c="0" data-t="n">Zeile<div class="resizer"></div></div>
   <div class="th c1" data-c="1" data-t="s">Zeit<div class="resizer"></div></div>
   <div class="th c2" data-c="2" data-t="s">Level<div class="resizer"></div></div>
+  <div class="th c11" data-c="11" data-t="s">Prozess<div class="resizer"></div></div>
   <div class="th c3" data-c="3" data-t="s">Thread<div class="resizer"></div></div>
   <div class="th c4" data-c="4" data-t="n">Dauer(ms)<div class="resizer"></div></div>
   <div class="th c5" data-c="5" data-t="s">Funktion<div class="resizer"></div></div>
@@ -381,13 +391,14 @@ mark.ERROR{background:var(--ceb);color:var(--ce)}mark.WARNING{background:var(--c
  <div class="pby" id="pby"></div>
 </div>
 <script>
-// D[i]=[line,zeit,level,thread,duration,function,message,logsource,fileTag,detail,callstack]
-//       0    1    2     3      4        5        6       7         8       9      10
+// D[i]=[line,zeit,level,thread,duration,function,message,logsource,fileTag,detail,callstack,prozess]
+//       0    1    2     3      4        5        6       7         8       9      10        11
+// Index 12 wird beim Laden mit dem Suchtext der sichtbaren Spalten belegt.
 var D=$jsonData;
 var SRC=$sourceJsonArr;
 var MF=SRC.length>1;
-var N=D.length,RH=26,VCOLS=10;
-var colOrder=[0,1,2,3,4,5,6,9,7,8];
+var N=D.length,RH=26;
+var colOrder=[0,1,2,11,3,4,5,6,9,7,8];
 var F=[],sC=-1,sD=1,sTm='',sF=new Set(SRC),useRx=false,rxObj=null;
 var _cf={},_cfPanel=null,_cfCol=-1;
 var sI=-1,sDI=-1;
@@ -395,9 +406,9 @@ var srcCls={};SRC.forEach(function(s,i){srcCls[s]='src'+i});
 var tw=document.getElementById('tw'),vs=document.getElementById('vscroll');
 var thCols=document.querySelectorAll('.th');
 var searchTimer=null;
-if(!MF){var c8=document.querySelector('.th.c8');if(c8)c8.style.display='none';VCOLS=10}
+if(!MF){var c8=document.querySelector('.th.c8');if(c8)c8.style.display='none'}
 (function(){
- for(var i=0;i<N;i++){var r=D[i],s='';for(var c=0;c<VCOLS;c++)s+=String(r[c]).toLowerCase()+'\t';D[i][11]=s}
+ for(var i=0;i<N;i++){var r=D[i],s='';if(r[11]==null)r[11]='';for(var k=0;k<colOrder.length;k++)s+=String(r[colOrder[k]]).toLowerCase()+'\t';r[12]=s}
  // Standard: TRACE herausfiltern
  (function(){var all=new Set();for(var i=0;i<N;i++){var lv=(D[i][2]||'').toUpperCase();if(lv)all.add(lv)}
   var def=new Set(all);def.delete('TRACE');if(def.size>0)_cf[2]=def})();
@@ -454,7 +465,7 @@ function _cfOpen(ci,btn){
   _cfClose();applyF()});
  panel.querySelector('.cf-cancel').addEventListener('click',_cfClose)}
 function initColumnFilters(){
- var FCOLS=[2,3,5,8];
+ var FCOLS=[2,11,3,5,8];
  document.querySelectorAll('.th').forEach(function(th){
   var ci=+th.getAttribute('data-c');
   if(FCOLS.indexOf(ci)<0)return;
@@ -469,7 +480,7 @@ function applyF(){F=[];
  var cfKeys=Object.keys(_cf);
  for(var i=0;i<N;i++){var r=D[i];
   if(hasSF&&!sF.has(r[8]))continue;
-  if(isRx){if(!rxObj.test(r[11]))continue}else if(plain){if(r[11].indexOf(plain)<0)continue}
+  if(isRx){if(!rxObj.test(r[12]))continue}else if(plain){if(r[12].indexOf(plain)<0)continue}
   var ok=true;for(var k=0;k<cfKeys.length;k++){var ci=+cfKeys[k];if(!_cf[ci].has(String(r[ci]!=null?r[ci]:''))){{ok=false;break}}}
   if(!ok)continue;
   F.push(i)}
@@ -487,7 +498,7 @@ function render(){var st=tw.scrollTop,vh=tw.clientHeight,thH=document.getElement
  start=Math.max(0,start-2);if(start===lS&&end===lE)return;lS=start;lE=end;
  var ws=[];thCols.forEach(function(t){ws.push(t.style.display==='none'?0:t.offsetWidth)});
  var h='';
- for(var vi=start;vi<end;vi++){var di=F[vi],r=D[di],y=vi*RH+thH,lv=(r[2]||'').toUpperCase();
+ for(var vi=start;vi<end;vi++){var di=F[vi],r=D[di],y=vi*RH,lv=(r[2]||'').toUpperCase();
   var cls='vr'+(vi%2===0?' ev':' od')+(di===sDI?' sel':'');
   if(lv==='ERROR')cls+=' le';else if(lv==='WARNING')cls+=' lw';
   h+='<div class="'+cls+'" style="top:'+y+'px;height:'+RH+'px" onclick="cR('+vi+','+di+')">';
@@ -506,7 +517,7 @@ function showD(di){var r=D[di],p=document.getElementById('panel');p.classList.ad
  var t='Zeile '+r[0]+' \u2014 '+r[1]+' \u2014 '+(r[2]||'');if(MF&&r[8])t+=' \u2014 '+r[8];
  document.getElementById('ptit').textContent=t;
  var h='<div class="ds"><div class="dsh" onclick="tg(this)">\u00DCbersicht</div><div class="dsc"><dl class="dm">';
- h+='<dt>Zeit</dt><dd>'+esc(r[1])+'</dd><dt>Thread</dt><dd>'+esc(r[3])+'</dd>';
+ h+='<dt>Zeit</dt><dd>'+esc(r[1])+'</dd>';if(r[11])h+='<dt>Prozess</dt><dd>'+esc(r[11])+'</dd>';h+='<dt>Thread</dt><dd>'+esc(r[3])+'</dd>';
  h+='<dt>Level</dt><dd><mark class="'+(r[2]||'').toUpperCase()+'">'+esc(r[2])+'</mark></dd>';
  if(r[4])h+='<dt>Dauer(ms)</dt><dd>'+esc(r[4])+'</dd>';
  h+='<dt>Funktion</dt><dd>'+esc(r[5])+'</dd><dt>Quelle</dt><dd>'+esc(r[7])+'</dd>';
@@ -531,8 +542,9 @@ function onKey(e){if((e.ctrlKey||e.metaKey)&&e.key==='f'){e.preventDefault();doc
  if(sDI>=0&&document.getElementById('panel').classList.contains('open')){
   if(e.key==='ArrowDown'){e.preventDefault();nv(1)}else if(e.key==='ArrowUp'){e.preventDefault();nv(-1)}}}
 function nv(d){var ni=sI+d;if(ni<0||ni>=F.length)return;cR(ni,F[ni]);
- var y=ni*RH,st=tw.scrollTop,vh=tw.clientHeight;
- if(y<st)tw.scrollTop=y;else if(y+RH>st+vh)tw.scrollTop=y-vh+RH*2}
+ // Zeile ni liegt bei thH+y; der Kopf (sticky) deckt oben thH ab.
+ var thH=document.getElementById('thd').offsetHeight,y=ni*RH,st=tw.scrollTop,vh=tw.clientHeight;
+ if(y<st)tw.scrollTop=y;else if(thH+y+RH>st+vh)tw.scrollTop=thH+y+RH-vh}
 (function(){var hdr=document.getElementById('phdr'),pnl=document.getElementById('panel'),dr=false,sx,sy,ol,ot;
 hdr.addEventListener('mousedown',function(e){if(e.target.closest('._pb'))return;dr=true;sx=e.clientX;sy=e.clientY;
  var r=pnl.getBoundingClientRect();ol=r.left;ot=r.top;
@@ -664,6 +676,7 @@ if ($Serve) {
                         if ($js -gt 0 -and $je -gt 0) {
                             $bef = $curHtml.Substring(0, $je); $aft = $curHtml.Substring($je + 1)
                             $newJsonStr = $sbU.ToString()
+                            if ($bef.TrimEnd().EndsWith('[')) { $newJsonStr = $newJsonStr.TrimStart(',') }
                             $mg = [System.Text.StringBuilder]::new($bef.Length + $newJsonStr.Length + $aft.Length + 100)
                             [void]$mg.Append($bef)
                             [void]$mg.Append($newJsonStr)
