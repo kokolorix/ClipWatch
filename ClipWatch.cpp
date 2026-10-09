@@ -99,6 +99,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         LOG_MESSAGE(Info, L"No usable window state, falling back to the system defaults");
     }
 
+    MainWindow::SetViewSettings(LoadViewSettings());
+
     if (MainWindow::Create(haveState ? &state : nullptr, nCmdShow) == nullptr)
     {
         LOG_MESSAGE(Error, L"Initialization failed");

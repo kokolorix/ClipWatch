@@ -9,6 +9,7 @@
 #include "Clipboard.h"
 #include "ContentWindow.h"
 #include "Log.h"
+#include "SyntaxHighlighter.h"
 #include <objbase.h>
 #include <algorithm>
 #include <cstdint>
@@ -25,6 +26,7 @@
 
 std::vector<MainWindow*> MainWindow::s_windows;
 int MainWindow::s_nextNumber = 1;
+ViewSettings MainWindow::s_settings;
 
 namespace
 {
@@ -48,7 +50,9 @@ namespace
     {
         kImageMonitor = 0,
         kImageNewWindow = 1,
-        kImageCopy = 2
+        kImageCopy = 2,
+        kImageFormat = 3,
+        kImageWrap = 4
     };
 
     /**
@@ -78,6 +82,8 @@ namespace
             L'\xE890',  // View: monitor clipboard
             L'\xE78B',  // NewWindow
             L'\xE8C8',  // Copy
+            L'\xE943',  // Code: format
+            L'\xE751',  // ReturnKey: word wrap
         };
 
         const int size = MulDiv(16, static_cast<int>(dpi), 96);
@@ -180,6 +186,8 @@ namespace
         case IDM_MONITOR:    return L"Follow clipboard changes (Ctrl+M)";
         case IDM_NEW_WINDOW: return L"Open another window (Ctrl+N)";
         case IDM_COPY:       return L"Copy the selection and show it in a new window (Ctrl+C)";
+        case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table (Ctrl+Shift+F)";
+        case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         default:             return L"";
         }
     }
@@ -285,6 +293,8 @@ bool MainWindow::OnCreate()
 {
     m_number = s_nextNumber++;
     s_windows.push_back(this);
+    m_formatting = s_settings.formatting;
+    m_wordWrap = s_settings.wordWrap;
 
     CreateToolbar();
 
@@ -296,6 +306,8 @@ bool MainWindow::OnCreate()
                              L"GetLastError: " + std::to_wstring(GetLastError()));
         return false;
     }
+    m_content->SetFormatting(m_formatting);
+    m_content->SetWordWrap(m_wordWrap);
 
     LayoutChildren();
     UpdateTitle();
@@ -406,6 +418,11 @@ void MainWindow::CreateToolbar()
         button(image(kImageNewWindow), IDM_NEW_WINDOW, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE,
                L"New window"),
         button(image(kImageCopy), IDM_COPY, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Copy"),
+        button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
+        button(image(kImageFormat), IDM_FORMAT, TBSTATE_ENABLED | TBSTATE_CHECKED,
+               BTNS_CHECK | BTNS_AUTOSIZE, L"Format"),
+        button(image(kImageWrap), IDM_WORD_WRAP, TBSTATE_ENABLED | TBSTATE_CHECKED,
+               BTNS_CHECK | BTNS_AUTOSIZE, L"Wrap"),
     };
     SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
     SendMessageW(m_toolbar, TB_AUTOSIZE, 0, 0);
@@ -452,12 +469,34 @@ void MainWindow::SyncCommandState()
     {
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_MONITOR, MAKELPARAM(m_monitoring ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_COPY, MAKELPARAM(m_hasSelection ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_FORMAT, MAKELPARAM(m_formatting ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_WORD_WRAP, MAKELPARAM(m_wordWrap ? TRUE : FALSE, 0));
     }
 
     if (HMENU menu = GetMenu(m_hwnd))
     {
         CheckMenuItem(menu, IDM_MONITOR, MF_BYCOMMAND | (m_monitoring ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(menu, IDM_FORMAT, MF_BYCOMMAND | (m_formatting ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
         EnableMenuItem(menu, IDM_COPY, MF_BYCOMMAND | (m_hasSelection ? MF_ENABLED : MF_GRAYED));
+
+        // Language: the chosen one is checked; "Automatic" names what was detected.
+        const std::optional<Language> chosen = m_content != nullptr ? m_content->LanguageOverride() : std::nullopt;
+        const UINT checked = chosen ? IDM_LANGUAGE_PLAIN + static_cast<UINT>(*chosen) : IDM_LANGUAGE_AUTO;
+        CheckMenuRadioItem(menu, IDM_LANGUAGE_AUTO, IDM_LANGUAGE_CSV, checked, MF_BYCOMMAND);
+
+        std::wstring automatic = L"&Automatic";
+        if (m_content != nullptr && m_content->HasCode())
+        {
+            automatic += L" (";
+            automatic += LanguageName(m_content->DetectedLanguage());
+            automatic += L")";
+        }
+        MENUITEMINFOW item{};
+        item.cbSize = sizeof(item);
+        item.fMask = MIIM_STRING;
+        item.dwTypeData = automatic.data();
+        SetMenuItemInfoW(menu, IDM_LANGUAGE_AUTO, FALSE, &item);
     }
 }
 
@@ -483,6 +522,16 @@ void MainWindow::SetMonitoring(bool monitoring)
 
     UpdateTitle();
     SyncCommandState();
+}
+
+void MainWindow::RememberViewSettings()
+{
+    s_settings.formatting = m_formatting;
+    s_settings.wordWrap = m_wordWrap;
+    if (!SaveViewSettings(s_settings))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"View settings could not be saved", GetSettingsFilePath().wstring());
+    }
 }
 
 void MainWindow::CopySelection()
@@ -563,7 +612,12 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     m_clipboardText = GetClipboardTextContent();
     if (!m_clipboardText.empty())
     {
-        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Text, m_clipboardText));
+        const Language language = DetectLanguage(m_clipboardText);
+        if (language != Language::None)
+        {
+            LOG_DETAILED_MESSAGE(Debug, L"Clipboard text language", LanguageName(language));
+        }
+        blocks.push_back(ContentBlock::MakeCode(ContentBlock::Style::Text, m_clipboardText, language));
     }
 
     std::wstring imageSource;
@@ -601,6 +655,7 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     }
 
     m_content->Replace(0, std::move(blocks), resetScroll);
+    SyncCommandState();
     return true;
 }
 
@@ -696,6 +751,26 @@ void MainWindow::OnCommand(int id)
     case IDM_NEW_WINDOW:
         CreateNear(m_hwnd);
         break;
+    case IDM_FORMAT:
+        m_formatting = !m_formatting;
+        if (m_content != nullptr)
+        {
+            m_content->SetFormatting(m_formatting);
+        }
+        LOG_MESSAGE(Debug, m_formatting ? L"Formatting on" : L"Formatting off");
+        RememberViewSettings();
+        SyncCommandState();
+        break;
+    case IDM_WORD_WRAP:
+        m_wordWrap = !m_wordWrap;
+        if (m_content != nullptr)
+        {
+            m_content->SetWordWrap(m_wordWrap);
+        }
+        LOG_MESSAGE(Debug, m_wordWrap ? L"Word wrap on" : L"Word wrap off");
+        RememberViewSettings();
+        SyncCommandState();
+        break;
     case IDM_COPY:
         CopySelection();
         break;
@@ -727,6 +802,23 @@ void MainWindow::OnCommand(int id)
         CloseAll();
         break;
     default:
+        if (id == IDM_LANGUAGE_AUTO || (id >= IDM_LANGUAGE_PLAIN && id <= IDM_LANGUAGE_CSV))
+        {
+            static_assert(IDM_LANGUAGE_CSV - IDM_LANGUAGE_PLAIN == static_cast<int>(Language::Csv) &&
+                          IDM_LANGUAGE_CSV - IDM_LANGUAGE_PLAIN + 1 == static_cast<int>(Language::Count),
+                          "The language menu must follow the Language enumeration");
+
+            const std::optional<Language> language =
+                id == IDM_LANGUAGE_AUTO ? std::nullopt
+                                        : std::optional<Language>(static_cast<Language>(id - IDM_LANGUAGE_PLAIN));
+            if (m_content != nullptr)
+            {
+                m_content->SetLanguageOverride(language);
+            }
+            LOG_DETAILED_MESSAGE(Debug, L"Language chosen",
+                                 language ? LanguageName(*language) : L"automatic");
+            SyncCommandState();
+        }
         break;
     }
 }
@@ -754,6 +846,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
         // E.g. while the toolbar has the focus.
         if (m_contentWindow != nullptr)
         {
@@ -816,6 +909,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             // Keeps the scroll position: the user may already be reading
             // the clipboard text above the files.
             m_content->Replace(m_fileBlocksStart, std::move(result->blocks), false);
+            SyncCommandState();
         }
         return 0;
     }

@@ -14,7 +14,11 @@
  *   new window opens, slightly offset, to show it.
  *
  * Commands: Monitor clipboard (Ctrl+M), New window (Ctrl+N), Copy (Ctrl+C),
- * Select all (Ctrl+A), Close window (Ctrl+W).
+ * Select all (Ctrl+A), Close window (Ctrl+W), Format JSON, XML and CSV
+ * (Ctrl+Shift+F), Word wrap (Alt+Z), and the Language menu.
+ *
+ * Format and Word wrap are remembered: each change is saved to the
+ * settings file at once, and new windows start with the last choice.
  */
 
 #pragma once
@@ -59,6 +63,9 @@ public:
     /// @brief Closes all windows, which ends the application.
     static void CloseAll();
 
+    /// @brief View settings new windows start with, e.g. as loaded at startup.
+    static void SetViewSettings(const ViewSettings& settings) noexcept { s_settings = settings; }
+
 private:
     explicit MainWindow(HWND hwnd) noexcept : m_hwnd(hwnd) {}
 
@@ -73,6 +80,7 @@ private:
     void UpdateTitle();
 
     void SetMonitoring(bool monitoring);
+    void RememberViewSettings();
     void SyncCommandState();
     void CopySelection();
 
@@ -92,6 +100,8 @@ private:
     int             m_number = 0;                ///< 1 for the first window, 2 for the next, ...
 
     bool            m_monitoring = true;         ///< Follows clipboard changes.
+    bool            m_formatting = true;         ///< JSON/XML re-indented, CSV as table.
+    bool            m_wordWrap = true;           ///< Long lines wrap at the window width.
     bool            m_hasSelection = false;      ///< Mirrors the content's selection state.
     std::wstring    m_clipboardText;             ///< Text read last, for the log.
     std::size_t     m_fileBlocksStart = 0;       ///< First block of the file section.
@@ -101,4 +111,5 @@ private:
 
     static std::vector<MainWindow*> s_windows;   ///< All open windows, in creation order.
     static int s_nextNumber;                     ///< Number of the next window.
+    static ViewSettings s_settings;              ///< Settings of the next window.
 };
