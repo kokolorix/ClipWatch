@@ -11,13 +11,15 @@
 #include <ShellAPI.h>
 #include <ShlObj.h>
 
+#include <algorithm>
 #include <array>
 #include <cwchar>
 #include <condition_variable>
 #include <deque>
-#include <fstream>
+#include <functional>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -45,7 +47,7 @@ namespace
     constexpr int kKeptLogFiles = 9;
 
     /// Sub directory below %LOCALAPPDATA% holding the log files.
-    constexpr wchar_t kLogFolder[] = L"ClipWatch\\Logs";
+    constexpr wchar_t kLogFolder[] = LR"(ClipWatch\Logs)";
 
     /// Column header, exactly what Debug-Log.ps1 expects.
     constexpr wchar_t kHeader[] =
@@ -77,7 +79,9 @@ namespace
         bool                    running = false;
         size_t                  dropped = 0;
 
-        std::ofstream           file;
+        HANDLE                  file = INVALID_HANDLE_VALUE;  ///< Append-only, shared with other instances.
+        HANDLE                  instances = nullptr;          ///< Named mutex; exists while any instance logs.
+        std::string             pending;                      ///< UTF-8 of the batch being written.
         std::filesystem::path   filePath;
         std::wstring            processColumn;
     };
@@ -359,7 +363,29 @@ namespace
 
     // --- Writing -----------------------------------------------------------
 
-    /// @brief Writes one record as a tab separated line.
+    /**
+     * @brief Appends @p bytes to the end of the log file in one call.
+     *
+     * The handle has FILE_APPEND_DATA access only, so every WriteFile lands
+     * at the current end of the file, atomically with respect to other
+     * processes appending to the same file on a local volume. A batch of
+     * lines therefore never interleaves with the lines of another instance.
+     */
+    void AppendToFile(HANDLE file, std::string_view bytes)
+    {
+        while (!bytes.empty())
+        {
+            const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(bytes.size(), 16u * 1024 * 1024));
+            DWORD written = 0;
+            if (!WriteFile(file, bytes.data(), chunk, &written, nullptr) || written == 0)
+            {
+                return;
+            }
+            bytes.remove_prefix(written);
+        }
+    }
+
+    /// @brief Formats one record as a tab separated line into the pending batch.
     void WriteRecord(State& state, const Record& record)
     {
         std::wstring line;
@@ -399,8 +425,7 @@ namespace
         }
         line += L"\r\n";
 
-        const std::string utf8 = ToUtf8(line);
-        state.file.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
+        state.pending += ToUtf8(line);
     }
 
     /// @brief Body of the background writer thread.
@@ -424,11 +449,14 @@ namespace
                 batch.swap(state.queue);
             }
 
+            // The whole batch in one write: a line can never be split by the
+            // lines of another instance writing to the same file.
+            state.pending.clear();
             for (const Record& record : batch)
             {
                 WriteRecord(state, record);
             }
-            state.file.flush();
+            AppendToFile(state.file, state.pending);
         }
 
         CleanUpSymbols();
@@ -540,6 +568,48 @@ namespace
         return newest;
     }
 
+    /// Longest wait for another instance that is just starting its log.
+    constexpr DWORD kStartTimeoutMs = 5000;
+
+    /**
+     * @brief Name of the mutex shared by all instances writing @p path.
+     *
+     * Object names must not contain backslashes, so the path is hashed.
+     * "Local\\" limits it to the session, like the per-user log folder.
+     */
+    std::wstring InstanceMutexName(const std::filesystem::path& path)
+    {
+        std::wstring key = path.wstring();
+        CharLowerBuffW(key.data(), static_cast<DWORD>(key.size()));
+
+        wchar_t hash[17] = {};
+        swprintf_s(hash, L"%016llx", static_cast<unsigned long long>(std::hash<std::wstring>{}(key)));
+        return std::wstring(LR"(Local\ClipWatch.Log.)") + hash;
+    }
+
+    /**
+     * @brief Opens the log file for appending, shared with other instances.
+     *
+     * The file is never truncated. The first instance has moved the previous
+     * file away already (RotateLogFiles); if that failed, because a viewer
+     * holds it without FILE_SHARE_DELETE, this run is appended to it. An
+     * instance that wrongly takes itself for the first one (the mutex is per
+     * session) can therefore split the log, but never erase lines that
+     * another instance has written.
+     *
+     * @param path The log file.
+     * @return The handle, or INVALID_HANDLE_VALUE.
+     */
+    HANDLE OpenLogFile(const std::filesystem::path& path)
+    {
+        constexpr DWORD kShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
+        // FILE_APPEND_DATA without FILE_WRITE_DATA: every write goes to the
+        // end. FILE_READ_ATTRIBUTES for the size check of the header.
+        return CreateFileW(path.c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, kShare, nullptr,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    }
+
     // --- Viewers -----------------------------------------------------------
 
     /// @brief Reads a string value from the registry.
@@ -572,7 +642,7 @@ namespace
      */
     std::filesystem::path FindInstalledProgram(const wchar_t* executable)
     {
-        std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\";
+        std::wstring key = LR"(Software\Microsoft\Windows\CurrentVersion\App Paths\)";
         key += executable;
 
         for (const HKEY root : { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE })
@@ -588,27 +658,153 @@ namespace
         return {};
     }
 
-    /// @brief LogViewPlus, which also installs outside the App Paths key.
-    std::filesystem::path FindLogViewPlus()
+    /// @brief @p path when it names an existing file, otherwise an empty path.
+    std::filesystem::path ExistingFile(const std::filesystem::path& path)
     {
-        const std::filesystem::path registered = FindInstalledProgram(L"LogViewPlus.exe");
-        if (!registered.empty())
-        {
-            return registered;
-        }
+        std::error_code ec;
+        return !path.empty() && std::filesystem::is_regular_file(path, ec) ? path : std::filesystem::path();
+    }
 
+    /**
+     * @brief Looks a program up in the uninstall entries of the registry.
+     *
+     * Every installer registers there, wherever it puts the files, so this
+     * finds per-user installations as well (HKCU, e.g. below
+     * %LOCALAPPDATA%). The executable is taken from InstallLocation, or else
+     * from DisplayIcon, which usually points at it ("C:\...\App.exe,0").
+     *
+     * @param displayName Start of the entry's DisplayName, case-insensitive.
+     * @param executable  File name of the program.
+     */
+    std::filesystem::path FindUninstallEntry(std::wstring_view displayName, const wchar_t* executable)
+    {
+        struct Root
+        {
+            HKEY           key;
+            const wchar_t* path;
+        };
+        static const Root kRoots[] = {
+            { HKEY_CURRENT_USER,  LR"(Software\Microsoft\Windows\CurrentVersion\Uninstall)" },
+            { HKEY_LOCAL_MACHINE, LR"(Software\Microsoft\Windows\CurrentVersion\Uninstall)" },
+            { HKEY_LOCAL_MACHINE, LR"(Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall)" },
+        };
+
+        for (const Root& root : kRoots)
+        {
+            HKEY uninstall = nullptr;
+            if (RegOpenKeyExW(root.key, root.path, 0, KEY_READ, &uninstall) != ERROR_SUCCESS)
+            {
+                continue;
+            }
+
+            std::filesystem::path found;
+            wchar_t name[256];
+            for (DWORD index = 0; found.empty(); ++index)
+            {
+                DWORD length = static_cast<DWORD>(std::size(name));
+                const LSTATUS status = RegEnumKeyExW(uninstall, index, name, &length, nullptr, nullptr, nullptr, nullptr);
+                if (status == ERROR_NO_MORE_ITEMS)
+                {
+                    break;
+                }
+                if (status != ERROR_SUCCESS)
+                {
+                    continue;
+                }
+
+                const std::wstring entry = std::wstring(root.path) + L"\\" + name;
+                const std::wstring title = ReadRegistryString(root.key, entry.c_str(), L"DisplayName");
+                if (title.size() < displayName.size() ||
+                    CompareStringOrdinal(title.c_str(), static_cast<int>(displayName.size()),
+                                         displayName.data(), static_cast<int>(displayName.size()), TRUE) != CSTR_EQUAL)
+                {
+                    continue;
+                }
+
+                const std::wstring location = ReadRegistryString(root.key, entry.c_str(), L"InstallLocation");
+                if (!location.empty())
+                {
+                    found = ExistingFile(std::filesystem::path(location) / executable);
+                }
+                if (found.empty())
+                {
+                    std::wstring icon = ReadRegistryString(root.key, entry.c_str(), L"DisplayIcon");
+                    if (const std::size_t comma = icon.rfind(L','); comma != std::wstring::npos &&
+                        icon.find_first_not_of(L"-0123456789", comma + 1) == std::wstring::npos)
+                    {
+                        icon.erase(comma);  // icon index
+                    }
+                    if (!icon.empty() && icon.front() == L'"' && icon.back() == L'"' && icon.size() >= 2)
+                    {
+                        icon = icon.substr(1, icon.size() - 2);
+                    }
+                    const std::filesystem::path iconPath(icon);
+                    if (_wcsicmp(iconPath.filename().c_str(), executable) == 0)
+                    {
+                        found = ExistingFile(iconPath);
+                    }
+                }
+            }
+
+            RegCloseKey(uninstall);
+            if (!found.empty())
+            {
+                return found;
+            }
+        }
+        return {};
+    }
+
+    /// @brief A known folder, or an empty path.
+    std::filesystem::path KnownFolder(REFKNOWNFOLDERID id)
+    {
         PWSTR folder = nullptr;
-        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder)))
+        if (FAILED(SHGetKnownFolderPath(id, 0, nullptr, &folder)))
         {
             return {};
         }
-
-        std::filesystem::path candidate(folder);
+        std::filesystem::path path(folder);
         CoTaskMemFree(folder);
-        candidate /= L"Programs\\LogViewPlus\\LogViewPlus.exe";
+        return path;
+    }
 
-        std::error_code ec;
-        return std::filesystem::exists(candidate, ec) ? candidate : std::filesystem::path();
+    /**
+     * @brief LogViewPlus, which often installs outside the App Paths key.
+     *
+     * Tried in turn: App Paths, the uninstall entries, then the folders the
+     * per-user and per-machine installers use.
+     */
+    std::filesystem::path FindLogViewPlus()
+    {
+        constexpr wchar_t kExecutable[] = L"LogViewPlus.exe";
+
+        if (std::filesystem::path path = FindInstalledProgram(kExecutable); !path.empty())
+        {
+            return path;
+        }
+        if (std::filesystem::path path = FindUninstallEntry(L"LogViewPlus", kExecutable); !path.empty())
+        {
+            return path;
+        }
+
+        const std::filesystem::path localAppData = KnownFolder(FOLDERID_LocalAppData);
+        const std::filesystem::path candidates[] = {
+            localAppData.empty() ? std::filesystem::path() : localAppData / L"LogViewPlus",
+            localAppData.empty() ? std::filesystem::path() : localAppData / LR"(Programs\LogViewPlus)",
+            KnownFolder(FOLDERID_ProgramFiles) / L"LogViewPlus",
+            KnownFolder(FOLDERID_ProgramFilesX86) / L"LogViewPlus",
+        };
+        for (const std::filesystem::path& folder : candidates)
+        {
+            if (!folder.empty() && folder.has_root_path())
+            {
+                if (std::filesystem::path path = ExistingFile(folder / kExecutable); !path.empty())
+                {
+                    return path;
+                }
+            }
+        }
+        return {};
     }
 
     /// @brief Shows a message box owned by @p owner.
@@ -720,22 +916,55 @@ bool Start()
     }
 
     State& state = GetState();
-
-    RotateLogFiles(folder);
     state.filePath = LogFileName(folder, 0);
 
-    state.file.open(state.filePath, std::ios::binary | std::ios::trunc);
-    if (!state.file)
+    // Several instances share one file. A named mutex, created with initial
+    // ownership, tells whether another instance is logging already and
+    // serialises the start: only the first one rotates and starts a new
+    // file, the others wait for that and then append.
+    state.instances = CreateMutexW(nullptr, TRUE, InstanceMutexName(state.filePath).c_str());
+    const bool first = state.instances == nullptr || GetLastError() != ERROR_ALREADY_EXISTS;
+    bool owned = state.instances != nullptr && first;
+    if (!first)
+    {
+        // WAIT_ABANDONED (an instance died while starting) grants ownership too.
+        const DWORD wait = WaitForSingleObject(state.instances, kStartTimeoutMs);
+        owned = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED;
+    }
+
+    if (first)
+    {
+        RotateLogFiles(folder);
+    }
+    state.file = OpenLogFile(state.filePath);
+
+    if (state.file != INVALID_HANDLE_VALUE)
+    {
+        // Header only in a new file; the waiting instances find it written.
+        LARGE_INTEGER size{};
+        if (GetFileSizeEx(state.file, &size) && size.QuadPart == 0)
+        {
+            AppendToFile(state.file, ToUtf8(std::wstring(kHeader) + L"\r\n"));
+        }
+    }
+
+    if (owned)
+    {
+        ReleaseMutex(state.instances);
+    }
+
+    if (state.file == INVALID_HANDLE_VALUE)
     {
         state.filePath.clear();
+        if (state.instances != nullptr)
+        {
+            CloseHandle(state.instances);
+            state.instances = nullptr;
+        }
         return false;
     }
 
     state.processColumn = BuildProcessColumn();
-
-    const std::string header = ToUtf8(std::wstring(kHeader) + L"\r\n");
-    state.file.write(header.data(), static_cast<std::streamsize>(header.size()));
-    state.file.flush();
 
     {
         std::lock_guard<std::mutex> lock(state.mutex);
@@ -761,8 +990,13 @@ void Stop()
     state.condition.notify_one();
     state.writer.join();
 
-    state.file.flush();
-    state.file.close();
+    CloseHandle(state.file);
+    state.file = INVALID_HANDLE_VALUE;
+    if (state.instances != nullptr)
+    {
+        CloseHandle(state.instances);
+        state.instances = nullptr;
+    }
 }
 
 void NameCurrentThread(const wchar_t* name)

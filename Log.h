@@ -30,6 +30,12 @@
  * expects. Each run starts a new file; the previous nine are kept as
  * -Debug1 to -Debug9.
  *
+ * Instances running at the same time share the file: only the first one
+ * rotates and starts it, the others append (the Prozess column tells them
+ * apart). Each batch of lines goes to the end of the file in one append-only
+ * write, so lines of different instances never cut into each other. That
+ * holds for local volumes; logs on network shares are not supported.
+ *
  * Calling a macro only captures data and appends to a queue; formatting,
  * symbol resolution for the call stack and disk I/O happen on one background
  * thread, so the calling thread is never blocked by the file system.
@@ -154,9 +160,10 @@ namespace Log
     /**
      * @brief Opens the log file and starts the writer thread.
      *
-     * Creates the log folder, rotates the previous files and writes the
-     * header row. Safe to call when logging is compiled out, where it does
-     * nothing and reports success.
+     * Creates the log folder and opens the file for appending. The first
+     * instance rotates the previous files and writes the header row; later
+     * instances append to its file. Safe to call when logging is compiled
+     * out, where it does nothing and reports success.
      *
      * @return @c true when entries can be written.
      */
