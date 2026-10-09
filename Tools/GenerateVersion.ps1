@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Generates Version.h with the version and git information for ClipWatch.
 
