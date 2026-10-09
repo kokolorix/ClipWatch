@@ -5,6 +5,7 @@
 
 #include "pch.h"
 #include "ContentView.h"
+#include "Formatter.h"
 #include <algorithm>
 #include <climits>
 #include <cwctype>
@@ -17,6 +18,15 @@ namespace
 
     /// Space between two rows of a property table.
     constexpr int kRowGap = 2;
+
+    /// Horizontal space between a table cell's border and its text.
+    constexpr int kCellPadding = 6;
+
+    /// Vertical space between a table cell's border and its text.
+    constexpr int kCellVerticalPadding = 2;
+
+    /// Rows a CSV table shows; beyond that the raw text is the better view.
+    constexpr std::size_t kMaxTableRows = 2000;
 
     /// Characters measured per GetTextExtentExPointW call.
     constexpr std::size_t kMeasureChunk = 1024;
@@ -131,6 +141,36 @@ namespace
         return result;
     }
 
+    /// @brief Selectable text of a table: tab separated, CRLF between rows.
+    std::wstring JoinTable(const std::vector<std::vector<std::wstring>>& rows)
+    {
+        std::wstring text;
+        for (std::size_t r = 0; r < rows.size(); ++r)
+        {
+            if (r > 0)
+            {
+                text += L"\r\n";
+            }
+            for (std::size_t c = 0; c < rows[r].size(); ++c)
+            {
+                if (c > 0)
+                {
+                    text += L'\t';
+                }
+                text += rows[r][c];
+            }
+        }
+        return text;
+    }
+
+    /// @brief Mixes two colours; @p percent of @p b.
+    COLORREF Mix(COLORREF a, COLORREF b, int percent) noexcept
+    {
+        auto channel = [&](int x, int y) { return static_cast<BYTE>((x * (100 - percent) + y * percent) / 100); };
+        return RGB(channel(GetRValue(a), GetRValue(b)), channel(GetGValue(a), GetGValue(b)),
+                   channel(GetBValue(a), GetBValue(b)));
+    }
+
     /// Character classes for word selection.
     int CharacterClass(wchar_t c) noexcept
     {
@@ -146,6 +186,15 @@ ContentBlock ContentBlock::MakeText(Style style, std::wstring text)
     ContentBlock block;
     block.style = style;
     block.text = std::move(text);
+    return block;
+}
+
+ContentBlock ContentBlock::MakeCode(Style style, std::wstring text, Language language)
+{
+    ContentBlock block = MakeText(style, std::move(text));
+    block.plainStyle = style;
+    block.code = true;
+    block.language = language;
     return block;
 }
 
@@ -172,7 +221,7 @@ ContentView::~ContentView()
 
 void ContentView::DeleteFonts() noexcept
 {
-    for (HFONT* font : { &m_textFont, &m_headingFont, &m_noteFont, &m_monospaceFont })
+    for (HFONT* font : { &m_textFont, &m_headingFont, &m_noteFont, &m_monospaceFont, &m_monospaceItalicFont })
     {
         if (*font != nullptr)
         {
@@ -207,6 +256,9 @@ void ContentView::UpdateFonts()
     font.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
     wcscpy_s(font.lfFaceName, L"Consolas");
     m_monospaceFont = CreateFontIndirectW(&font);
+
+    font.lfItalic = TRUE;
+    m_monospaceItalicFont = CreateFontIndirectW(&font);
 }
 
 HFONT ContentView::FontFor(ContentBlock::Style style) const noexcept
@@ -258,12 +310,21 @@ void ContentView::Replace(std::size_t first, std::vector<ContentBlock>&& blocks)
     first = std::min(first, m_blocks.size());
     m_blocks.erase(m_blocks.begin() + static_cast<std::ptrdiff_t>(first), m_blocks.end());
     m_texts.resize(first);
+    m_runs.resize(first);
+
+    // New content is detected afresh.
+    if (first == 0)
+    {
+        m_languageOverride.reset();
+    }
 
     for (ContentBlock& block : blocks)
     {
         m_blocks.push_back(std::move(block));
         m_texts.emplace_back();
+        m_runs.emplace_back();
         BuildText(m_blocks.size() - 1);
+        ApplyLanguage(m_blocks.size() - 1);
     }
     blocks.clear();
 
@@ -274,16 +335,227 @@ void ContentView::Replace(std::size_t first, std::vector<ContentBlock>&& blocks)
     m_height = 0;
 }
 
+void ContentView::ApplyLanguage(std::size_t block)
+{
+    ContentBlock& content = m_blocks[block];
+    if (!content.code)
+    {
+        return;
+    }
+
+    const Language language = m_languageOverride.value_or(content.language);
+    content.cells.clear();
+    m_runs[block].clear();
+    m_texts[block] = content.text;
+
+    if (m_formatting && language == Language::Csv)
+    {
+        std::size_t total = 0;
+        content.cells = ParseCsv(content.text, GuessCsvDelimiter(content.text), kMaxTableRows, total);
+        if (!content.cells.empty())
+        {
+            if (total > content.cells.size())
+            {
+                const std::size_t more = total - content.cells.size();
+                content.cells.push_back({ L"... " + std::to_wstring(more) +
+                                          L" more rows; switch Format off to see them all" });
+            }
+            content.style = ContentBlock::Style::Table;
+            m_texts[block] = JoinTable(content.cells);
+            return;
+        }
+    }
+
+    if (m_formatting && (language == Language::Json || language == Language::Xml))
+    {
+        // Text that is not well formed stays as it is.
+        if (std::optional<std::wstring> formatted = language == Language::Json ? FormatJson(content.text)
+                                                                               : FormatXml(content.text))
+        {
+            m_texts[block] = std::move(*formatted);
+        }
+    }
+
+    // Code reads better in a fixed pitch font, and the italic variant of
+    // Consolas has the same advances, so the measured positions still hold.
+    content.style = language != Language::None ? ContentBlock::Style::Monospace : content.plainStyle;
+    m_runs[block] = Highlight(m_texts[block], language);
+}
+
+void ContentView::SetFormatting(bool formatting)
+{
+    if (m_formatting == formatting)
+    {
+        return;
+    }
+
+    m_formatting = formatting;
+    for (std::size_t i = 0; i < m_blocks.size(); ++i)
+    {
+        ApplyLanguage(i);
+    }
+
+    ClearSelection();
+    m_placements.clear();
+    m_height = 0;
+}
+
+int ContentView::LayoutTable(HDC hdc, std::size_t block, int top, Placement& place) const
+{
+    const std::vector<std::vector<std::wstring>>& rows = m_blocks[block].cells;
+
+    std::size_t columns = 0;
+    for (const auto& row : rows)
+    {
+        columns = std::max(columns, row.size());
+    }
+    if (columns == 0)
+    {
+        return 0;
+    }
+
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(hdc, &metrics);
+    const int minimum = 3 * std::max(1L, metrics.tmAveCharWidth) + 2 * kCellPadding;
+
+    // Natural width: the widest line of any cell in the column, measured like
+    // the layout measures it (tabs included). Without word wrap the cells
+    // keep this width, so every line has to fit, not just the first one.
+    std::vector<int> widths(columns, minimum);
+    std::vector<int> xs;
+    for (const auto& row : rows)
+    {
+        for (std::size_t c = 0; c < row.size(); ++c)
+        {
+            const std::wstring& cell = row[c];
+            std::size_t start = 0;
+            while (start <= cell.size())
+            {
+                std::size_t stop = cell.find_first_of(L"\r\n", start);
+                if (stop == std::wstring::npos)
+                {
+                    stop = cell.size();
+                }
+                if (stop > start)
+                {
+                    Measure(hdc, cell.data() + start, stop - start, place.tabWidth, INT_MAX, xs);
+                    if (!xs.empty())
+                    {
+                        widths[c] = std::max(widths[c], xs.back() + 2 * kCellPadding);
+                    }
+                }
+                start = stop + ((stop + 1 < cell.size() && cell[stop] == L'\r' && cell[stop + 1] == L'\n') ? 2 : 1);
+            }
+        }
+    }
+
+    // Too wide: narrow columns keep their width, the wide ones share the rest.
+    // Without word wrap the table keeps its natural width and scrolls.
+    int total = 0;
+    for (const int width : widths)
+    {
+        total += width;
+    }
+    if (total > m_width && m_wordWrap)
+    {
+        std::vector<std::size_t> order(columns);
+        for (std::size_t c = 0; c < columns; ++c)
+        {
+            order[c] = c;
+        }
+        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return widths[a] < widths[b]; });
+
+        int remaining = m_width;
+        std::size_t left = columns;
+        for (const std::size_t c : order)
+        {
+            const int fair = remaining / static_cast<int>(left);
+            widths[c] = std::min(widths[c], std::max(fair, minimum));
+            remaining -= widths[c];
+            --left;
+        }
+    }
+
+    place.columns.assign(1, 0);
+    for (const int width : widths)
+    {
+        place.columns.push_back(place.columns.back() + width);
+    }
+
+    // Cells in the order of the selectable text: tab between cells, CRLF
+    // between rows.
+    int y = top;
+    std::size_t offset = 0;
+    for (const auto& row : rows)
+    {
+        int bottom = y + place.lineHeight + 2 * kCellVerticalPadding;
+        for (std::size_t c = 0; c < row.size(); ++c)
+        {
+            const std::size_t end = offset + row[c].size();
+            const int textBottom = LayoutPiece(hdc, block, offset, end, place.columns[c] + kCellPadding,
+                                               widths[c] - 2 * kCellPadding, y + kCellVerticalPadding, place,
+                                               m_wordWrap);
+            bottom = std::max(bottom, textBottom + kCellVerticalPadding);
+            offset = end + 1;
+        }
+        offset = (row.empty() ? offset : offset - 1) + 2;
+        place.rowBottoms.push_back(bottom);
+        y = bottom;
+    }
+    return y - top;
+}
+
+void ContentView::SetLanguageOverride(std::optional<Language> language)
+{
+    m_languageOverride = language;
+    for (std::size_t i = 0; i < m_blocks.size(); ++i)
+    {
+        ApplyLanguage(i);
+    }
+
+    ClearSelection();
+    m_placements.clear();
+    m_height = 0;
+}
+
+Language ContentView::DetectedLanguage() const noexcept
+{
+    for (const ContentBlock& block : m_blocks)
+    {
+        if (block.code)
+        {
+            return block.language;
+        }
+    }
+    return Language::None;
+}
+
+bool ContentView::HasCode() const noexcept
+{
+    return std::any_of(m_blocks.begin(), m_blocks.end(), [](const ContentBlock& block) { return block.code; });
+}
+
 int ContentView::LayoutPiece(HDC hdc, std::size_t block, std::size_t begin, std::size_t end,
-                             int x, int width, int y, Placement& place) const
+                             int x, int width, int y, Placement& place, bool wrap) const
 {
     const std::wstring& text = m_texts[block];
     width = std::max(width, 1);
 
+    // Without wrapping a line takes as much room as it needs.
+    const int available = wrap ? width : INT_MAX / 2;
+
     int lineY = y;
+    std::vector<int> xs;
     auto addLine = [&](std::size_t start, std::size_t length)
     {
-        place.lines.push_back(Line{ start, length, x, width, lineY });
+        int lineWidth = width;
+        if (!wrap)
+        {
+            const int measured = xs.empty() || length == 0 ? 0 : xs[length - 1];
+            lineWidth = std::max(width, measured);
+            place.right = std::max(place.right, x + measured);
+        }
+        place.lines.push_back(Line{ start, length, x, lineWidth, lineY });
         lineY += place.lineHeight;
     };
 
@@ -293,7 +565,6 @@ int ContentView::LayoutPiece(HDC hdc, std::size_t block, std::size_t begin, std:
         return lineY;
     }
 
-    std::vector<int> xs;
     std::size_t position = begin;
     while (position < end)
     {
@@ -312,7 +583,7 @@ int ContentView::LayoutPiece(HDC hdc, std::size_t block, std::size_t begin, std:
         while (lineStart < paragraphEnd)
         {
             const std::size_t fit = Measure(hdc, text.data() + lineStart, paragraphEnd - lineStart,
-                                            place.tabWidth, width, xs);
+                                            place.tabWidth, available, xs);
             std::size_t lineEnd = lineStart + fit;
 
             if (lineEnd < paragraphEnd)
@@ -395,7 +666,11 @@ void ContentView::Layout(HDC hdc, int width)
         place.tabWidth = std::max(1L, blockMetrics.tmAveCharWidth) *
                          (block.style == ContentBlock::Style::Monospace ? 4 : 8);
 
-        if (block.style == ContentBlock::Style::Properties)
+        if (block.style == ContentBlock::Style::Table)
+        {
+            place.height = LayoutTable(hdc, i, y, place);
+        }
+        else if (block.style == ContentBlock::Style::Properties)
         {
             // The label column is as wide as the widest label, but never takes
             // more than 40 % of the width away from the values.
@@ -428,7 +703,9 @@ void ContentView::Layout(HDC hdc, int width)
         }
         else
         {
-            place.height = LayoutPiece(hdc, i, 0, m_texts[i].size(), 0, m_width, y, place) - y;
+            // Paths in headings always wrap; they are part of the frame.
+            const bool wrap = m_wordWrap || block.style == ContentBlock::Style::Heading;
+            place.height = LayoutPiece(hdc, i, 0, m_texts[i].size(), 0, m_width, y, place, wrap) - y;
         }
 
         y += place.height;
@@ -436,6 +713,25 @@ void ContentView::Layout(HDC hdc, int width)
 
     SelectObject(hdc, previousFont);
     m_height = y;
+
+    m_contentWidth = m_width;
+    for (const Placement& place : m_placements)
+    {
+        m_contentWidth = std::max(m_contentWidth, place.right);
+        if (!place.columns.empty())
+        {
+            m_contentWidth = std::max(m_contentWidth, place.columns.back());
+        }
+    }
+}
+
+void ContentView::SetWordWrap(bool wrap)
+{
+    m_wordWrap = wrap;
+
+    // The text stays the same, so the selection survives.
+    m_placements.clear();
+    m_height = 0;
 }
 
 std::pair<TextPosition, TextPosition> ContentView::Ordered() const noexcept
@@ -560,7 +856,7 @@ ContentView::Hit ContentView::HitTest(HDC hdc, POINT point) const
     }
 
     const Line* best = nullptr;
-    if (block.style != ContentBlock::Style::Properties)
+    if (block.style != ContentBlock::Style::Properties && block.style != ContentBlock::Style::Table)
     {
         // A single column: the lines are sorted by y.
         auto next = std::upper_bound(place.lines.begin(), place.lines.end(), point.y,
@@ -719,10 +1015,22 @@ void ContentView::PaintLine(HDC hdc, std::size_t block, const Placement& place, 
     const int left = origin.x + line.x;
     const int top = origin.y + line.y;
 
-    // Runs between tabs are drawn at their measured positions; the same
-    // positions are used again for the selected part, so nothing shifts.
-    auto drawRuns = [&](const RECT* clip)
+    const std::vector<SyntaxRun>& runs = m_runs[block];
+    const bool italicAvailable = m_blocks[block].style == ContentBlock::Style::Monospace &&
+                                 m_monospaceItalicFont != nullptr;
+
+    // Segments end at tabs and at highlighting boundaries. Each is drawn at
+    // its measured position; the same positions are used again for the
+    // selected part, so nothing shifts.
+    auto drawRuns = [&](const RECT* clip, bool selected)
     {
+        HGDIOBJ baseFont = GetCurrentObject(hdc, OBJ_FONT);
+
+        // First run that ends after the start of the line.
+        auto run = std::lower_bound(runs.begin(), runs.end(), line.start,
+                                    [](const SyntaxRun& candidate, std::size_t position)
+                                    { return candidate.start + candidate.length <= position; });
+
         std::size_t i = 0;
         while (i < line.length)
         {
@@ -731,20 +1039,51 @@ void ContentView::PaintLine(HDC hdc, std::size_t block, const Placement& place, 
                 ++i;
                 continue;
             }
+
+            const std::size_t absolute = line.start + i;
+            while (run != runs.end() && run->start + run->length <= absolute)
+            {
+                ++run;
+            }
+
+            TokenKind kind = TokenKind::Plain;
+            std::size_t limit = line.length;
+            if (run != runs.end())
+            {
+                if (run->start <= absolute)
+                {
+                    kind = run->kind;
+                    limit = std::min<std::size_t>(limit, run->start + run->length - line.start);
+                }
+                else
+                {
+                    limit = std::min<std::size_t>(limit, run->start - line.start);
+                }
+            }
+
             std::size_t end = i;
-            while (end < line.length && chars[end] != L'\t')
+            while (end < limit && chars[end] != L'\t')
             {
                 ++end;
             }
+
+            if (!selected)
+            {
+                SetTextColor(hdc, kind == TokenKind::Plain ? colour : TokenColour(kind));
+            }
+            SelectObject(hdc, italicAvailable && TokenItalic(kind) ? m_monospaceItalicFont : baseFont);
+
             const int x = left + (i == 0 ? 0 : xs[i - 1]);
             ExtTextOutW(hdc, x, top, clip != nullptr ? ETO_CLIPPED : 0, clip, chars + i,
                         static_cast<UINT>(end - i), nullptr);
             i = end;
         }
+
+        SelectObject(hdc, baseFont);
     };
 
     SetTextColor(hdc, colour);
-    drawRuns(nullptr);
+    drawRuns(nullptr, false);
 
     const auto [selectionStart, selectionEnd] = SelectionIn(block);
     const std::size_t lineEnd = line.start + line.length;
@@ -774,7 +1113,7 @@ void ContentView::PaintLine(HDC hdc, std::size_t block, const Placement& place, 
     RECT highlight{ left + x0, top, left + x1, top + place.lineHeight };
     FillRect(hdc, &highlight, GetSysColorBrush(active ? COLOR_HIGHLIGHT : COLOR_BTNFACE));
     SetTextColor(hdc, GetSysColor(active ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT));
-    drawRuns(&highlight);
+    drawRuns(&highlight, true);
 }
 
 void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) const
@@ -876,7 +1215,60 @@ void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) co
             return lineTop + place.lineHeight >= clip.top && lineTop <= clip.bottom;
         };
 
-        if (block.style == ContentBlock::Style::Properties)
+        if (block.style == ContentBlock::Style::Table && place.columns.size() > 1)
+        {
+            // Header background and grid, only for the visible rows.
+            const COLORREF window = GetSysColor(COLOR_WINDOW);
+            const COLORREF ink = GetSysColor(COLOR_WINDOWTEXT);
+            HBRUSH gridBrush = CreateSolidBrush(Mix(window, ink, 20));
+            HBRUSH headerBrush = CreateSolidBrush(Mix(window, ink, 7));
+
+            const int left = origin.x;
+            const int right = origin.x + place.columns.back();
+            int rowTop = top;
+            for (std::size_t r = 0; r < place.rowBottoms.size(); ++r)
+            {
+                const int rowBottom = origin.y + place.rowBottoms[r];
+                if (rowBottom >= clip.top && rowTop <= clip.bottom)
+                {
+                    if (r == 0)
+                    {
+                        RECT header{ left, rowTop, right, rowBottom };
+                        FillRect(hdc, &header, headerBrush);
+                        RECT border{ left, rowTop, right, rowTop + 1 };
+                        FillRect(hdc, &border, gridBrush);
+                    }
+                    RECT below{ left, rowBottom - 1, right, rowBottom };
+                    FillRect(hdc, &below, gridBrush);
+                    for (const int x : place.columns)
+                    {
+                        RECT separator{ origin.x + x, rowTop, origin.x + x + 1, rowBottom };
+                        if (x == place.columns.back())
+                        {
+                            OffsetRect(&separator, -1, 0);
+                        }
+                        FillRect(hdc, &separator, gridBrush);
+                    }
+                }
+                if (rowTop > clip.bottom)
+                {
+                    break;
+                }
+                rowTop = rowBottom;
+            }
+
+            DeleteObject(headerBrush);
+            DeleteObject(gridBrush);
+
+            for (const Line& line : place.lines)
+            {
+                if (visible(line))
+                {
+                    PaintLine(hdc, i, place, line, origin, textColour, active);
+                }
+            }
+        }
+        else if (block.style == ContentBlock::Style::Properties)
         {
             for (const Line& line : place.lines)
             {

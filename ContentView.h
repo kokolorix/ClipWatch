@@ -11,6 +11,13 @@
  * needs the position of every character: lines are broken at spaces, tabs,
  * hyphens and path separators, words longer than a line are broken anywhere.
  *
+ * Text content (the clipboard text, text files) can be syntax highlighted:
+ * blocks made with ContentBlock::MakeCode carry the detected language, and
+ * a language override applies to all of them. Highlighted blocks are shown
+ * monospaced, see SyntaxHighlighter.h. With formatting on, JSON and XML are
+ * shown re-indented and CSV as a table (see Formatter.h); the selectable
+ * text is then the formatted one, for a table tab separated values.
+ *
  * Two kinds of selection exist, never both at once:
  * - a text selection from an anchor to a caret position, which may span
  *   several blocks;
@@ -20,9 +27,11 @@
 #pragma once
 
 #include "ClipboardImage.h"
+#include "SyntaxHighlighter.h"
 #include <windows.h>
 #include <compare>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,19 +49,34 @@ struct ContentBlock
         Monospace,   ///< Fixed pitch, word wrapped, tabs every four characters.
         Note,        ///< Grey italic remark such as "Reading files...".
         Properties,  ///< Two-column table of label and value.
+        Table,       ///< Grid of cells with a header row (formatted CSV).
         Image        ///< A picture, fitted to the available width.
     };
 
     /// One row of a property table: label and value.
     using Property = std::pair<std::wstring, std::wstring>;
 
-    Style                 style = Style::Text;  ///< Rendering of the block.
+    Style                 style = Style::Text;  ///< Rendering of the block, as currently shown.
+    Style                 plainStyle = Style::Text;  ///< Rendering without highlighting.
+    bool                  code = false;         ///< Content that may be syntax highlighted.
+    Language              language = Language::None;  ///< Detected language of code content.
     std::wstring          text;                 ///< Content of the text styles.
     std::vector<Property> properties;           ///< Rows of a property table.
+    std::vector<std::vector<std::wstring>> cells;  ///< Rows of a table, filled for formatted CSV.
     ClipboardImage        image;                ///< Picture of an image block.
 
     /// @brief Creates a block of one of the text styles.
     [[nodiscard]] static ContentBlock MakeText(Style style, std::wstring text);
+
+    /**
+     * @brief Creates a block of text content that may be highlighted.
+     *
+     * @param style    Rendering when shown as plain text.
+     * @param text     The content.
+     * @param language Detected language; @c None shows it as plain text
+     *                 unless the user picks a language.
+     */
+    [[nodiscard]] static ContentBlock MakeCode(Style style, std::wstring text, Language language);
 
     /// @brief Creates a property table.
     [[nodiscard]] static ContentBlock MakeProperties(std::vector<Property> properties);
@@ -120,7 +144,8 @@ public:
      * @brief Replaces all blocks from @p first on and clears the selection.
      *
      * Blocks before @p first are kept, which lets the clipboard text and
-     * image stay while the file section is filled in later.
+     * image stay while the file section is filled in later. Replacing
+     * everything (@p first 0) also resets the language override.
      *
      * @param first  Index of the first block to replace; clamped to the count.
      * @param blocks New blocks appended after the kept ones.
@@ -129,6 +154,51 @@ public:
 
     /// @brief Number of blocks.
     [[nodiscard]] std::size_t Count() const noexcept { return m_blocks.size(); }
+
+    /**
+     * @brief Highlights all code blocks as @p language, or as detected.
+     *
+     * Clears the selection, since the text may change its layout; call Layout
+     * afterwards.
+     *
+     * @param language Language to use; @c std::nullopt for the detected one.
+     */
+    void SetLanguageOverride(std::optional<Language> language);
+
+    /**
+     * @brief Shows JSON and XML re-indented and CSV as a table, or not.
+     *
+     * Clears the selection; call Layout afterwards.
+     */
+    void SetFormatting(bool formatting);
+
+    /**
+     * @brief Wraps long lines at the window width, or lets them run on.
+     *
+     * Without wrapping, text and code blocks keep their lines and tables
+     * their natural column widths; the content may then be wider than the
+     * window, see ContentWidth. Headings and property tables always wrap.
+     * Call Layout afterwards.
+     */
+    void SetWordWrap(bool wrap);
+
+    /// @brief @c true if long lines are wrapped.
+    [[nodiscard]] bool WordWrap() const noexcept { return m_wordWrap; }
+
+    /// @brief Width of the content after the last layout; at least the layout width.
+    [[nodiscard]] int ContentWidth() const noexcept { return m_contentWidth; }
+
+    /// @brief @c true if JSON, XML and CSV are shown formatted.
+    [[nodiscard]] bool Formatting() const noexcept { return m_formatting; }
+
+    /// @brief The language chosen by the user, @c std::nullopt for automatic.
+    [[nodiscard]] std::optional<Language> LanguageOverride() const noexcept { return m_languageOverride; }
+
+    /// @brief Detected language of the first code block, @c None without one.
+    [[nodiscard]] Language DetectedLanguage() const noexcept;
+
+    /// @brief @c true if any block is code content.
+    [[nodiscard]] bool HasCode() const noexcept;
 
     /**
      * @brief Measures all blocks for a given width.
@@ -219,14 +289,19 @@ private:
         int               tabWidth = 8;    ///< Tab stop distance in pixels.
         std::vector<Line> lines;           ///< Lines in text order.
         SIZE              imageSize{};     ///< Display size of an image.
+        std::vector<int>  columns;         ///< Table: left edge of each column, then the right edge.
+        std::vector<int>  rowBottoms;      ///< Table: bottom edge of each row.
+        int               right = 0;       ///< Right edge of unwrapped lines.
     };
 
     [[nodiscard]] HFONT FontFor(ContentBlock::Style style) const noexcept;
     void DeleteFonts() noexcept;
     void BuildText(std::size_t block);
+    void ApplyLanguage(std::size_t block);
+    [[nodiscard]] int LayoutTable(HDC hdc, std::size_t block, int top, Placement& place) const;
 
     [[nodiscard]] int LayoutPiece(HDC hdc, std::size_t block, std::size_t begin, std::size_t end,
-                                  int x, int width, int y, Placement& place) const;
+                                  int x, int width, int y, Placement& place, bool wrap = true) const;
 
     [[nodiscard]] std::size_t OffsetInLine(HDC hdc, std::size_t block, const Line& line, int x) const;
     [[nodiscard]] std::pair<TextPosition, TextPosition> Ordered() const noexcept;
@@ -238,6 +313,11 @@ private:
 
     std::vector<ContentBlock> m_blocks;
     std::vector<std::wstring> m_texts;       ///< Selectable text per block.
+    std::vector<std::vector<SyntaxRun>> m_runs;  ///< Highlighting per block.
+    std::optional<Language>   m_languageOverride;  ///< Chosen by the user.
+    bool                      m_formatting = true;  ///< Re-indent JSON/XML, CSV as table.
+    bool                      m_wordWrap = true;    ///< Wrap long lines at the width.
+    int                       m_contentWidth = 0;   ///< Widest line or table, at least m_width.
     std::vector<Placement>    m_placements;
     int                       m_width = 0;
     int                       m_height = 0;
@@ -252,4 +332,5 @@ private:
     HFONT m_headingFont = nullptr;    ///< Message font, bold.
     HFONT m_noteFont = nullptr;       ///< Message font, italic.
     HFONT m_monospaceFont = nullptr;  ///< Consolas.
+    HFONT m_monospaceItalicFont = nullptr;  ///< Consolas, italic: comments and strings.
 };
