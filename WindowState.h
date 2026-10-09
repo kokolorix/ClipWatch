@@ -3,7 +3,7 @@
  * @brief Persistence of the main window's position, size and state.
  *
  * The state is stored as a small JSON file below the user's local
- * application data folder:
+ * application data folder, together with the view settings (ViewSettings):
  * @code
  * %LOCALAPPDATA%\ClipWatch\window.json
  * @endcode
@@ -43,6 +43,20 @@ struct WindowState
 };
 
 /**
+ * @brief View options the user switches in the toolbar.
+ *
+ * Stored in the same file as the geometry, in an object of its own:
+ * @code
+ * "view": { "formatting": true, "wordWrap": true }
+ * @endcode
+ */
+struct ViewSettings
+{
+    bool formatting = true;  ///< JSON and XML indented, CSV as a table.
+    bool wordWrap = true;    ///< Long lines wrap at the window width.
+};
+
+/**
  * @brief Returns the full path of the settings file.
  *
  * @return @c %LOCALAPPDATA%\\ClipWatch\\window.json, or an empty path if the
@@ -72,6 +86,21 @@ bool LoadWindowState(WindowState& state);
  * @return @c true on success; otherwise @c false.
  */
 bool SaveWindowState(const WindowState& state);
+
+/**
+ * @brief Reads the view settings; missing values keep their defaults.
+ *
+ * @return The settings from the file, or the defaults.
+ */
+ViewSettings LoadViewSettings();
+
+/**
+ * @brief Writes the view settings, keeping everything else in the file.
+ *
+ * @param settings The settings to persist.
+ * @return @c true on success; otherwise @c false.
+ */
+bool SaveViewSettings(const ViewSettings& settings);
 
 /**
  * @brief Captures the current state of a window.

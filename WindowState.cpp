@@ -116,6 +116,53 @@ bool SaveWindowState(const WindowState& state)
     return Json::SaveFile(path, root);
 }
 
+ViewSettings LoadViewSettings()
+{
+    ViewSettings settings;
+
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return settings;
+    }
+
+    const Json::ParseResult document = Json::ParseFile(path);
+    if (document)
+    {
+        settings.formatting = document.value.GetBoolean("view.formatting", settings.formatting);
+        settings.wordWrap   = document.value.GetBoolean("view.wordWrap", settings.wordWrap);
+    }
+    return settings;
+}
+
+bool SaveViewSettings(const ViewSettings& settings)
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return false;
+    }
+
+    // Keep the window geometry and anything else already in the file.
+    Json::ParseResult document = Json::ParseFile(path);
+    Json::Value root = document ? std::move(document.value) : Json::Value();
+    if (!root.IsObject())
+    {
+        root = Json::Value::Object{};
+    }
+
+    Json::Value* view = root.Find("view");
+    if (view == nullptr || !view->IsObject())
+    {
+        view = &root.Set("view", Json::Value::Object{});
+    }
+
+    view->Set("formatting", settings.formatting);
+    view->Set("wordWrap", settings.wordWrap);
+
+    return Json::SaveFile(path, root);
+}
+
 bool CaptureWindowState(HWND hWnd, WindowState& state)
 {
     WINDOWPLACEMENT placement{};
