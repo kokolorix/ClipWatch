@@ -230,7 +230,8 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
 xcopy /Y /D /Q "$(ProjectDir)Debug-Log.cmd" "$(TargetDir)" &gt;nul
 xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
 if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
-  xcopy /Y /D /Q "$(TargetPath)" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
+  tasklist /FI "IMAGENAME eq $(TargetFileName)" /NH | find /I "$(TargetFileName)" &gt;nul &amp;&amp; taskkill /IM "$(TargetFileName)" &gt;nul
+  xcopy /Y /D /Q "$(TargetPath)" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
   xcopy /Y /D /Q "$(TargetDir)Debug-Log.cmd" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
   xcopy /Y /D /Q "$(TargetDir)Debug-Log.ps1" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
 )
