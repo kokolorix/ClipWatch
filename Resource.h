@@ -27,8 +27,8 @@
 #define IDM_MONITOR				32778
 
 // Language menu, in the order of the Language enumeration in
-// SyntaxHighlighter.h; IDM_LANGUAGE_DFM came later and has a number of its
-// own (see kLanguageCommands in MainWindow.cpp).
+// SyntaxHighlighter.h; IDM_LANGUAGE_DFM and the languages after it came later
+// and have numbers of their own (see kLanguageCommands in MainWindow.cpp).
 #define IDM_LANGUAGE_AUTO		32779
 #define IDM_LANGUAGE_PLAIN		32780
 #define IDM_LANGUAGE_JSON		32781
@@ -71,6 +71,13 @@
 #define IDM_ZOOM_OUT			32808
 #define IDM_ZOOM_RESET			32809
 
+// Language menu, continued
+#define IDM_LANGUAGE_BATCH		32810
+#define IDM_LANGUAGE_MARKDOWN	32811
+#define IDM_LANGUAGE_YAML		32812
+#define IDM_LANGUAGE_PASCAL		32813
+#define IDM_LANGUAGE_CSS		32814
+
 // About dialog controls
 #define IDC_ABOUT_VERSION		1000
 #define IDC_ABOUT_COMMIT		1001
@@ -93,7 +100,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	129
-#define _APS_NEXT_COMMAND_VALUE		32810
+#define _APS_NEXT_COMMAND_VALUE		32815
 #define _APS_NEXT_CONTROL_VALUE		1008
 #define _APS_NEXT_SYMED_VALUE		110
 #endif

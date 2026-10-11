@@ -17,7 +17,8 @@ Fensterklasse mit `Scintilla_RegisterClasses` und erzeugt die Lexer direkt
   `ScintillaWin`, `HanjaDic` (ohne `ScintillaDLL.cxx`, das nur die DLL braucht).
 - **Lexilla:** `include/`, `lexlib/` und aus `lexers/` nur die Lexer, die
   ClipWatch nutzt: `LexCPP` (C/C++, C#, JavaScript), `LexJSON`, `LexHTML`
-  (HTML und XML), `LexSQL`, `LexPowerShell`, `LexPython`, `LexProps` (INI).
+  (HTML und XML), `LexSQL`, `LexPowerShell`, `LexPython`, `LexProps` (INI),
+  `LexBatch`, `LexMarkdown`, `LexYAML`, `LexPascal` (Delphi) und `LexCSS`.
 
 ## Aktualisieren
 

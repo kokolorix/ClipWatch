@@ -122,7 +122,9 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   (Bitmaske, `CodeWindow::SetFoldedLevels`) wird gespeichert und auf jeden
   neuen Inhalt und beim nächsten Start wieder angewandt; von Hand geklappte
   Blöcke werden dabei zurückgesetzt. *Fold all* / *Unfold all* setzen alle
-  bzw. keine Ebene.
+  bzw. keine Ebene. Die Tiefe eines Blocks ist die Zahl der Blöcke, in denen
+  er steckt, plus eins – nicht die Faltstufe des Lexers selbst: Python und
+  YAML falten nach Einrückung und liefern als Stufe die Spalte (0, 4, 8 …).
 - **Minimap** rechts: der ganze Text in Kleinstschrift, der sichtbare Teil
   hellblau hinterlegt, Suchtreffer orange. Klicken oder Ziehen scrollt den
   Editor dorthin, das Mausrad scrollt den Editor. Ein-/ausblenden über
@@ -164,7 +166,10 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   SQL (T-SQL und ANSI, eingebaute Funktionen wie `COUNT`, `ISNULL` türkis),
   PowerShell, Python, INI, CSV/TSV (Spalten in wechselnden Farben) und
   **Delphi-Formulare** (DFM in Textform, auch Lazarus-LFM und FireMonkey-FMX;
-  Endungen `.dfm`, `.lfm`, `.fmx`, `.xfm`).
+  Endungen `.dfm`, `.lfm`, `.fmx`, `.xfm`), **Batch** (`.bat`, `.cmd`),
+  **Markdown** (`.md`, `.markdown`, …), **YAML** (`.yml`, `.yaml`),
+  **Pascal/Delphi** (`.pas`, `.dpr`, `.dpk`, `.inc`, `.pp`, `.lpr`) und
+  **CSS** (`.css`).
 - Erkennung: Wie im ClipboardViewer entscheidet das erste Zeichen über JSON
   (`{`, `[`) und Markup (`<`), führende Kommentare werden übersprungen. Sonst
   zählen typische Zeilen (`#include`, `using System;`, `SELECT … FROM`,
@@ -184,6 +189,32 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   Einträgen (`item … end`), Collections `< … >`, Listen `( … )` und
   Binärdaten – die Ebenen-Knöpfe klappen also Komponenten einer
   Verschachtelungstiefe zu. Binäre DFMs (`TPF0`) werden nicht umgewandelt.
+- Erkennung der übrigen Sprachen (Punkte je typischer Zeile, Groß-/Kleinschreibung
+  egal, wo die Sprache es auch ist):
+  - **Batch**: `@echo off`, `rem`/`::`, `setlocal`, `%~dp0`, `if exist`,
+    `for /…`, `goto :…`, `exit /b`, `set X=…`.
+  - **Markdown**: Code-Zäune (```` ``` ````), Überschriften (`##` zählt mehr
+    als `#`, das auch ein Kommentar sein kann), Links `[…](…)`,
+    Tabellen-Trennzeilen `|---|`, `===`-Unterstreichung, Aufgaben `- [ ]`.
+  - **YAML**: mindestens zwei `key: value`-Zeilen, und mindestens 70 % aller
+    Zeilen sind solche, Listeneinträge, Kommentare oder `---`. So bleibt
+    Markdown mit Front-Matter Markdown und Python mit `else:` Python.
+  - **Pascal**: `unit …;`, `interface`/`implementation`, `uses`, `= class(`,
+    `procedure …;`, `{$…}`, `begin`/`end;`, `:=`.
+  - **CSS**: `@media`/`@import`/…, Selektorzeilen (`.x {`, `#y {`,
+    `body {`), `!important`, mehrere Deklarationen `name: wert;` mit klein
+    geschriebenem Namen.
+- Färbung: Batch – Kommentare, Labels, `@`, `%var%`/`%%i`/`!var!`, Befehle
+  (nach `echo` ist der Rest Text). Markdown – Überschriften (in der
+  Code-Ansicht fett), Listen- und Zitatzeichen, Code, **fett**/*kursiv*,
+  Links. YAML – Schlüssel, Kommentare, Zahlen und Literale (`true`, `null`,
+  `yes`, …) als ganzer Wert, Anker/Aliase, Text von Blöcken `|`/`>`. Pascal –
+  `//`, `{ }`, `(* *)`, Direktiven `{$…}`, Strings mit `#13`, `$hex`;
+  `read`/`write`/`index` usw. sind in der Code-Ansicht nur in
+  Property-Deklarationen Schlüsselwörter (Lexillas „smart highlighting“).
+  CSS – Selektoren (Element, `.klasse`, `#id`, `:pseudo`, `[attr]`),
+  At-Regeln, Eigenschaften, Strings, Kommentare, `!important`; Werte bleiben
+  schlicht.
 - Menü **Language**: *Automatic* zeigt die erkannte Sprache in Klammern, die
   übrigen Einträge erzwingen eine Sprache für den aktuellen Inhalt. Neuer
   Inhalt wird wieder automatisch erkannt.
@@ -206,7 +237,8 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   Ausdrücke, ein linearer Durchlauf pro Text; die Selektion arbeitet
   unverändert über die farbigen Abschnitte.
 - In der Code-Ansicht färben die **Lexilla-Lexer** (C++ auch für C# und
-  JavaScript, JSON, XML/HTML, SQL, PowerShell, Python, Properties für INI);
+  JavaScript, JSON, XML/HTML, SQL, PowerShell, Python, Properties für INI,
+  Batch, Markdown, YAML, Pascal, CSS);
   für DFM hat Lexilla keinen passenden Lexer (der Pascal-Lexer hielte die
   Binärdaten in `{ }` für Kommentare und faltet nicht an `object`/`end`),
   daher ein eigener in `DfmLexer.cpp` mit denselben Regeln wie der Scanner.

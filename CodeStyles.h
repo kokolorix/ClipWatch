@@ -8,7 +8,8 @@
  * Lexilla lexer (CSV) are styled from the scanner's runs instead.
  *
  * Only the lexers ClipWatch needs are linked: C++ (also C# and JavaScript),
- * JSON, HTML and XML, SQL, PowerShell, Python and properties (INI); see
+ * JSON, HTML and XML, SQL, PowerShell, Python, properties (INI), Batch,
+ * Markdown, YAML, Pascal and CSS; see
  * ThirdParty/README.md for how to add one. Delphi forms (DFM) have an own
  * lexer, DfmLexer.h.
  */

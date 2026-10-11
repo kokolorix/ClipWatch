@@ -478,6 +478,11 @@ void CodeWindow::ApplyFoldedLevels()
     m_editor(SCI_COLOURISE, 0, -1);
     m_editor(SCI_FOLDALL, SC_FOLDACTION_EXPAND);
 
+    // The depth of a block is the number of blocks it is nested in, plus one.
+    // Not the fold level itself: lexers that fold by indentation (Python,
+    // YAML) use the indentation in columns as the level, so the levels of
+    // nested blocks are 0, 4, 8 rather than 0, 1, 2.
+    std::vector<sptr_t> open;  // levels of the enclosing headers
     const sptr_t lines = m_editor(SCI_GETLINECOUNT);
     for (sptr_t line = 0; line < lines; ++line)
     {
@@ -486,8 +491,14 @@ void CodeWindow::ApplyFoldedLevels()
         {
             continue;
         }
-        const sptr_t depth = (level & SC_FOLDLEVELNUMBERMASK) - SC_FOLDLEVELBASE + 1;
-        if (depth < 1 || depth > kFoldLevels)
+        const sptr_t number = level & SC_FOLDLEVELNUMBERMASK;
+        while (!open.empty() && open.back() >= number)
+        {
+            open.pop_back();
+        }
+        open.push_back(number);
+        const auto depth = static_cast<sptr_t>(open.size());
+        if (depth > kFoldLevels)
         {
             continue;
         }

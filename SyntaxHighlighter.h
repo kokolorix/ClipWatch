@@ -12,8 +12,9 @@
  * Supported: JSON (with comments and trailing commas, i.e. JSONC), XML,
  * HTML (with JavaScript inside script elements), C and C++, C#, JavaScript
  * and TypeScript, SQL (T-SQL and ANSI), PowerShell, Python, INI files,
- * CSV/TSV, whose columns get alternating colours, and Delphi form files (DFM
- * in text form, also Lazarus LFM and FireMonkey FMX).
+ * CSV/TSV, whose columns get alternating colours, Delphi form files (DFM
+ * in text form, also Lazarus LFM and FireMonkey FMX), Windows batch files,
+ * Markdown, YAML, Pascal (Delphi) and CSS.
  */
 
 #pragma once
@@ -41,6 +42,11 @@ enum class Language : std::uint8_t
     Ini,
     Csv,    ///< Also TSV, as Excel puts it on the clipboard.
     Dfm,    ///< Delphi form in text form; also LFM and FMX.
+    Batch,  ///< Windows batch files (.bat, .cmd).
+    Markdown,
+    Yaml,
+    Pascal, ///< Object Pascal as Delphi and Free Pascal write it.
+    Css,
     Count   ///< Number of entries, not a language.
 };
 
@@ -138,7 +144,11 @@ struct SyntaxRun
  * Sorted and separated by spaces, as Scintilla's SCI_SETKEYWORDS expects;
  * so the Lexilla lexers in CodeWindow colour the same words as the
  * scanners here. For HTML these are the JavaScript keywords, for JSON the
- * literals true, false and null.
+ * literals true, false and null, for YAML its literals (true, null, yes,
+ * ...). For Pascal the list also holds the words Delphi treats as keywords
+ * only in property and export declarations (read, write, index, ...);
+ * Lexilla's "smart highlighting" colours them only there, the scanner here
+ * never.
  *
  * @return The list, empty for languages without keywords.
  */

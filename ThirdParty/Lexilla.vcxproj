@@ -122,13 +122,18 @@
     <ClCompile Include="lexilla\lexlib\PropSetSimple.cxx" />
     <ClCompile Include="lexilla\lexlib\StyleContext.cxx" />
     <ClCompile Include="lexilla\lexlib\WordList.cxx" />
+    <ClCompile Include="lexilla\lexers\LexBatch.cxx" />
     <ClCompile Include="lexilla\lexers\LexCPP.cxx" />
+    <ClCompile Include="lexilla\lexers\LexCSS.cxx" />
     <ClCompile Include="lexilla\lexers\LexHTML.cxx" />
     <ClCompile Include="lexilla\lexers\LexJSON.cxx" />
+    <ClCompile Include="lexilla\lexers\LexMarkdown.cxx" />
+    <ClCompile Include="lexilla\lexers\LexPascal.cxx" />
     <ClCompile Include="lexilla\lexers\LexPowerShell.cxx" />
     <ClCompile Include="lexilla\lexers\LexProps.cxx" />
     <ClCompile Include="lexilla\lexers\LexPython.cxx" />
     <ClCompile Include="lexilla\lexers\LexSQL.cxx" />
+    <ClCompile Include="lexilla\lexers\LexYAML.cxx" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="lexilla\include\Lexilla.h" />

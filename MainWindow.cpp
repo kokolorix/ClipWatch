@@ -53,7 +53,8 @@ namespace
     constexpr UINT kLanguageCommands[] = {
         IDM_LANGUAGE_PLAIN, IDM_LANGUAGE_JSON, IDM_LANGUAGE_XML, IDM_LANGUAGE_HTML, IDM_LANGUAGE_CPP,
         IDM_LANGUAGE_CSHARP, IDM_LANGUAGE_JAVASCRIPT, IDM_LANGUAGE_SQL, IDM_LANGUAGE_POWERSHELL,
-        IDM_LANGUAGE_PYTHON, IDM_LANGUAGE_INI, IDM_LANGUAGE_CSV, IDM_LANGUAGE_DFM,
+        IDM_LANGUAGE_PYTHON, IDM_LANGUAGE_INI, IDM_LANGUAGE_CSV, IDM_LANGUAGE_DFM, IDM_LANGUAGE_BATCH,
+        IDM_LANGUAGE_MARKDOWN, IDM_LANGUAGE_YAML, IDM_LANGUAGE_PASCAL, IDM_LANGUAGE_CSS,
     };
     static_assert(std::size(kLanguageCommands) == static_cast<std::size_t>(Language::Count),
                   "Every language needs a command in the Language menu");

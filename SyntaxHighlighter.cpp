@@ -162,6 +162,63 @@ namespace
         return set;
     }
 
+    /// Lower case; cmd.exe matches without regard to case.
+    const KeywordSet& BatchKeywords()
+    {
+        static const KeywordSet set = {
+            L"assoc", L"aux", L"break", L"call", L"cd", L"chdir", L"cls", L"color", L"con", L"copy", L"date",
+            L"defined", L"del", L"dir", L"do", L"echo", L"else", L"endlocal", L"equ", L"erase", L"errorlevel",
+            L"exist", L"exit", L"for", L"ftype", L"geq", L"goto", L"gtr", L"if", L"in", L"leq", L"lss", L"md",
+            L"mkdir", L"mklink", L"move", L"neq", L"not", L"nul", L"path", L"pause", L"popd", L"prn",
+            L"prompt", L"pushd", L"rd", L"rem", L"ren", L"rename", L"rmdir", L"set", L"setlocal", L"shift",
+            L"start", L"time", L"title", L"type", L"ver", L"verify", L"vol",
+        };
+        return set;
+    }
+
+    /// Lower case; Pascal is case insensitive. Up to current Delphi.
+    const KeywordSet& PascalKeywords()
+    {
+        static const KeywordSet set = {
+            L"absolute", L"abstract", L"and", L"array", L"as", L"asm", L"assembler", L"automated", L"begin",
+            L"case", L"cdecl", L"class", L"const", L"constructor", L"contains", L"delayed", L"deprecated",
+            L"destructor", L"dispid", L"dispinterface", L"div", L"do", L"downto", L"dynamic", L"else", L"end",
+            L"except", L"experimental", L"export", L"exports", L"external", L"false", L"far", L"file",
+            L"final", L"finalization", L"finally", L"for", L"forward", L"function", L"goto", L"helper", L"if",
+            L"implementation", L"in", L"inherited", L"initialization", L"inline", L"interface", L"is",
+            L"label", L"library", L"message", L"mod", L"near", L"nil", L"not", L"object", L"of", L"on",
+            L"operator", L"or", L"out", L"overload", L"override", L"package", L"packed", L"pascal",
+            L"platform", L"private", L"procedure", L"program", L"property", L"protected", L"public",
+            L"published", L"raise", L"record", L"reference", L"register", L"reintroduce", L"repeat",
+            L"requires", L"resourcestring", L"safecall", L"sealed", L"self", L"set", L"shl", L"shr",
+            L"static", L"stdcall", L"strict", L"string", L"then", L"threadvar", L"to", L"true", L"try",
+            L"type", L"unit", L"unsafe", L"until", L"uses", L"var", L"varargs", L"virtual", L"while",
+            L"winapi", L"with", L"xor",
+        };
+        return set;
+    }
+
+    /// Keywords only in property and export declarations; for Lexilla's smart highlighting.
+    const KeywordSet& PascalContextKeywords()
+    {
+        static const KeywordSet set = {
+            L"add", L"default", L"implements", L"index", L"name", L"nodefault", L"read", L"readonly",
+            L"remove", L"stored", L"write", L"writeonly",
+        };
+        return set;
+    }
+
+    /// Literals of YAML 1.1 and 1.2 in their usual spellings; case sensitive.
+    const KeywordSet& YamlKeywords()
+    {
+        static const KeywordSet set = {
+            L"true", L"True", L"TRUE", L"false", L"False", L"FALSE", L"yes", L"Yes", L"YES", L"no", L"No",
+            L"NO", L"on", L"On", L"ON", L"off", L"Off", L"OFF", L"null", L"Null", L"NULL", L"~",
+            L".inf", L"-.inf", L".nan",
+        };
+        return set;
+    }
+
     /// The words of a set, sorted and separated by spaces, for SCI_SETKEYWORDS.
     std::string SortedList(const KeywordSet& set)
     {
@@ -977,6 +1034,662 @@ namespace
         }
     }
 
+    /// Position after the blanks from @p i on, at most up to @p end.
+    std::size_t SkipBlanks(std::wstring_view t, std::size_t i, std::size_t end) noexcept
+    {
+        while (i < end && (t[i] == L' ' || t[i] == L'\t'))
+        {
+            ++i;
+        }
+        return i;
+    }
+
+    /// Start of the next line after @p lineEnd.
+    std::size_t NextLine(std::wstring_view t, std::size_t lineEnd) noexcept
+    {
+        while (lineEnd < t.size() && (t[lineEnd] == L'\r' || t[lineEnd] == L'\n'))
+        {
+            ++lineEnd;
+        }
+        return lineEnd;
+    }
+
+    /**
+     * Windows batch files, like Lexilla's LexBatch: rem and :: comments,
+     * labels, the @ that hides a command, %variables%, %%i, %~dp0 and
+     * !delayed! variables, keywords at any place except after echo.
+     */
+    void ScanBatch(std::wstring_view t, Emitter& out)
+    {
+        const std::size_t end = t.size();
+        for (std::size_t i = 0; i < end;)
+        {
+            const std::size_t lineEnd = LineEnd(t, i, end);
+            std::size_t s = SkipBlanks(t, i, lineEnd);
+            if (s < lineEnd && t[s] == L'@')
+            {
+                out.Add(s, s + 1, TokenKind::Preprocessor);
+                s = SkipBlanks(t, s + 1, lineEnd);
+            }
+
+            const auto wordEnd = [&](std::size_t from)
+            {
+                while (from < lineEnd && !IsBlank(t[from]) && std::wcschr(L"&|<>()=,;\"%!", t[from]) == nullptr)
+                {
+                    ++from;
+                }
+                return from;
+            };
+
+            if (StartsWith(t, s, L"::") ||
+                (StartsWithNoCase(t.substr(s), L"rem") && (s + 3 == lineEnd || IsBlank(t[s + 3]))))
+            {
+                out.Add(s, lineEnd, TokenKind::Comment);
+            }
+            else if (s < lineEnd && t[s] == L':')
+            {
+                // A label; cmd ignores what follows it.
+                const std::size_t e = wordEnd(s + 1);
+                out.Add(s, e, TokenKind::Function);
+                out.Add(SkipBlanks(t, e, lineEnd), lineEnd, TokenKind::Comment);
+            }
+            else
+            {
+                bool text = false;  // after echo, title: the rest is text
+                for (std::size_t p = s; p < lineEnd;)
+                {
+                    const wchar_t c = t[p];
+                    if (c == L'%')
+                    {
+                        std::size_t e = p + 1;
+                        if (e < lineEnd && t[e] == L'%')
+                        {
+                            e = std::min(e + 2, lineEnd);  // %%i
+                        }
+                        else if (e < lineEnd && t[e] == L'~')
+                        {
+                            ++e;
+                            while (e < lineEnd && (std::iswalpha(t[e]) || t[e] == L'$' || t[e] == L':'))
+                            {
+                                ++e;
+                            }
+                            if (e < lineEnd && (IsDigit(t[e]) || t[e] == L'*'))
+                            {
+                                ++e;
+                            }
+                        }
+                        else if (e < lineEnd && (IsDigit(t[e]) || t[e] == L'*'))
+                        {
+                            ++e;
+                        }
+                        else
+                        {
+                            const std::size_t close = t.substr(0, lineEnd).find(L'%', e);
+                            e = close == npos || close == e ? p + 1 : close + 1;
+                        }
+                        out.Add(p, e, e > p + 1 ? TokenKind::Variable : TokenKind::Plain);
+                        p = e;
+                    }
+                    else if (c == L'!')
+                    {
+                        const std::size_t close = t.substr(0, lineEnd).find(L'!', p + 1);
+                        const bool variable = close != npos && close > p + 1 &&
+                                              t.substr(p + 1, close - p - 1).find(L' ') == npos;
+                        out.Add(p, variable ? close + 1 : p + 1, variable ? TokenKind::Variable : TokenKind::Plain);
+                        p = variable ? close + 1 : p + 1;
+                    }
+                    else if (c == L'&' || c == L'|' || c == L'(')
+                    {
+                        text = false;  // a new command follows
+                        ++p;
+                    }
+                    else if (IsBlank(c) || std::wcschr(L"<>)=,;\"", c) != nullptr)
+                    {
+                        ++p;
+                    }
+                    else
+                    {
+                        const std::size_t e = std::max(wordEnd(p), p + 1);
+                        if (!text)
+                        {
+                            const std::wstring word = Lower(t.substr(p, e - p));
+                            if (BatchKeywords().contains(word))
+                            {
+                                out.Add(p, e, TokenKind::Keyword);
+                                text = word == L"echo" || word == L"title" || word == L"goto";
+                            }
+                        }
+                        p = e;
+                    }
+                }
+            }
+            i = NextLine(t, lineEnd);
+        }
+    }
+
+    /**
+     * Markdown: headings, fenced code, list and quote markers, rules, code
+     * spans, strong and emphasis, strike-through and links. Lexilla's
+     * LexMarkdown has the same classes.
+     */
+    void ScanMarkdown(std::wstring_view t, Emitter& out)
+    {
+        const std::size_t end = t.size();
+        std::wstring_view fence;  // the open code fence, empty outside one
+        for (std::size_t i = 0; i < end;)
+        {
+            const std::size_t lineEnd = LineEnd(t, i, end);
+            std::size_t s = SkipBlanks(t, i, lineEnd);
+            const std::wstring_view line = t.substr(s, lineEnd - s);
+
+            if (!fence.empty())
+            {
+                out.Add(i, lineEnd, TokenKind::CData);
+                if (StartsWith(line, 0, fence))
+                {
+                    fence = {};
+                }
+                i = NextLine(t, lineEnd);
+                continue;
+            }
+            if (StartsWith(line, 0, L"```") || StartsWith(line, 0, L"~~~"))
+            {
+                fence = line.substr(0, 3);
+                out.Add(s, lineEnd, TokenKind::CData);
+                i = NextLine(t, lineEnd);
+                continue;
+            }
+
+            // Headings, also "===" under a line of text.
+            std::size_t hashes = 0;
+            while (hashes < line.size() && line[hashes] == L'#')
+            {
+                ++hashes;
+            }
+            const bool rule = line.size() >= 3 && line.find_first_not_of(L"-* _") == npos &&
+                              (line.find_first_not_of(L" -") == npos || line.find_first_not_of(L" *") == npos ||
+                               line.find_first_not_of(L" _") == npos);
+            if ((hashes >= 1 && hashes <= 6 && (hashes == line.size() || line[hashes] == L' ')) ||
+                (line.size() >= 3 && line.find_first_not_of(L'=') == npos))
+            {
+                out.Add(s, lineEnd, TokenKind::Keyword);
+                i = NextLine(t, lineEnd);
+                continue;
+            }
+            if (rule)
+            {
+                out.Add(s, lineEnd, TokenKind::Preprocessor);
+                i = NextLine(t, lineEnd);
+                continue;
+            }
+
+            // Markers: quote, bullet, number.
+            while (s < lineEnd && t[s] == L'>')
+            {
+                out.Add(s, s + 1, TokenKind::Preprocessor);
+                s = SkipBlanks(t, s + 1, lineEnd);
+            }
+            if (s + 1 < lineEnd && (t[s] == L'-' || t[s] == L'*' || t[s] == L'+') && t[s + 1] == L' ')
+            {
+                out.Add(s, s + 1, TokenKind::Preprocessor);
+                s += 2;
+            }
+            else
+            {
+                std::size_t d = s;
+                while (d < lineEnd && IsDigit(t[d]))
+                {
+                    ++d;
+                }
+                if (d > s && d + 1 < lineEnd && (t[d] == L'.' || t[d] == L')') && t[d + 1] == L' ')
+                {
+                    out.Add(s, d + 1, TokenKind::Preprocessor);
+                    s = d + 2;
+                }
+            }
+
+            // Inline elements.
+            const std::wstring_view rest = t.substr(0, lineEnd);
+            for (std::size_t p = s; p < lineEnd;)
+            {
+                const wchar_t c = t[p];
+                if (c == L'\\' && p + 1 < lineEnd)
+                {
+                    p += 2;
+                }
+                else if (c == L'`')
+                {
+                    std::size_t n = p;
+                    while (n < lineEnd && t[n] == L'`')
+                    {
+                        ++n;
+                    }
+                    const std::wstring_view ticks = t.substr(p, n - p);
+                    const std::size_t close = rest.find(ticks, n);
+                    const std::size_t e = close == npos ? n : close + ticks.size();
+                    out.Add(p, e, close == npos ? TokenKind::Plain : TokenKind::CData);
+                    p = e;
+                }
+                else if ((c == L'*' || c == L'_' || c == L'~') && p + 1 < lineEnd && t[p + 1] == c)
+                {
+                    const std::wstring_view mark = t.substr(p, 2);
+                    const std::size_t close = rest.find(mark, p + 2);
+                    if (close != npos && close > p + 2)
+                    {
+                        out.Add(p, close + 2, c == L'~' ? TokenKind::Preprocessor : TokenKind::TagName);
+                        p = close + 2;
+                    }
+                    else
+                    {
+                        p += 2;
+                    }
+                }
+                else if ((c == L'*' || c == L'_') && p + 1 < lineEnd && !IsBlank(t[p + 1]) &&
+                         (c == L'*' || p == s || !IsIdentifierChar(t[p - 1])))
+                {
+                    const std::size_t close = rest.find(c, p + 1);
+                    const bool ok = close != npos && !IsBlank(t[close - 1]) &&
+                                    (c == L'*' || close + 1 >= lineEnd || !IsIdentifierChar(t[close + 1]));
+                    out.Add(p, ok ? close + 1 : p + 1, ok ? TokenKind::TagName : TokenKind::Plain);
+                    p = ok ? close + 1 : p + 1;
+                }
+                else if (c == L'[' || (c == L'!' && p + 1 < lineEnd && t[p + 1] == L'['))
+                {
+                    // [text](target) or [text][ref]
+                    const std::size_t open = c == L'!' ? p + 1 : p;
+                    const std::size_t close = rest.find(L']', open + 1);
+                    std::size_t e = p + 1;
+                    if (close != npos && close + 1 < lineEnd && (t[close + 1] == L'(' || t[close + 1] == L'['))
+                    {
+                        const std::size_t target = rest.find(t[close + 1] == L'(' ? L')' : L']', close + 2);
+                        if (target != npos)
+                        {
+                            e = target + 1;
+                            out.Add(p, e, TokenKind::Function);
+                        }
+                    }
+                    p = e;
+                }
+                else if (c == L'<' && (StartsWith(t, p + 1, L"http://") || StartsWith(t, p + 1, L"https://")))
+                {
+                    const std::size_t close = rest.find(L'>', p);
+                    const std::size_t e = close == npos ? p + 1 : close + 1;
+                    out.Add(p, e, close == npos ? TokenKind::Plain : TokenKind::Function);
+                    p = e;
+                }
+                else
+                {
+                    ++p;
+                }
+            }
+            i = NextLine(t, lineEnd);
+        }
+    }
+
+    /**
+     * YAML, like Lexilla's LexYAML: comments, keys, document markers, anchors
+     * and aliases, tags, numbers and literals as whole values, and the text
+     * of block scalars (| and >).
+     */
+    void ScanYaml(std::wstring_view t, Emitter& out)
+    {
+        const std::size_t end = t.size();
+        std::size_t blockParent = npos;  // indentation of the line that opened a block scalar
+        for (std::size_t i = 0; i < end;)
+        {
+            const std::size_t lineEnd = LineEnd(t, i, end);
+            std::size_t s = SkipBlanks(t, i, lineEnd);
+            const std::size_t indent = s - i;
+
+            if (blockParent != npos)
+            {
+                if (s == lineEnd)
+                {
+                    i = NextLine(t, lineEnd);
+                    continue;
+                }
+                if (indent > blockParent)
+                {
+                    out.Add(s, lineEnd, TokenKind::String);
+                    i = NextLine(t, lineEnd);
+                    continue;
+                }
+                blockParent = npos;
+            }
+            if (s == lineEnd)
+            {
+                i = NextLine(t, lineEnd);
+                continue;
+            }
+
+            if (t[s] == L'#')
+            {
+                out.Add(s, lineEnd, TokenKind::Comment);
+                i = NextLine(t, lineEnd);
+                continue;
+            }
+            if (s == i && (StartsWith(t, s, L"---") || StartsWith(t, s, L"...")) &&
+                (s + 3 == lineEnd || IsBlank(t[s + 3])))
+            {
+                out.Add(s, s + 3, TokenKind::Preprocessor);
+                s = SkipBlanks(t, s + 3, lineEnd);
+            }
+            while (s < lineEnd && t[s] == L'-' && (s + 1 == lineEnd || IsBlank(t[s + 1])))
+            {
+                s = SkipBlanks(t, s + 1, lineEnd);  // sequence entries
+            }
+
+            // The end of the value: a comment starts with " #".
+            std::size_t valueEnd = lineEnd;
+            for (std::size_t p = s; p < lineEnd; ++p)
+            {
+                if (t[p] == L'"' || t[p] == L'\'')
+                {
+                    p = ScanDoubledQuote(t, p, lineEnd, t[p]) - 1;
+                }
+                else if (t[p] == L'#' && p > s && IsBlank(t[p - 1]))
+                {
+                    valueEnd = p;
+                    break;
+                }
+            }
+
+            // key: value
+            std::size_t v = s;
+            for (std::size_t p = s; p < valueEnd; ++p)
+            {
+                if (t[p] == L'"' || t[p] == L'\'')
+                {
+                    p = ScanDoubledQuote(t, p, valueEnd, t[p]) - 1;
+                }
+                else if (t[p] == L':' && (p + 1 == valueEnd || IsBlank(t[p + 1])))
+                {
+                    if (t[s] != L'{' && t[s] != L'[')
+                    {
+                        out.Add(s, p, TokenKind::Key);
+                        v = SkipBlanks(t, p + 1, valueEnd);
+                    }
+                    break;
+                }
+                else if (t[p] == L'{' || t[p] == L'[')
+                {
+                    break;
+                }
+            }
+
+            // Anchors, aliases, tags before the value.
+            while (v < valueEnd && (t[v] == L'&' || t[v] == L'*' || t[v] == L'!'))
+            {
+                std::size_t e = v + 1;
+                while (e < valueEnd && !IsBlank(t[e]))
+                {
+                    ++e;
+                }
+                out.Add(v, e, t[v] == L'!' ? TokenKind::Preprocessor : TokenKind::Variable);
+                v = SkipBlanks(t, e, valueEnd);
+            }
+
+            std::size_t valueTrim = valueEnd;
+            while (valueTrim > v && IsBlank(t[valueTrim - 1]))
+            {
+                --valueTrim;
+            }
+            const std::wstring_view value = t.substr(v, valueTrim - v);
+            if (!value.empty() && (value[0] == L'|' || value[0] == L'>'))
+            {
+                blockParent = indent;
+            }
+            else if (!value.empty())
+            {
+                const bool number = (IsDigit(value[0]) || ((value[0] == L'-' || value[0] == L'+' || value[0] == L'.') &&
+                                                           value.size() > 1 && IsDigit(value[1]))) &&
+                                    ScanNumber(value, value[0] == L'-' || value[0] == L'+' ? 1 : 0, value.size(),
+                                               true) == value.size();
+                if (number)
+                {
+                    out.Add(v, valueTrim, TokenKind::Number);
+                }
+                else if (YamlKeywords().contains(value))
+                {
+                    out.Add(v, valueTrim, TokenKind::Keyword);
+                }
+            }
+            out.Add(valueEnd, lineEnd, TokenKind::Comment);
+            i = NextLine(t, lineEnd);
+        }
+    }
+
+    /**
+     * Object Pascal (Delphi, Free Pascal): //, { } and (* *) comments,
+     * {$ } compiler directives, strings with '' and #13 character codes,
+     * $hex numbers, keywords without regard to case.
+     */
+    void ScanPascal(std::wstring_view t, Emitter& out)
+    {
+        const std::size_t end = t.size();
+        std::size_t i = 0;
+        while (i < end)
+        {
+            const wchar_t c = t[i];
+            if (c == L'/' && i + 1 < end && t[i + 1] == L'/')
+            {
+                const std::size_t e = LineEnd(t, i, end);
+                out.Add(i, e, TokenKind::Comment);
+                i = e;
+            }
+            else if (c == L'{')
+            {
+                const std::size_t e = After(t, i + 1, end, L"}");
+                out.Add(i, e, i + 1 < end && t[i + 1] == L'$' ? TokenKind::Preprocessor : TokenKind::Comment);
+                i = e;
+            }
+            else if (c == L'(' && i + 1 < end && t[i + 1] == L'*')
+            {
+                const std::size_t e = After(t, i + 2, end, L"*)");
+                out.Add(i, e, i + 2 < end && t[i + 2] == L'$' ? TokenKind::Preprocessor : TokenKind::Comment);
+                i = e;
+            }
+            else if (c == L'\'')
+            {
+                const std::size_t e = ScanQuoted(t, i, end, L'\'', false, 0);
+                out.Add(i, e, TokenKind::String);
+                i = e;
+            }
+            else if (c == L'#' && i + 1 < end && (IsDigit(t[i + 1]) || t[i + 1] == L'$'))
+            {
+                std::size_t e = i + 1;
+                if (t[e] == L'$')
+                {
+                    ++e;
+                }
+                while (e < end && std::iswxdigit(t[e]))
+                {
+                    ++e;
+                }
+                out.Add(i, e, TokenKind::String);
+                i = e;
+            }
+            else if (IsDigit(c) || (c == L'$' && i + 1 < end && std::iswxdigit(t[i + 1])))
+            {
+                const std::size_t e = ScanNumber(t, i + 1, end, false);
+                out.Add(i, e, TokenKind::Number);
+                i = e;
+            }
+            else if (IsIdentifierStart(c) || (c == L'&' && i + 1 < end && IsIdentifierStart(t[i + 1])))
+            {
+                // &begin is an identifier named begin.
+                std::size_t e = i + 1;
+                while (e < end && IsIdentifierChar(t[e]))
+                {
+                    ++e;
+                }
+                if (c != L'&' && (i == 0 || t[i - 1] != L'.') && PascalKeywords().contains(Lower(t.substr(i, e - i))))
+                {
+                    out.Add(i, e, TokenKind::Keyword);
+                }
+                i = e;
+            }
+            else
+            {
+                ++i;
+            }
+        }
+    }
+
+    /**
+     * CSS, like Lexilla's LexCSS: selectors (element, .class, #id,
+     * :pseudo, [attribute]), at-rules, property names, strings, comments
+     * and !important. Values stay plain.
+     */
+    void ScanCss(std::wstring_view t, Emitter& out)
+    {
+        const std::size_t end = t.size();
+        // One entry per open brace: true for a block of declarations,
+        // false for one of rules (@media, @supports, ...).
+        std::vector<bool> blocks;
+        bool atRulePrelude = false;  // the rule being read starts with a block of rules
+        bool inValue = false;
+        bool declarationStart = false;
+        std::size_t i = 0;
+        while (i < end)
+        {
+            const wchar_t c = t[i];
+            const bool inDeclarations = !blocks.empty() && blocks.back();
+            if (c == L'/' && i + 1 < end && t[i + 1] == L'*')
+            {
+                const std::size_t e = After(t, i + 2, end, L"*/");
+                out.Add(i, e, TokenKind::Comment);
+                i = e;
+            }
+            else if (c == L'"' || c == L'\'')
+            {
+                const std::size_t e = ScanQuoted(t, i, end, c, false, L'\\');
+                out.Add(i, e, TokenKind::String);
+                i = e;
+            }
+            else if (c == L'@')
+            {
+                std::size_t e = i + 1;
+                while (e < end && (IsIdentifierChar(t[e]) || t[e] == L'-'))
+                {
+                    ++e;
+                }
+                const std::wstring name = Lower(t.substr(i + 1, e - i - 1));
+                atRulePrelude = name == L"media" || name == L"supports" || name == L"document" ||
+                                name == L"layer" || name == L"container" || name == L"scope";
+                out.Add(i, e, TokenKind::Preprocessor);
+                i = e;
+            }
+            else if (c == L'{')
+            {
+                blocks.push_back(!atRulePrelude);
+                atRulePrelude = false;
+                inValue = false;
+                declarationStart = blocks.back();
+                ++i;
+            }
+            else if (c == L'}')
+            {
+                if (!blocks.empty())
+                {
+                    blocks.pop_back();
+                }
+                inValue = false;
+                declarationStart = !blocks.empty() && blocks.back();
+                ++i;
+            }
+            else if (inDeclarations)
+            {
+                if (c == L';')
+                {
+                    inValue = false;
+                    declarationStart = true;
+                    ++i;
+                }
+                else if (c == L':' && !inValue)
+                {
+                    inValue = true;
+                    ++i;
+                }
+                else if (inValue && c == L'!')
+                {
+                    std::size_t e = SkipBlanks(t, i + 1, end);
+                    const std::size_t word = e;
+                    while (e < end && std::iswalpha(t[e]))
+                    {
+                        ++e;
+                    }
+                    out.Add(i, e, Lower(t.substr(word, e - word)) == L"important" ? TokenKind::Keyword
+                                                                                    : TokenKind::Plain);
+                    i = std::max(e, i + 1);
+                }
+                else if (!inValue && declarationStart && (IsIdentifierStart(c) || c == L'-'))
+                {
+                    std::size_t e = i + 1;
+                    while (e < end && (IsIdentifierChar(t[e]) || t[e] == L'-'))
+                    {
+                        ++e;
+                    }
+                    out.Add(i, e, TokenKind::Key);
+                    declarationStart = false;
+                    i = e;
+                }
+                else
+                {
+                    ++i;
+                }
+            }
+            else
+            {
+                // Selectors.
+                if ((c == L'.' || c == L'#') && i + 1 < end && (IsIdentifierStart(t[i + 1]) || t[i + 1] == L'-'))
+                {
+                    std::size_t e = i + 1;
+                    while (e < end && (IsIdentifierChar(t[e]) || t[e] == L'-'))
+                    {
+                        ++e;
+                    }
+                    out.Add(i, e, TokenKind::AttributeName);
+                    i = e;
+                }
+                else if (c == L':')
+                {
+                    std::size_t e = i + 1;
+                    if (e < end && t[e] == L':')
+                    {
+                        ++e;
+                    }
+                    while (e < end && (IsIdentifierChar(t[e]) || t[e] == L'-'))
+                    {
+                        ++e;
+                    }
+                    out.Add(i, e, TokenKind::Function);
+                    i = e;
+                }
+                else if (c == L'[')
+                {
+                    const std::size_t e = After(t, i + 1, end, L"]");
+                    out.Add(i, e, TokenKind::AttributeName);
+                    i = e;
+                }
+                else if (IsIdentifierStart(c) || c == L'*')
+                {
+                    std::size_t e = i + 1;
+                    while (e < end && (IsIdentifierChar(t[e]) || t[e] == L'-'))
+                    {
+                        ++e;
+                    }
+                    out.Add(i, e, atRulePrelude ? TokenKind::Plain : TokenKind::TagName);
+                    i = e;
+                }
+                else
+                {
+                    ++i;
+                }
+            }
+        }
+    }
+
     void ScanPowerShell(std::wstring_view t, Emitter& out)
     {
         const std::size_t end = t.size();
@@ -1401,6 +2114,11 @@ const wchar_t* LanguageName(Language language) noexcept
     case Language::Ini:        return L"INI";
     case Language::Csv:        return L"CSV";
     case Language::Dfm:        return L"DFM";
+    case Language::Batch:      return L"Batch";
+    case Language::Markdown:   return L"Markdown";
+    case Language::Yaml:       return L"YAML";
+    case Language::Pascal:     return L"Pascal";
+    case Language::Css:        return L"CSS";
     default:                   return L"Plain text";
     }
 }
@@ -1478,6 +2196,13 @@ Language LanguageFromExtension(const std::filesystem::path& path)
         { L"doxyfile", Language::Ini },
         { L"csv", Language::Csv }, { L"tsv", Language::Csv }, { L"tab", Language::Csv },
         { L"dfm", Language::Dfm }, { L"lfm", Language::Dfm }, { L"fmx", Language::Dfm }, { L"xfm", Language::Dfm },
+        { L"bat", Language::Batch }, { L"cmd", Language::Batch },
+        { L"md", Language::Markdown }, { L"markdown", Language::Markdown }, { L"mdown", Language::Markdown },
+        { L"mkd", Language::Markdown }, { L"mdx", Language::Markdown },
+        { L"yml", Language::Yaml }, { L"yaml", Language::Yaml },
+        { L"pas", Language::Pascal }, { L"dpr", Language::Pascal }, { L"dpk", Language::Pascal },
+        { L"pp", Language::Pascal }, { L"lpr", Language::Pascal }, { L"inc", Language::Pascal },
+        { L"css", Language::Css },
     };
 
     for (const Mapping& mapping : kMappings)
@@ -1634,6 +2359,102 @@ namespace
         return i == line.size() || line[i] == L'[';
     }
 
+    /// "key: value", "key:", "- key: value"; not "a: b;" (CSS), "x: y," (code) or "f():".
+    bool LooksLikeYamlPair(std::wstring_view line)
+    {
+        if (StartsWith(line, 0, L"- "))
+        {
+            line.remove_prefix(2);
+        }
+        if (line.empty() || EndsWith(line, L";") || EndsWith(line, L",") || EndsWith(line, L"{") ||
+            line.front() == L'#' || line.front() == L'-')
+        {
+            return false;
+        }
+        std::size_t colon = npos;
+        if (line.front() == L'"' || line.front() == L'\'')
+        {
+            const std::size_t close = line.find(line.front(), 1);
+            colon = close == npos ? npos : close + 1;
+        }
+        else
+        {
+            for (std::size_t i = 0; i < line.size(); ++i)
+            {
+                const wchar_t c = line[i];
+                if (c == L':')
+                {
+                    colon = i;
+                    break;
+                }
+                if (!IsIdentifierChar(c) && c != L'-' && c != L'.' && c != L' ' && c != L'/')
+                {
+                    return false;
+                }
+            }
+        }
+        return colon != npos && colon > 0 && colon < line.size() && line[colon] == L':' &&
+               (colon + 1 == line.size() || line[colon + 1] == L' ');
+    }
+
+    /// "property: value;" with a lower case property, as in a CSS rule.
+    bool LooksLikeCssDeclaration(std::wstring_view line)
+    {
+        if (StartsWith(line, 0, L"--"))
+        {
+            line.remove_prefix(2);  // custom property
+        }
+        std::size_t i = 0;
+        while (i < line.size() && ((line[i] >= L'a' && line[i] <= L'z') || line[i] == L'-'))
+        {
+            ++i;
+        }
+        if (i == 0)
+        {
+            return false;
+        }
+        const std::wstring_view name = line.substr(0, i);
+        if (name == L"case" || name == L"default" || name == L"public" || name == L"private" ||
+            name == L"protected" || name == L"return")
+        {
+            return false;
+        }
+        while (i < line.size() && line[i] == L' ')
+        {
+            ++i;
+        }
+        return i + 1 < line.size() && line[i] == L':' && line[i + 1] != L':' &&
+               (EndsWith(line, L";") || EndsWith(line, L";}") || EndsWith(line, L"; }"));
+    }
+
+    /// A selector line of a CSS rule: ".a, #b, body > p:hover {".
+    bool LooksLikeCssSelector(std::wstring_view line)
+    {
+        if (!EndsWith(line, L"{") || line.size() < 2)
+        {
+            return false;
+        }
+        const wchar_t first = line.front();
+        if (first == L'.' || first == L'#' || first == L'*' || StartsWith(line, 0, L":root"))
+        {
+            return line.find_first_of(L";=") == npos;
+        }
+        static const std::wstring_view kElements[] = {
+            L"html", L"body", L"a", L"p", L"div", L"span", L"ul", L"ol", L"li", L"table", L"td", L"th", L"tr",
+            L"img", L"input", L"button", L"nav", L"header", L"footer", L"section", L"main", L"article",
+            L"h1", L"h2", L"h3", L"h4", L"h5", L"h6", L"pre", L"code", L"form", L"label", L"select",
+        };
+        for (const std::wstring_view element : kElements)
+        {
+            if (StartsWith(line, 0, element) && line.size() > element.size() &&
+                std::wcschr(L" .:#,>{[", line[element.size()]) != nullptr)
+            {
+                return line.find_first_of(L";=(") == npos || line.find(L":not(") != npos;
+            }
+        }
+        return false;
+    }
+
     /// CREATE, ALTER or DROP of a table, view, procedure and the like.
     bool IsSqlDefinition(std::wstring_view lower)
     {
@@ -1750,6 +2571,9 @@ Language DetectLanguage(std::wstring_view text)
     int nonEmpty = 0;
     int iniSections = 0;
     int iniPairs = 0;
+    int yamlPairs = 0;
+    int yamlOther = 0;        // sequence entries, comments, document markers
+    int cssDeclarations = 0;
     for (std::wstring_view raw : lines)
     {
         const std::wstring_view line = Trim(raw);
@@ -1831,6 +2655,77 @@ Language DetectLanguage(std::wstring_view text)
             StartsWith(lower, 0, L"--") ||
             (StartsWith(lower, 0, L"set ") && lower.find(L" = ") != npos))         add(Language::Sql, 1);
 
+        // Batch, matched without regard to case
+        if (StartsWith(lower, 0, L"@echo off") || StartsWith(lower, 0, L"setlocal") ||
+            StartsWith(lower, 0, L"endlocal") || StartsWith(lower, 0, L"exit /b") ||
+            lower.find(L"%~dp0") != npos || lower.find(L"%errorlevel%") != npos ||
+            StartsWith(lower, 0, L"if errorlevel ") || StartsWith(lower, 0, L"if exist ") ||
+            StartsWith(lower, 0, L"if not exist ") || StartsWith(lower, 0, L"if defined ") ||
+            StartsWith(lower, 0, L"for /") || StartsWith(lower, 0, L"call :") || StartsWith(lower, 0, L"goto :"))
+                                                                                   add(Language::Batch, 3);
+        if (StartsWith(lower, 0, L"rem ") || lower == L"rem" || StartsWith(line, 0, L"::") ||
+            StartsWith(lower, 0, L"pushd ") || lower == L"popd" || StartsWith(lower, 0, L"goto ") ||
+            (lower.find(L"%%") != npos && lower.find(L" in (") != npos))           add(Language::Batch, 2);
+        if (StartsWith(lower, 0, L"echo ") || StartsWith(lower, 0, L"@echo ") ||
+            (StartsWith(lower, 0, L"set ") && line.find(L'=') != npos && line.find(L" = ") == npos &&
+             line.find(L'@') == npos))                                             add(Language::Batch, 1);
+
+        // Markdown
+        if (StartsWith(line, 0, L"```") || StartsWith(line, 0, L"~~~"))           add(Language::Markdown, 3);
+        if (StartsWith(line, 0, L"## ") || StartsWith(line, 0, L"### "))          add(Language::Markdown, 2);
+        if (StartsWith(line, 0, L"# "))                                            add(Language::Markdown, 1);
+        if (const std::size_t link = line.find(L"]("); link != npos && line.find(L'[') < link &&
+            line.find(L')', link) != npos)                                         add(Language::Markdown, 2);
+        if (StartsWith(line, 0, L"- [ ] ") || StartsWith(line, 0, L"- [x] "))     add(Language::Markdown, 2);
+        if (line.size() >= 3 && line.front() == L'|' && line.find_first_not_of(L"|-: ") == npos)
+                                                                                   add(Language::Markdown, 3);
+        if (line.size() >= 3 && line.find_first_not_of(L'=') == npos)             add(Language::Markdown, 3);
+        if (line.find(L"**") != npos && line.find(L"**", line.find(L"**") + 2) != npos)
+                                                                                   add(Language::Markdown, 1);
+        if (StartsWith(line, 0, L"> "))                                            add(Language::Markdown, 1);
+
+        // YAML: counted below, the share of such lines decides.
+        if (LooksLikeYamlPair(line))
+        {
+            ++yamlPairs;
+        }
+        else if (StartsWith(line, 0, L"- ") || line == L"-" || line.front() == L'#' || line == L"---" ||
+                 line == L"...")
+        {
+            ++yamlOther;
+        }
+
+        // Pascal, matched without regard to case
+        if ((StartsWith(lower, 0, L"unit ") || StartsWith(lower, 0, L"program ") ||
+             StartsWith(lower, 0, L"library ")) && EndsWith(line, L";"))           add(Language::Pascal, 4);
+        if (lower == L"interface" || lower == L"implementation" || lower == L"initialization" ||
+            lower == L"finalization" || lower == L"uses" ||
+            (StartsWith(lower, 0, L"uses ") && (EndsWith(line, L";") || EndsWith(line, L","))) ||
+            lower.find(L"= class(") != npos || lower.find(L"= class ") != npos ||
+            lower.find(L"= record") != npos || lower.find(L"= interface") != npos) add(Language::Pascal, 3);
+        if (((StartsWith(lower, 0, L"procedure ") || StartsWith(lower, 0, L"function ") ||
+              StartsWith(lower, 0, L"constructor ") || StartsWith(lower, 0, L"destructor ")) &&
+             EndsWith(line, L";")) ||
+            StartsWith(line, 0, L"{$") || lower.find(L"writeln(") != npos ||
+            lower.find(L"freeandnil(") != npos || lower.find(L"showmessage(") != npos)
+                                                                                   add(Language::Pascal, 2);
+        if (lower == L"begin" || lower == L"end;" || lower == L"end." || lower == L"inherited;" ||
+            lower == L"var" || lower == L"const" || lower == L"type" || lower == L"private" ||
+            lower == L"public" || lower == L"published" || lower == L"protected" || lower.find(L" := ") != npos)
+                                                                                   add(Language::Pascal, 1);
+
+        // CSS
+        if (StartsWith(lower, 0, L"@media ") || StartsWith(lower, 0, L"@import ") ||
+            StartsWith(lower, 0, L"@font-face") || StartsWith(lower, 0, L"@keyframes ") ||
+            StartsWith(lower, 0, L"@charset ") || StartsWith(lower, 0, L"@supports "))
+                                                                                   add(Language::Css, 3);
+        if (LooksLikeCssSelector(line))                                            add(Language::Css, 2);
+        if (lower.find(L"!important") != npos)                                     add(Language::Css, 2);
+        if (LooksLikeCssDeclaration(line))
+        {
+            ++cssDeclarations;
+        }
+
         // PowerShell
         if (line.find(L"$_") != npos || line.find(L"$PSScriptRoot") != npos)      add(Language::PowerShell, 3);
         if (line.find(L"Write-Host") != npos || line.find(L"Write-Output") != npos ||
@@ -1866,6 +2761,16 @@ Language DetectLanguage(std::wstring_view text)
     if (iniSections > 0 && iniPairs >= iniSections)
     {
         add(Language::Ini, 2 + std::min(iniPairs, 4));
+    }
+
+    // YAML: mostly "key: value" lines, sequence entries and comments.
+    if (yamlPairs >= 2 && (yamlPairs + yamlOther) * 10 >= nonEmpty * 7)
+    {
+        add(Language::Yaml, 3 + std::min(yamlPairs, 4));
+    }
+    if (cssDeclarations >= 2)
+    {
+        add(Language::Css, std::min(cssDeclarations, 4));
     }
 
     // The highest score wins, if it is clear enough. SQL needs more, because
@@ -1926,6 +2831,11 @@ std::vector<SyntaxRun> Highlight(std::wstring_view text, Language language)
     case Language::Ini:        ScanIni(text, out); break;
     case Language::Csv:        ScanCsv(text, GuessCsvDelimiter(text), out); break;
     case Language::Dfm:        ScanDfm(text, out); break;
+    case Language::Batch:      ScanBatch(text, out); break;
+    case Language::Markdown:   ScanMarkdown(text, out); break;
+    case Language::Yaml:       ScanYaml(text, out); break;
+    case Language::Pascal:     ScanPascal(text, out); break;
+    case Language::Css:        ScanCss(text, out); break;
     default:                   break;
     }
     return runs;
@@ -1943,6 +2853,14 @@ std::string KeywordList(Language language)
     case Language::Sql:        set = &SqlKeywords(); break;
     case Language::PowerShell: set = &PowerShellKeywords(); break;
     case Language::Python:     set = &PythonKeywords(); break;
+    case Language::Batch:      set = &BatchKeywords(); break;
+    case Language::Yaml:       set = &YamlKeywords(); break;
+    case Language::Pascal:
+    {
+        KeywordSet all = PascalKeywords();
+        all.insert(PascalContextKeywords().begin(), PascalContextKeywords().end());
+        return SortedList(all);
+    }
     case Language::Json:       return "false null true";
     default:                   return {};
     }

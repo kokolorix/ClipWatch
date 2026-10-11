@@ -23,6 +23,11 @@ extern const Lexilla::LexerModule lmSQL;
 extern const Lexilla::LexerModule lmPowerShell;
 extern const Lexilla::LexerModule lmPython;
 extern const Lexilla::LexerModule lmProps;
+extern const Lexilla::LexerModule lmBatch;
+extern const Lexilla::LexerModule lmMarkdown;
+extern const Lexilla::LexerModule lmYAML;
+extern const Lexilla::LexerModule lmPascal;
+extern const Lexilla::LexerModule lmCss;
 
 namespace
 {
@@ -202,6 +207,87 @@ namespace
         { SCE_DFM_CHARACTER, TokenKind::String },
         { SCE_DFM_NUMBER, TokenKind::Number },
         { SCE_DFM_BINARY, TokenKind::CData },
+    };
+
+    const StyleMap kBatchStyles = {
+        { SCE_BAT_COMMENT, TokenKind::Comment },
+        { SCE_BAT_WORD, TokenKind::Keyword },
+        { SCE_BAT_LABEL, TokenKind::Function },
+        { SCE_BAT_HIDE, TokenKind::Preprocessor },
+        { SCE_BAT_IDENTIFIER, TokenKind::Variable },
+        { SCE_BAT_AFTER_LABEL, TokenKind::Comment },
+    };
+
+    const StyleMap kMarkdownStyles = {
+        { SCE_MARKDOWN_STRONG1, TokenKind::TagName },
+        { SCE_MARKDOWN_STRONG2, TokenKind::TagName },
+        { SCE_MARKDOWN_EM1, TokenKind::TagName },
+        { SCE_MARKDOWN_EM2, TokenKind::TagName },
+        { SCE_MARKDOWN_HEADER1, TokenKind::Keyword },
+        { SCE_MARKDOWN_HEADER2, TokenKind::Keyword },
+        { SCE_MARKDOWN_HEADER3, TokenKind::Keyword },
+        { SCE_MARKDOWN_HEADER4, TokenKind::Keyword },
+        { SCE_MARKDOWN_HEADER5, TokenKind::Keyword },
+        { SCE_MARKDOWN_HEADER6, TokenKind::Keyword },
+        { SCE_MARKDOWN_ULIST_ITEM, TokenKind::Preprocessor },
+        { SCE_MARKDOWN_OLIST_ITEM, TokenKind::Preprocessor },
+        { SCE_MARKDOWN_BLOCKQUOTE, TokenKind::Preprocessor },
+        { SCE_MARKDOWN_STRIKEOUT, TokenKind::Preprocessor },
+        { SCE_MARKDOWN_HRULE, TokenKind::Preprocessor },
+        { SCE_MARKDOWN_LINK, TokenKind::Function },
+        { SCE_MARKDOWN_CODE, TokenKind::CData },
+        { SCE_MARKDOWN_CODE2, TokenKind::CData },
+        { SCE_MARKDOWN_CODEBK, TokenKind::CData },
+    };
+
+    const StyleMap kYamlStyles = {
+        { SCE_YAML_COMMENT, TokenKind::Comment },
+        { SCE_YAML_IDENTIFIER, TokenKind::Key },
+        { SCE_YAML_KEYWORD, TokenKind::Keyword },
+        { SCE_YAML_NUMBER, TokenKind::Number },
+        { SCE_YAML_REFERENCE, TokenKind::Variable },
+        { SCE_YAML_DOCUMENT, TokenKind::Preprocessor },
+        { SCE_YAML_TEXT, TokenKind::String },
+    };
+
+    const StyleMap kPascalStyles = {
+        { SCE_PAS_COMMENT, TokenKind::Comment },
+        { SCE_PAS_COMMENT2, TokenKind::Comment },
+        { SCE_PAS_COMMENTLINE, TokenKind::Comment },
+        { SCE_PAS_PREPROCESSOR, TokenKind::Preprocessor },
+        { SCE_PAS_PREPROCESSOR2, TokenKind::Preprocessor },
+        { SCE_PAS_NUMBER, TokenKind::Number },
+        { SCE_PAS_HEXNUMBER, TokenKind::Number },
+        { SCE_PAS_WORD, TokenKind::Keyword },
+        { SCE_PAS_STRING, TokenKind::String },
+        { SCE_PAS_STRINGEOL, TokenKind::String },
+        { SCE_PAS_CHARACTER, TokenKind::String },
+        { SCE_PAS_MULTILINESTRING, TokenKind::String },
+    };
+
+    // Without property lists all properties are "unknown"; they look the same.
+    const StyleMap kCssStyles = {
+        { SCE_CSS_TAG, TokenKind::TagName },
+        { SCE_CSS_CLASS, TokenKind::AttributeName },
+        { SCE_CSS_ID, TokenKind::AttributeName },
+        { SCE_CSS_ATTRIBUTE, TokenKind::AttributeName },
+        { SCE_CSS_PSEUDOCLASS, TokenKind::Function },
+        { SCE_CSS_UNKNOWN_PSEUDOCLASS, TokenKind::Function },
+        { SCE_CSS_PSEUDOELEMENT, TokenKind::Function },
+        { SCE_CSS_EXTENDED_PSEUDOCLASS, TokenKind::Function },
+        { SCE_CSS_EXTENDED_PSEUDOELEMENT, TokenKind::Function },
+        { SCE_CSS_IDENTIFIER, TokenKind::Key },
+        { SCE_CSS_IDENTIFIER2, TokenKind::Key },
+        { SCE_CSS_IDENTIFIER3, TokenKind::Key },
+        { SCE_CSS_UNKNOWN_IDENTIFIER, TokenKind::Key },
+        { SCE_CSS_EXTENDED_IDENTIFIER, TokenKind::Key },
+        { SCE_CSS_COMMENT, TokenKind::Comment },
+        { SCE_CSS_IMPORTANT, TokenKind::Keyword },
+        { SCE_CSS_DIRECTIVE, TokenKind::Preprocessor },
+        { SCE_CSS_GROUP_RULE, TokenKind::Preprocessor },
+        { SCE_CSS_DOUBLESTRING, TokenKind::String },
+        { SCE_CSS_SINGLESTRING, TokenKind::String },
+        { SCE_CSS_VARIABLE, TokenKind::Variable },
     };
 
     /// @brief Colour and slant of a token kind on one style.
@@ -403,6 +489,11 @@ bool HasLexer(Language language) noexcept
     case Language::Python:
     case Language::Ini:
     case Language::Dfm:
+    case Language::Batch:
+    case Language::Markdown:
+    case Language::Yaml:
+    case Language::Pascal:
+    case Language::Css:
         return true;
     default:
         return false;
@@ -426,6 +517,11 @@ void ApplyLanguage(const Sci& sci, Language language, int pointSize)
     case Language::Python:     module = &lmPython; styles = &kPythonStyles; break;
     case Language::Ini:        module = &lmProps; styles = &kPropsStyles; break;
     case Language::Dfm:        module = &lmDfm; styles = &kDfmStyles; break;
+    case Language::Batch:      module = &lmBatch; styles = &kBatchStyles; break;
+    case Language::Markdown:   module = &lmMarkdown; styles = &kMarkdownStyles; break;
+    case Language::Yaml:       module = &lmYAML; styles = &kYamlStyles; break;
+    case Language::Pascal:     module = &lmPascal; styles = &kPascalStyles; break;
+    case Language::Css:        module = &lmCss; styles = &kCssStyles; break;
     default:                   break;
     }
 
@@ -475,6 +571,25 @@ void ApplyLanguage(const Sci& sci, Language language, int pointSize)
     {
         sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.verbatim.strings.allow.escapes"), "0");
         sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.triplequoted.strings"), "1");
+    }
+
+    // Pascal: read, write, index, ... only as keywords in property declarations.
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.pascal.smart.highlighting"), "1");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("fold.comment.yaml"), "1");
+    // Markdown: the whole heading, not just the #.
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.markdown.header.eolfill"), "1");
+
+    // Markdown: headings and strong text bold, emphasis italic, as rendered.
+    if (language == Language::Markdown)
+    {
+        for (const int style : { SCE_MARKDOWN_HEADER1, SCE_MARKDOWN_HEADER2, SCE_MARKDOWN_HEADER3,
+                                 SCE_MARKDOWN_HEADER4, SCE_MARKDOWN_HEADER5, SCE_MARKDOWN_HEADER6,
+                                 SCE_MARKDOWN_STRONG1, SCE_MARKDOWN_STRONG2 })
+        {
+            sci(SCI_STYLESETBOLD, static_cast<uptr_t>(style), 1);
+        }
+        sci(SCI_STYLESETITALIC, SCE_MARKDOWN_EM1, 1);
+        sci(SCI_STYLESETITALIC, SCE_MARKDOWN_EM2, 1);
     }
 
     // HTML: set 0 are the element names, set 1 the JavaScript keywords.
