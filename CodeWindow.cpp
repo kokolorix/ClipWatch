@@ -32,7 +32,7 @@ namespace
     constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext };
 
     /// Width of the minimap at 96 DPI.
-    constexpr int kMiniMapWidth = 110;
+    constexpr int kMiniMapWidth = 60;
 
     /// Width of the fold margin at 96 DPI.
     constexpr int kFoldMarginWidth = 14;
