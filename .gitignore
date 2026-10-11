@@ -26,6 +26,8 @@ x86/
 [Ww][Ii][Nn]32/
 [Aa][Rr][Mm]/
 [Aa][Rr][Mm]64/
+# ...but not the Windows platform sources of Scintilla, which are no build output.
+!ThirdParty/scintilla/win32/
 bld/
 [Bb]in/
 [Oo]bj/
@@ -370,3 +372,6 @@ ClipWatch/
 /Version.doxyfile
 
 *.scor*
+
+# ...but not the Windows platform sources of Scintilla, which are no build output.
+!ThirdParty/scintilla/win32/
