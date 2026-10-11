@@ -41,6 +41,16 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 
 - Beliebig viele Fenster; die Anwendung endet mit dem letzten. Das zuletzt
   geschlossene Fenster bestimmt die Geometrie für den nächsten Start.
+- **Tray-Icon** (`TrayIcon`): Ein Klick (oder Enter/Leertaste im
+  Infobereich) blendet alle Fenster aus, wenn eines davon zu sehen ist, sonst
+  zeigt er alle wieder, minimierte wiederhergestellt, und aktiviert das
+  Fenster, das zuvor oben lag. Ausgeblendete Fenster verschwinden auch aus
+  der Taskleiste, überwachen die Zwischenablage aber weiter. Rechtsklick:
+  Menü *Show/Hide ClipWatch* (fett, wie der Klick) und *Exit*. Das Icon
+  gehört einem eigenen, nie sichtbaren Top-Level-Fenster (kein
+  Message-Only-Fenster, das bekäme `TaskbarCreated` nicht): nach einem
+  Neustart des Explorers wird es neu angelegt. Ein maximiertes Fenster, das
+  beim Beenden ausgeblendet ist, wird weiterhin als maximiert gespeichert.
 - Toolbar und Menü:
   | Befehl | Kürzel | Wirkung |
   |---|---|---|
@@ -211,6 +221,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | Datei | Beschreibung |
 |---|---|
 | [ClipWatch.cpp](@ref ClipWatch.cpp) | Einstiegspunkt `wWinMain` mit Nachrichtenschleife und der About-Dialog. |
+| TrayIcon.h / .cpp | Klasse `TrayIcon`: Icon im Infobereich; Klick zeigt bzw. verbirgt alle Fenster, Menü mit *Exit*. |
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
 | ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
 | CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
@@ -255,10 +266,19 @@ class MainWindow {
   +{static} Create(state, showCommand) : HWND
   +{static} CreateNear(source) : HWND
   +{static} CloseAll()
+  +{static} AnyWindowShown() : bool
+  +{static} HideAll()
+  +{static} ShowAll()
   -SetMonitoring(on)
   -CopySelection()
   -RefreshFromClipboard(resetScroll)
   -StartFileInspection(files)
+}
+
+class TrayIcon {
+  +{static} Create(instance) : bool
+  +{static} Destroy()
+  +{static} ToggleWindows()
 }
 
 class ContentWindow {
@@ -438,6 +458,8 @@ namespace Log {
 }
 
 Main ..> MainWindow : Create()
+Main ..> TrayIcon : Create() / Destroy()
+TrayIcon ..> MainWindow : ShowAll() / HideAll()
 MainWindow *-- ContentWindow
 MainWindow *-- CodeWindow
 ContentWindow *-- ContentView

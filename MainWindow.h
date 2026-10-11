@@ -26,6 +26,9 @@
  * to 5, Alt+1 to Alt+5; pressed means folded), and its text labels can be
  * hidden for a compact toolbar (View menu or right-click on the toolbar).
  *
+ * All windows can be hidden and shown again together (HideAll, ShowAll),
+ * which the tray icon does (TrayIcon.h).
+ *
  * Format, Word wrap, Minimap, the folded levels, the toolbar labels and the
  * zoom (also when changed with Ctrl+wheel) are remembered: each change is saved to the settings file at once, and new
  * windows start with the last choice.
@@ -74,6 +77,18 @@ public:
     /// @brief Closes all windows, which ends the application.
     static void CloseAll();
 
+    /// @brief @c true if a window is on the screen: visible and not minimized.
+    [[nodiscard]] static bool AnyWindowShown() noexcept;
+
+    /// @brief Hides all windows (taskbar buttons too); they keep following the clipboard.
+    static void HideAll();
+
+    /**
+     * @brief Shows all windows again, minimized ones restored, and activates
+     *        the one that was on top when they were hidden.
+     */
+    static void ShowAll();
+
     /// @brief View settings new windows start with, e.g. as loaded at startup.
     static void SetViewSettings(const ViewSettings& settings) noexcept { s_settings = settings; }
 
@@ -102,6 +117,9 @@ private:
 
     /// @brief Another window that follows the clipboard, or @c nullptr.
     [[nodiscard]] static MainWindow* FindMonitoringWindow(const MainWindow* except) noexcept;
+
+    /// @brief The visible window highest in the z-order, a minimized one only if no other; or @c nullptr.
+    [[nodiscard]] static HWND TopWindow() noexcept;
 
     bool ReadClipboardContent(bool resetScroll);
     void RefreshFromClipboard(bool resetScroll);
@@ -134,6 +152,7 @@ private:
     int             m_clipboardRetries = 0;      ///< Failed attempts to open the clipboard.
 
     static std::vector<MainWindow*> s_windows;   ///< All open windows, in creation order.
+    static HWND s_topBeforeHiding;               ///< Activated again by ShowAll.
     static int s_nextNumber;                     ///< Number of the next window.
     static ViewSettings s_settings;              ///< Settings of the next window.
 };

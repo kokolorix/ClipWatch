@@ -231,6 +231,7 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
     <ClInclude Include="ClipboardImage.h" />
     <ClInclude Include="CodeStyles.h" />
     <ClInclude Include="DfmLexer.h" />
+    <ClInclude Include="TrayIcon.h" />
     <ClInclude Include="CodeWindow.h" />
     <ClInclude Include="ContentView.h" />
     <ClInclude Include="ContentWindow.h" />
@@ -253,6 +254,7 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
     <ClCompile Include="ClipboardImage.cpp" />
     <ClCompile Include="CodeStyles.cpp" />
     <ClCompile Include="DfmLexer.cpp" />
+    <ClCompile Include="TrayIcon.cpp" />
     <ClCompile Include="CodeWindow.cpp" />
     <ClCompile Include="ContentView.cpp" />
     <ClCompile Include="ContentWindow.cpp" />

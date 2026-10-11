@@ -18,6 +18,7 @@
 #include "ContentWindow.h"
 #include "Log.h"
 #include "MainWindow.h"
+#include "TrayIcon.h"
 #include "WindowState.h"
 #include "Version.h"
 #include <commctrl.h>
@@ -103,6 +104,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
     auto shutDown = [&]
     {
+        TrayIcon::Destroy();
         CodeWindow::Unregister();
         Log::Stop();
         if (SUCCEEDED(comResult))
@@ -151,6 +153,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         LOG_MESSAGE(Error, L"Initialization failed");
         shutDown();
         return FALSE;
+    }
+
+    // A click on the icon shows or hides the windows; without it they work as before.
+    if (!TrayIcon::Create(hInstance))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"Tray icon window could not be created",
+                             L"GetLastError: " + std::to_wstring(GetLastError()));
     }
 
     HACCEL hAccelTable = LoadAccelerators(hInstance, MAKEINTRESOURCE(IDC_CLIPWATCH));

@@ -214,7 +214,8 @@ bool CaptureWindowState(HWND hWnd, WindowState& state)
     state.y         = normal.top;
     state.width     = normal.right - normal.left;
     state.height    = normal.bottom - normal.top;
-    state.maximized = (placement.showCmd == SW_SHOWMAXIMIZED) ||
+    // IsZoomed: a hidden window (in the tray) reports SW_HIDE.
+    state.maximized = (placement.showCmd == SW_SHOWMAXIMIZED) || IsZoomed(hWnd) ||
                       ((placement.flags & WPF_RESTORETOMAXIMIZED) != 0);
 
     return state.width > 0 && state.height > 0;

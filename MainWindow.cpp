@@ -28,6 +28,7 @@
                         "version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 std::vector<MainWindow*> MainWindow::s_windows;
+HWND MainWindow::s_topBeforeHiding = nullptr;
 int MainWindow::s_nextNumber = 1;
 ViewSettings MainWindow::s_settings;
 
@@ -318,6 +319,84 @@ void MainWindow::CloseAll()
     {
         DestroyWindow(window->m_hwnd);
     }
+}
+
+bool MainWindow::AnyWindowShown() noexcept
+{
+    return std::any_of(s_windows.begin(), s_windows.end(), [](const MainWindow* window)
+                       { return IsWindowVisible(window->m_hwnd) && !IsIconic(window->m_hwnd); });
+}
+
+HWND MainWindow::TopWindow() noexcept
+{
+    // EnumWindows goes from the top of the z-order down. A window on the
+    // screen beats a minimized one.
+    struct Search
+    {
+        HWND shown = nullptr;
+        HWND minimized = nullptr;
+    } search;
+    EnumWindows([](HWND hwnd, LPARAM data) -> BOOL
+                {
+                    auto& found = *reinterpret_cast<Search*>(data);
+                    const bool ours = std::any_of(s_windows.begin(), s_windows.end(),
+                                                  [hwnd](const MainWindow* w) { return w->m_hwnd == hwnd; });
+                    if (!ours || !IsWindowVisible(hwnd))
+                    {
+                        return TRUE;
+                    }
+                    if (!IsIconic(hwnd))
+                    {
+                        found.shown = hwnd;
+                        return FALSE;
+                    }
+                    if (found.minimized == nullptr)
+                    {
+                        found.minimized = hwnd;
+                    }
+                    return TRUE;
+                },
+                reinterpret_cast<LPARAM>(&search));
+    return search.shown != nullptr ? search.shown : search.minimized;
+}
+
+void MainWindow::HideAll()
+{
+    s_topBeforeHiding = TopWindow();
+    for (const MainWindow* window : s_windows)
+    {
+        ShowWindow(window->m_hwnd, SW_HIDE);
+    }
+}
+
+void MainWindow::ShowAll()
+{
+    if (s_windows.empty())
+    {
+        return;
+    }
+
+    // The window that was on top: before hiding, or else (all minimized) now.
+    const bool hidden = std::any_of(s_windows.begin(), s_windows.end(),
+                                    [](const MainWindow* w) { return !IsWindowVisible(w->m_hwnd); });
+    HWND top = hidden ? s_topBeforeHiding : TopWindow();
+    if (std::none_of(s_windows.begin(), s_windows.end(), [top](const MainWindow* w) { return w->m_hwnd == top; }))
+    {
+        top = s_windows.back()->m_hwnd;
+    }
+    s_topBeforeHiding = nullptr;
+
+    // The top one last, so it ends up in front.
+    auto show = [](HWND hwnd) { ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW); };
+    for (const MainWindow* window : s_windows)
+    {
+        if (window->m_hwnd != top)
+        {
+            show(window->m_hwnd);
+        }
+    }
+    show(top);
+    SetForegroundWindow(top);
 }
 
 LRESULT CALLBACK MainWindow::WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
