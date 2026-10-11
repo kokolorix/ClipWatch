@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{8192eb24-e7b5-43ef-b0c0-03046aa65bf3}</ProjectGuid>
+    <RootNamespace>Scintilla</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <!-- Next to the ClipWatch outputs, but in a folder of their own. -->
+    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\ThirdParty\</OutDir>
+    <IntDir>$(SolutionDir)$(Platform)\$(Configuration)\ThirdParty\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <!-- Some upstream comments are UTF-8. -->
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>scintilla\include;scintilla\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>;_LIB;_CRT_SECURE_NO_DEPRECATE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
+    <ClCompile>
+      <PreprocessorDefinitions>WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="scintilla\src\AutoComplete.cxx" />
+    <ClCompile Include="scintilla\src\CallTip.cxx" />
+    <ClCompile Include="scintilla\src\CaseConvert.cxx" />
+    <ClCompile Include="scintilla\src\CaseFolder.cxx" />
+    <ClCompile Include="scintilla\src\CellBuffer.cxx" />
+    <ClCompile Include="scintilla\src\ChangeHistory.cxx" />
+    <ClCompile Include="scintilla\src\CharClassify.cxx" />
+    <ClCompile Include="scintilla\src\CharacterCategoryMap.cxx" />
+    <ClCompile Include="scintilla\src\CharacterType.cxx" />
+    <ClCompile Include="scintilla\src\ContractionState.cxx" />
+    <ClCompile Include="scintilla\src\DBCS.cxx" />
+    <ClCompile Include="scintilla\src\Decoration.cxx" />
+    <ClCompile Include="scintilla\src\Document.cxx" />
+    <ClCompile Include="scintilla\src\EditModel.cxx" />
+    <ClCompile Include="scintilla\src\EditView.cxx" />
+    <ClCompile Include="scintilla\src\Editor.cxx" />
+    <ClCompile Include="scintilla\src\Geometry.cxx" />
+    <ClCompile Include="scintilla\src\Indicator.cxx" />
+    <ClCompile Include="scintilla\src\KeyMap.cxx" />
+    <ClCompile Include="scintilla\src\LineMarker.cxx" />
+    <ClCompile Include="scintilla\src\MarginView.cxx" />
+    <ClCompile Include="scintilla\src\PerLine.cxx" />
+    <ClCompile Include="scintilla\src\PositionCache.cxx" />
+    <ClCompile Include="scintilla\src\RESearch.cxx" />
+    <ClCompile Include="scintilla\src\RunStyles.cxx" />
+    <ClCompile Include="scintilla\src\ScintillaBase.cxx" />
+    <ClCompile Include="scintilla\src\Selection.cxx" />
+    <ClCompile Include="scintilla\src\Style.cxx" />
+    <ClCompile Include="scintilla\src\UndoHistory.cxx" />
+    <ClCompile Include="scintilla\src\UniConversion.cxx" />
+    <ClCompile Include="scintilla\src\UniqueString.cxx" />
+    <ClCompile Include="scintilla\src\ViewStyle.cxx" />
+    <ClCompile Include="scintilla\src\XPM.cxx" />
+    <ClCompile Include="scintilla\win32\HanjaDic.cxx" />
+    <ClCompile Include="scintilla\win32\PlatWin.cxx" />
+    <ClCompile Include="scintilla\win32\ScintillaWin.cxx" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="scintilla\include\ILexer.h" />
+    <ClInclude Include="scintilla\include\ILoader.h" />
+    <ClInclude Include="scintilla\include\Sci_Position.h" />
+    <ClInclude Include="scintilla\include\Scintilla.h" />
+    <ClInclude Include="scintilla\include\ScintillaCall.h" />
+    <ClInclude Include="scintilla\include\ScintillaMessages.h" />
+    <ClInclude Include="scintilla\include\ScintillaStructures.h" />
+    <ClInclude Include="scintilla\include\ScintillaTypes.h" />
+    <ClInclude Include="scintilla\include\ScintillaWidget.h" />
+    <ClInclude Include="scintilla\src\AutoComplete.h" />
+    <ClInclude Include="scintilla\src\CallTip.h" />
+    <ClInclude Include="scintilla\src\CaseConvert.h" />
+    <ClInclude Include="scintilla\src\CaseFolder.h" />
+    <ClInclude Include="scintilla\src\CellBuffer.h" />
+    <ClInclude Include="scintilla\src\ChangeHistory.h" />
+    <ClInclude Include="scintilla\src\CharClassify.h" />
+    <ClInclude Include="scintilla\src\CharacterCategoryMap.h" />
+    <ClInclude Include="scintilla\src\CharacterType.h" />
+    <ClInclude Include="scintilla\src\ContractionState.h" />
+    <ClInclude Include="scintilla\src\DBCS.h" />
+    <ClInclude Include="scintilla\src\Debugging.h" />
+    <ClInclude Include="scintilla\src\Decoration.h" />
+    <ClInclude Include="scintilla\src\Document.h" />
+    <ClInclude Include="scintilla\src\EditModel.h" />
+    <ClInclude Include="scintilla\src\EditView.h" />
+    <ClInclude Include="scintilla\src\Editor.h" />
+    <ClInclude Include="scintilla\src\ElapsedPeriod.h" />
+    <ClInclude Include="scintilla\src\Geometry.h" />
+    <ClInclude Include="scintilla\src\Indicator.h" />
+    <ClInclude Include="scintilla\src\KeyMap.h" />
+    <ClInclude Include="scintilla\src\LineMarker.h" />
+    <ClInclude Include="scintilla\src\MarginView.h" />
+    <ClInclude Include="scintilla\src\Partitioning.h" />
+    <ClInclude Include="scintilla\src\PerLine.h" />
+    <ClInclude Include="scintilla\src\Platform.h" />
+    <ClInclude Include="scintilla\src\Position.h" />
+    <ClInclude Include="scintilla\src\PositionCache.h" />
+    <ClInclude Include="scintilla\src\RESearch.h" />
+    <ClInclude Include="scintilla\src\RunStyles.h" />
+    <ClInclude Include="scintilla\src\ScintillaBase.h" />
+    <ClInclude Include="scintilla\src\Selection.h" />
+    <ClInclude Include="scintilla\src\SparseVector.h" />
+    <ClInclude Include="scintilla\src\SplitVector.h" />
+    <ClInclude Include="scintilla\src\Style.h" />
+    <ClInclude Include="scintilla\src\UndoHistory.h" />
+    <ClInclude Include="scintilla\src\UniConversion.h" />
+    <ClInclude Include="scintilla\src\UniqueString.h" />
+    <ClInclude Include="scintilla\src\ViewStyle.h" />
+    <ClInclude Include="scintilla\src\XPM.h" />
+    <ClInclude Include="scintilla\win32\HanjaDic.h" />
+    <ClInclude Include="scintilla\win32\PlatWin.h" />
+    <ClInclude Include="scintilla\win32\ScintillaWin.h" />
+    <ClInclude Include="scintilla\win32\WinTypes.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{b60ee29e-8b1e-4354-abbb-d95a73ed5073}</ProjectGuid>
+    <RootNamespace>Lexilla</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <!-- Next to the ClipWatch outputs, but in a folder of their own. -->
+    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\ThirdParty\</OutDir>
+    <IntDir>$(SolutionDir)$(Platform)\$(Configuration)\ThirdParty\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <!-- Some upstream comments are UTF-8. -->
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>lexilla\include;lexilla\lexlib;scintilla\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>;_LIB;_CRT_SECURE_NO_DEPRECATE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
+    <ClCompile>
+      <PreprocessorDefinitions>WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="lexilla\lexlib\Accessor.cxx" />
+    <ClCompile Include="lexilla\lexlib\CharacterCategory.cxx" />
+    <ClCompile Include="lexilla\lexlib\CharacterSet.cxx" />
+    <ClCompile Include="lexilla\lexlib\DefaultLexer.cxx" />
+    <ClCompile Include="lexilla\lexlib\InList.cxx" />
+    <ClCompile Include="lexilla\lexlib\LexAccessor.cxx" />
+    <ClCompile Include="lexilla\lexlib\LexerBase.cxx" />
+    <ClCompile Include="lexilla\lexlib\LexerModule.cxx" />
+    <ClCompile Include="lexilla\lexlib\LexerSimple.cxx" />
+    <ClCompile Include="lexilla\lexlib\PropSetSimple.cxx" />
+    <ClCompile Include="lexilla\lexlib\StyleContext.cxx" />
+    <ClCompile Include="lexilla\lexlib\WordList.cxx" />
+    <ClCompile Include="lexilla\lexers\LexCPP.cxx" />
+    <ClCompile Include="lexilla\lexers\LexHTML.cxx" />
+    <ClCompile Include="lexilla\lexers\LexJSON.cxx" />
+    <ClCompile Include="lexilla\lexers\LexPowerShell.cxx" />
+    <ClCompile Include="lexilla\lexers\LexProps.cxx" />
+    <ClCompile Include="lexilla\lexers\LexPython.cxx" />
+    <ClCompile Include="lexilla\lexers\LexSQL.cxx" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="lexilla\include\Lexilla.h" />
+    <ClInclude Include="lexilla\include\SciLexer.h" />
+    <ClInclude Include="lexilla\lexlib\Accessor.h" />
+    <ClInclude Include="lexilla\lexlib\CatalogueModules.h" />
+    <ClInclude Include="lexilla\lexlib\CharacterCategory.h" />
+    <ClInclude Include="lexilla\lexlib\CharacterSet.h" />
+    <ClInclude Include="lexilla\lexlib\DefaultLexer.h" />
+    <ClInclude Include="lexilla\lexlib\InList.h" />
+    <ClInclude Include="lexilla\lexlib\LexAccessor.h" />
+    <ClInclude Include="lexilla\lexlib\LexerBase.h" />
+    <ClInclude Include="lexilla\lexlib\LexerModule.h" />
+    <ClInclude Include="lexilla\lexlib\LexerSimple.h" />
+    <ClInclude Include="lexilla\lexlib\OptionSet.h" />
+    <ClInclude Include="lexilla\lexlib\PropSetSimple.h" />
+    <ClInclude Include="lexilla\lexlib\SparseState.h" />
+    <ClInclude Include="lexilla\lexlib\StringCopy.h" />
+    <ClInclude Include="lexilla\lexlib\StyleContext.h" />
+    <ClInclude Include="lexilla\lexlib\SubStyles.h" />
+    <ClInclude Include="lexilla\lexlib\WordList.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
