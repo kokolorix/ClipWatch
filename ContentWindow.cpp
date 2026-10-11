@@ -111,6 +111,38 @@ void ContentWindow::SetFormatting(bool formatting)
     SelectionChanged();
 }
 
+void ContentWindow::SetCodeHosting(bool hosting)
+{
+    EndDrag();
+    m_view.SetCodeHosting(hosting);
+    UpdateLayout();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+    SelectionChanged();
+}
+
+int ContentWindow::PreferredHeight(int width)
+{
+    int height = 0;
+    if (HDC hdc = GetDC(m_hwnd))
+    {
+        m_view.Layout(hdc, std::max(1, width - 2 * kMargin));
+        ReleaseDC(m_hwnd, hdc);
+        height = m_view.Height() + 2 * kMargin;
+        if (m_view.ContentWidth() > width - 2 * kMargin)
+        {
+            height += GetSystemMetrics(SM_CYHSCROLL);
+        }
+    }
+    // The layout for the real window size follows with WM_SIZE.
+    return height;
+}
+
+void ContentWindow::Relayout()
+{
+    UpdateLayout();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 void ContentWindow::SetWordWrap(bool wrap)
 {
     EndDrag();

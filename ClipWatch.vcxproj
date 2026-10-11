@@ -212,6 +212,10 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
+    <ClCompile>
+      <!-- Scintilla and Lexilla, built by the projects in ThirdParty. -->
+      <AdditionalIncludeDirectories>ThirdParty\scintilla\include;ThirdParty\lexilla\include;ThirdParty\lexilla\lexlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <PreBuildEvent>
       <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\GenerateVersion.ps1" -ProjectDir "$(ProjectDir)." -OutputPath "$(ProjectDir)Version.h" -DoxygenPath "$(ProjectDir)Version.doxyfile" -VersionFile "$(ProjectDir)Version.txt"</Command>
       <Message>Generating Version.h and Version.doxyfile from Version.txt and git</Message>
@@ -225,6 +229,9 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
   <ItemGroup>
     <ClInclude Include="Clipboard.h" />
     <ClInclude Include="ClipboardImage.h" />
+    <ClInclude Include="CodeStyles.h" />
+    <ClInclude Include="DfmLexer.h" />
+    <ClInclude Include="CodeWindow.h" />
     <ClInclude Include="ContentView.h" />
     <ClInclude Include="ContentWindow.h" />
     <ClInclude Include="FileInspector.h" />
@@ -244,6 +251,9 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
   <ItemGroup>
     <ClCompile Include="Clipboard.cpp" />
     <ClCompile Include="ClipboardImage.cpp" />
+    <ClCompile Include="CodeStyles.cpp" />
+    <ClCompile Include="DfmLexer.cpp" />
+    <ClCompile Include="CodeWindow.cpp" />
     <ClCompile Include="ContentView.cpp" />
     <ClCompile Include="ContentWindow.cpp" />
     <ClCompile Include="FileInspector.cpp" />
@@ -306,6 +316,14 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul</Command>
     <None Include="Tools\GenerateVersion.ps1" />
     <None Include="mainpage.md" />
     <None Include="Version.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="ThirdParty\Lexilla.vcxproj">
+      <Project>{b60ee29e-8b1e-4354-abbb-d95a73ed5073}</Project>
+    </ProjectReference>
+    <ProjectReference Include="ThirdParty\Scintilla.vcxproj">
+      <Project>{8192eb24-e7b5-43ef-b0c0-03046aa65bf3}</Project>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

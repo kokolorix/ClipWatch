@@ -11,6 +11,8 @@
 #include <cwctype>
 #include <unordered_set>
 
+using namespace std::string_view_literals;
+
 namespace
 {
     using KeywordSet = std::unordered_set<std::wstring_view>;
@@ -74,21 +76,53 @@ namespace
         return set;
     }
 
-    /// Lower case; SQL is matched without regard to case.
+    /// Lower case; SQL is matched without regard to case. T-SQL and ANSI SQL,
+    /// plus the common words of PostgreSQL and MySQL.
     const KeywordSet& SqlKeywords()
     {
         static const KeywordSet set = {
-            L"add", L"all", L"alter", L"and", L"as", L"asc", L"begin", L"between", L"bigint", L"bit", L"by",
-            L"case", L"char", L"check", L"commit", L"constraint", L"create", L"cross", L"database", L"date",
-            L"datetime", L"decimal", L"declare", L"default", L"delete", L"desc", L"distinct", L"drop", L"else",
-            L"end", L"exec", L"execute", L"exists", L"float", L"foreign", L"from", L"full", L"function", L"go",
-            L"grant", L"group", L"having", L"if", L"in", L"index", L"inner", L"insert", L"int", L"integer",
-            L"into", L"is", L"join", L"key", L"left", L"like", L"limit", L"merge", L"nchar", L"not", L"null",
-            L"numeric", L"nvarchar", L"offset", L"on", L"or", L"order", L"outer", L"output", L"primary",
-            L"procedure", L"real", L"references", L"return", L"revoke", L"right", L"rollback", L"schema",
-            L"select", L"set", L"smallint", L"table", L"text", L"then", L"top", L"transaction", L"trigger",
-            L"truncate", L"union", L"unique", L"update", L"use", L"values", L"varchar", L"view", L"when",
-            L"where", L"while", L"with",
+            L"add", L"all", L"alter", L"and", L"any", L"as", L"asc", L"authorization", L"auto_increment",
+            L"backup", L"begin", L"between", L"bigint", L"binary", L"bit", L"boolean", L"break", L"bulk", L"by",
+            L"cascade", L"case", L"catch", L"char", L"check", L"checkpoint", L"close", L"clustered", L"collate",
+            L"column", L"commit", L"constraint", L"continue", L"create", L"cross", L"current",
+            L"current_date", L"current_time", L"current_timestamp", L"current_user", L"cursor", L"database",
+            L"date", L"datetime", L"datetime2", L"datetimeoffset", L"deallocate", L"decimal", L"declare",
+            L"default", L"delete", L"deny", L"desc", L"distinct", L"double", L"drop", L"else", L"end",
+            L"escape", L"except", L"exec", L"execute", L"exists", L"explain", L"false", L"fetch", L"first",
+            L"float", L"for", L"foreign", L"from", L"full", L"function", L"go", L"goto", L"grant", L"group",
+            L"having", L"holdlock", L"identity", L"if", L"ilike", L"image", L"in", L"index", L"inner",
+            L"insert", L"int", L"integer", L"intersect", L"interval", L"into", L"is", L"join", L"key",
+            L"lateral", L"left", L"like", L"limit", L"lock", L"matched", L"merge", L"money", L"natural",
+            L"nchar", L"next", L"nocount", L"nolock", L"nonclustered", L"not", L"ntext", L"null", L"nulls",
+            L"numeric", L"nvarchar", L"of", L"off", L"offset", L"on", L"only", L"open", L"option", L"or",
+            L"order", L"outer", L"output", L"over", L"partition", L"percent", L"pivot", L"precision",
+            L"primary", L"print", L"proc", L"procedure", L"raiserror", L"real", L"recursive", L"references",
+            L"return", L"returning", L"returns", L"revoke", L"right", L"rollback", L"row", L"rows",
+            L"rowversion", L"schema", L"select", L"sequence", L"serial", L"set", L"smalldatetime",
+            L"smallint", L"smallmoney", L"table", L"temp", L"temporary", L"text", L"then", L"throw", L"time",
+            L"timestamp", L"tinyint", L"to", L"top", L"tran", L"transaction", L"trigger", L"true",
+            L"truncate", L"try", L"union", L"unique", L"uniqueidentifier", L"unpivot", L"update", L"use",
+            L"using", L"values", L"varbinary", L"varchar", L"view", L"waitfor", L"when", L"where", L"while",
+            L"window", L"with", L"xml",
+        };
+        return set;
+    }
+
+    /// Lower case; built-in functions of SQL Server and the common ANSI ones.
+    const KeywordSet& SqlFunctions()
+    {
+        static const KeywordSet set = {
+            L"abs", L"avg", L"cast", L"ceiling", L"charindex", L"coalesce", L"concat", L"concat_ws",
+            L"convert", L"count", L"count_big", L"cume_dist", L"date_trunc", L"dateadd", L"datediff",
+            L"datefromparts", L"datename", L"datepart", L"day", L"db_name", L"dense_rank", L"eomonth",
+            L"error_line", L"error_message", L"error_number", L"exp", L"extract", L"first_value", L"floor",
+            L"format", L"getdate", L"getutcdate", L"iif", L"isnull", L"isnumeric", L"json_query",
+            L"json_value", L"lag", L"last_value", L"lead", L"len", L"length", L"lower", L"ltrim", L"max",
+            L"min", L"month", L"newid", L"now", L"ntile", L"nullif", L"object_id", L"patindex", L"power",
+            L"quotename", L"rank", L"replace", L"replicate", L"reverse", L"round", L"row_number", L"rtrim",
+            L"scope_identity", L"sign", L"space", L"sqrt", L"stdev", L"str", L"string_agg", L"string_split",
+            L"stuff", L"substring", L"sum", L"suser_sname", L"sysdatetime", L"to_char", L"to_date", L"trim",
+            L"try_cast", L"try_convert", L"upper", L"user_name", L"year",
         };
         return set;
     }
@@ -126,6 +160,28 @@ namespace
             L"pass", L"raise", L"return", L"self", L"try", L"while", L"with", L"yield",
         };
         return set;
+    }
+
+    /// The words of a set, sorted and separated by spaces, for SCI_SETKEYWORDS.
+    std::string SortedList(const KeywordSet& set)
+    {
+        // The sets are unordered; a sorted list is easier to compare and debug.
+        std::vector<std::wstring_view> words(set.begin(), set.end());
+        std::sort(words.begin(), words.end());
+
+        std::string list;
+        for (const std::wstring_view word : words)
+        {
+            if (!list.empty())
+            {
+                list += ' ';
+            }
+            for (const wchar_t c : word)
+            {
+                list += static_cast<char>(c);  // keywords are ASCII
+            }
+        }
+        return list;
     }
 
     // ------------------------------------------------------------------
@@ -767,14 +823,155 @@ namespace
                 {
                     ++e;
                 }
-                if (SqlKeywords().contains(Lower(t.substr(i, e - i))))
+                const std::wstring word = Lower(t.substr(i, e - i));
+                if (SqlKeywords().contains(word))
                 {
                     out.Add(i, e, TokenKind::Keyword);
+                }
+                else if (SqlFunctions().contains(word))
+                {
+                    out.Add(i, e, TokenKind::Function);
                 }
                 i = e;
             }
             else
             {
+                ++i;
+            }
+        }
+    }
+
+    /// Next character after blanks from @p i on the same line, 0 at its end.
+    wchar_t NextOnLine(std::wstring_view t, std::size_t i) noexcept
+    {
+        while (i < t.size() && (t[i] == L' ' || t[i] == L'\t'))
+        {
+            ++i;
+        }
+        return i < t.size() && t[i] != L'\r' && t[i] != L'\n' ? t[i] : L'\0';
+    }
+
+    /**
+     * Delphi form, text form:
+     *
+     *     object Button1: TButton          keyword, component name, class
+     *       Caption = 'OK'#13#10'Cancel'   property, strings and character codes
+     *       Anchors = [akLeft, akTop]
+     *       Items.Strings = (              lists, collections, binary data
+     *         'a')
+     *       Columns = <
+     *         item
+     *         end>
+     *       Picture.Data = { 0954... }
+     *     end
+     *
+     * Same rules as the Lexilla lexer in DfmLexer.cpp.
+     */
+    void ScanDfm(std::wstring_view t, Emitter& out)
+    {
+        enum class Expect { None, Name, Colon, Class };
+
+        const std::size_t end = t.size();
+        std::size_t i = 0;
+        bool lineStart = true;  // only blanks so far on this line
+        Expect expect = Expect::None;
+        while (i < end)
+        {
+            const wchar_t c = t[i];
+            if (c == L'\r' || c == L'\n')
+            {
+                lineStart = true;
+                expect = Expect::None;
+                ++i;
+                continue;
+            }
+            if (c == L' ' || c == L'\t')
+            {
+                ++i;
+                continue;
+            }
+
+            const bool first = lineStart;
+            lineStart = false;
+            if (c == L'\'')
+            {
+                // A doubled quote ends one string and starts the next; the runs merge.
+                const std::size_t e = ScanQuoted(t, i, end, L'\'', false, 0);
+                out.Add(i, e, TokenKind::String);
+                i = e;
+            }
+            else if (c == L'#')
+            {
+                std::size_t e = i + 1;
+                if (e < end && t[e] == L'$')
+                {
+                    ++e;
+                }
+                while (e < end && std::iswxdigit(t[e]))
+                {
+                    ++e;
+                }
+                out.Add(i, e, TokenKind::String);
+                i = e;
+            }
+            else if (c == L'{')
+            {
+                const std::size_t e = After(t, i + 1, end, L"}");
+                out.Add(i, e, TokenKind::CData);
+                i = e;
+            }
+            else if (IsDigit(c) || ((c == L'-' || c == L'+') && i + 1 < end && IsDigit(t[i + 1])) ||
+                     (c == L'$' && i + 1 < end && std::iswxdigit(t[i + 1])))
+            {
+                const std::size_t e = ScanNumber(t, i + 1, end, false);
+                out.Add(i, e, TokenKind::Number);
+                i = e;
+            }
+            else if (IsIdentifierStart(c))
+            {
+                std::size_t e = i + 1;
+                while (e < end && (IsIdentifierChar(t[e]) || t[e] == L'.'))
+                {
+                    ++e;
+                }
+                const std::wstring word = Lower(t.substr(i, e - i));
+                TokenKind kind = TokenKind::Plain;
+                if (first && (word == L"object" || word == L"inherited" || word == L"inline"))
+                {
+                    kind = TokenKind::Keyword;
+                    expect = Expect::Name;
+                }
+                else if (first && (word == L"item" || word == L"end"))
+                {
+                    kind = TokenKind::Keyword;
+                }
+                else if (expect == Expect::Name)
+                {
+                    kind = TokenKind::TagName;
+                    expect = Expect::Colon;
+                }
+                else if (expect == Expect::Class)
+                {
+                    kind = TokenKind::Function;
+                    expect = Expect::None;
+                }
+                else if (first && NextOnLine(t, e) == L'=')
+                {
+                    kind = TokenKind::Key;
+                }
+                else if (word == L"true" || word == L"false" || word == L"nil")
+                {
+                    kind = TokenKind::Keyword;
+                }
+                out.Add(i, e, kind);
+                i = e;
+            }
+            else
+            {
+                if (c == L':' && expect == Expect::Colon)
+                {
+                    expect = Expect::Class;
+                }
                 ++i;
             }
         }
@@ -1203,6 +1400,7 @@ const wchar_t* LanguageName(Language language) noexcept
     case Language::Python:     return L"Python";
     case Language::Ini:        return L"INI";
     case Language::Csv:        return L"CSV";
+    case Language::Dfm:        return L"DFM";
     default:                   return L"Plain text";
     }
 }
@@ -1279,6 +1477,7 @@ Language LanguageFromExtension(const std::filesystem::path& path)
         { L"url", Language::Ini }, { L"desktop", Language::Ini }, { L"dox", Language::Ini },
         { L"doxyfile", Language::Ini },
         { L"csv", Language::Csv }, { L"tsv", Language::Csv }, { L"tab", Language::Csv },
+        { L"dfm", Language::Dfm }, { L"lfm", Language::Dfm }, { L"fmx", Language::Dfm }, { L"xfm", Language::Dfm },
     };
 
     for (const Mapping& mapping : kMappings)
@@ -1380,6 +1579,92 @@ wchar_t GuessCsvDelimiter(std::wstring_view text)
     return best;
 }
 
+namespace
+{
+    /// "object Name: TClass", also "inherited" and "inline", optionally with
+    /// an order index ("[2]"); without regard to case, as Lazarus writes it.
+    bool LooksLikeDfmHeader(std::wstring_view line)
+    {
+        line = Trim(line);
+        std::size_t i = 0;
+        for (const std::wstring_view keyword : { L"object "sv, L"inherited "sv, L"inline "sv })
+        {
+            if (StartsWithNoCase(line, keyword))
+            {
+                i = keyword.size();
+                break;
+            }
+        }
+        if (i == 0)
+        {
+            return false;
+        }
+
+        auto skipBlanks = [&] { while (i < line.size() && line[i] == L' ') ++i; };
+        auto identifier = [&](bool dotted)
+        {
+            if (i >= line.size() || !IsIdentifierStart(line[i]))
+            {
+                return false;
+            }
+            while (i < line.size() && (IsIdentifierChar(line[i]) || (dotted && line[i] == L'.')))
+            {
+                ++i;
+            }
+            return true;
+        };
+
+        skipBlanks();
+        if (!identifier(false))
+        {
+            return false;
+        }
+        skipBlanks();
+        if (i >= line.size() || line[i] != L':')
+        {
+            return false;
+        }
+        ++i;
+        skipBlanks();
+        if (!identifier(true))
+        {
+            return false;
+        }
+        skipBlanks();
+        return i == line.size() || line[i] == L'[';
+    }
+
+    /// CREATE, ALTER or DROP of a table, view, procedure and the like.
+    bool IsSqlDefinition(std::wstring_view lower)
+    {
+        std::size_t i = 0;
+        for (const std::wstring_view verb : { L"create "sv, L"alter "sv, L"drop "sv })
+        {
+            if (StartsWith(lower, 0, verb))
+            {
+                i = verb.size();
+                break;
+            }
+        }
+        if (i == 0)
+        {
+            return false;
+        }
+        for (const std::wstring_view object : { L"table "sv, L"view "sv, L"procedure "sv, L"proc "sv,
+                                                L"function "sv, L"trigger "sv, L"index "sv, L"unique "sv,
+                                                L"clustered "sv, L"nonclustered "sv, L"schema "sv,
+                                                L"database "sv, L"sequence "sv, L"type "sv, L"or alter "sv,
+                                                L"or replace "sv })
+        {
+            if (StartsWith(lower, i, object))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
 Language DetectLanguage(std::wstring_view text)
 {
     std::wstring_view sample = text.substr(0, kDetectionSample);
@@ -1452,6 +1737,12 @@ Language DetectLanguage(std::wstring_view text)
         return html ? Language::Html : Language::Xml;
     }
 
+    // A Delphi form, or components copied in the form designer.
+    if (LooksLikeDfmHeader(lines.front()))
+    {
+        return Language::Dfm;
+    }
+
     std::array<int, static_cast<std::size_t>(Language::Count)> score{};
     auto add = [&](Language language, int points) { score[static_cast<std::size_t>(language)] += points; };
 
@@ -1516,15 +1807,29 @@ Language DetectLanguage(std::wstring_view text)
             if (line.find(L'*') != npos || line.find(L',') != npos)               add(Language::Sql, 1);
         }
         if (StartsWith(lower, 0, L"insert into ") || StartsWith(lower, 0, L"delete from ") ||
-            StartsWith(lower, 0, L"create table ") || StartsWith(lower, 0, L"alter table ") ||
-            StartsWith(lower, 0, L"drop table ") || StartsWith(lower, 0, L"create view ") ||
-            StartsWith(lower, 0, L"create procedure ") || StartsWith(lower, 0, L"create index "))
+            StartsWith(lower, 0, L"truncate table ") || StartsWith(lower, 0, L"merge into ") ||
+            StartsWith(lower, 0, L"declare @") || StartsWith(lower, 0, L"set nocount ") ||
+            StartsWith(lower, 0, L"set ansi_nulls ") || StartsWith(lower, 0, L"set quoted_identifier ") ||
+            StartsWith(lower, 0, L"set transaction isolation ") || StartsWith(lower, 0, L"begin tran") ||
+            StartsWith(lower, 0, L"commit tran") || StartsWith(lower, 0, L"rollback tran") ||
+            StartsWith(lower, 0, L"if exists (") || StartsWith(lower, 0, L"if not exists (") ||
+            StartsWith(lower, 0, L"if object_id(") || StartsWith(lower, 0, L"use [") || lower == L"go")
                                                                                    add(Language::Sql, 3);
+        if (IsSqlDefinition(lower))                                                add(Language::Sql, 3);
+        if (StartsWith(lower, 0, L"with ") && lower.find(L" as (") != npos)       add(Language::Sql, 3);
         if (StartsWith(lower, 0, L"update ") && lower.find(L" set ") != npos)     add(Language::Sql, 3);
+        if (StartsWith(lower, 0, L"update ") && lower.find(L' ', 7) == npos)      add(Language::Sql, 2);
+        if (StartsWith(lower, 0, L"exec ") || StartsWith(lower, 0, L"execute ") ||
+            StartsWith(lower, 0, L"set @") || lower.find(L"@@rowcount") != npos ||
+            lower.find(L"@@error") != npos || lower.find(L"@@identity") != npos ||
+            lower.find(L"@@trancount") != npos || lower.find(L"[dbo].") != npos)  add(Language::Sql, 2);
         if (StartsWith(lower, 0, L"from ") || StartsWith(lower, 0, L"where ") ||
             StartsWith(lower, 0, L"group by ") || StartsWith(lower, 0, L"order by ") ||
             lower.find(L" join ") != npos || StartsWith(lower, 0, L"inner join ") ||
-            StartsWith(lower, 0, L"left join "))                                    add(Language::Sql, 1);
+            StartsWith(lower, 0, L"left join ") || StartsWith(lower, 0, L"union") ||
+            StartsWith(lower, 0, L"values (") || StartsWith(lower, 0, L"values(") ||
+            StartsWith(lower, 0, L"--") ||
+            (StartsWith(lower, 0, L"set ") && lower.find(L" = ") != npos))         add(Language::Sql, 1);
 
         // PowerShell
         if (line.find(L"$_") != npos || line.find(L"$PSScriptRoot") != npos)      add(Language::PowerShell, 3);
@@ -1620,7 +1925,32 @@ std::vector<SyntaxRun> Highlight(std::wstring_view text, Language language)
     case Language::Python:     ScanPython(text, out); break;
     case Language::Ini:        ScanIni(text, out); break;
     case Language::Csv:        ScanCsv(text, GuessCsvDelimiter(text), out); break;
+    case Language::Dfm:        ScanDfm(text, out); break;
     default:                   break;
     }
     return runs;
+}
+
+std::string KeywordList(Language language)
+{
+    const KeywordSet* set = nullptr;
+    switch (language)
+    {
+    case Language::Cpp:        set = &CppKeywords(); break;
+    case Language::CSharp:     set = &CSharpKeywords(); break;
+    case Language::JavaScript:
+    case Language::Html:       set = &JavaScriptKeywords(); break;
+    case Language::Sql:        set = &SqlKeywords(); break;
+    case Language::PowerShell: set = &PowerShellKeywords(); break;
+    case Language::Python:     set = &PythonKeywords(); break;
+    case Language::Json:       return "false null true";
+    default:                   return {};
+    }
+
+    return SortedList(*set);
+}
+
+std::string FunctionList(Language language)
+{
+    return language == Language::Sql ? SortedList(SqlFunctions()) : std::string();
 }

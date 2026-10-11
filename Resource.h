@@ -26,8 +26,9 @@
 #define IDM_SELECT_ALL			32777
 #define IDM_MONITOR				32778
 
-// Language menu; the order of IDM_LANGUAGE_PLAIN..IDM_LANGUAGE_INI follows
-// the Language enumeration in SyntaxHighlighter.h.
+// Language menu, in the order of the Language enumeration in
+// SyntaxHighlighter.h; IDM_LANGUAGE_DFM came later and has a number of its
+// own (see kLanguageCommands in MainWindow.cpp).
 #define IDM_LANGUAGE_AUTO		32779
 #define IDM_LANGUAGE_PLAIN		32780
 #define IDM_LANGUAGE_JSON		32781
@@ -45,16 +46,42 @@
 // View
 #define IDM_FORMAT				32792
 #define IDM_WORD_WRAP			32793
+#define IDM_MINIMAP				32794
+#define IDM_FOLD_ALL			32795
+#define IDM_UNFOLD_ALL			32796
+
+// Edit: search in the code window
+#define IDM_FIND				32797
+#define IDM_FIND_NEXT			32798
+#define IDM_FIND_PREVIOUS		32799
+
+// View: fold levels 1..5 (consecutive), toolbar labels
+#define IDM_FOLD_LEVEL_1		32800
+#define IDM_FOLD_LEVEL_2		32801
+#define IDM_FOLD_LEVEL_3		32802
+#define IDM_FOLD_LEVEL_4		32803
+#define IDM_FOLD_LEVEL_5		32804
+#define IDM_TOOLBAR_LABELS		32805
+
+// Language menu, continued
+#define IDM_LANGUAGE_DFM		32806
+
+// View: zoom of the code view
+#define IDM_ZOOM_IN			32807
+#define IDM_ZOOM_OUT			32808
+#define IDM_ZOOM_RESET			32809
 
 // About dialog controls
 #define IDC_ABOUT_VERSION		1000
 #define IDC_ABOUT_COMMIT		1001
 #define IDC_ABOUT_COPY			1002
 #define IDC_ABOUT_DIRTY			1003
+#define IDC_ABOUT_SHORTCUTS		1007
 
 // Main window children
 #define IDC_TOOLBAR				1004
 #define IDC_CONTENT				1005
+#define IDC_CODE				1006
 
 #ifndef IDC_STATIC
 #define IDC_STATIC				-1
@@ -66,8 +93,8 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	129
-#define _APS_NEXT_COMMAND_VALUE		32794
-#define _APS_NEXT_CONTROL_VALUE		1006
+#define _APS_NEXT_COMMAND_VALUE		32810
+#define _APS_NEXT_CONTROL_VALUE		1008
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
 #endif

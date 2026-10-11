@@ -328,6 +328,7 @@ void ContentView::Replace(std::size_t first, std::vector<ContentBlock>&& blocks)
     }
     blocks.clear();
 
+    UpdateHostedBlock();
     ClearSelection();
 
     // Stale until the next Layout call; painting checks the sizes match.
@@ -395,6 +396,7 @@ void ContentView::SetFormatting(bool formatting)
         ApplyLanguage(i);
     }
 
+    UpdateHostedBlock();
     ClearSelection();
     m_placements.clear();
     m_height = 0;
@@ -513,9 +515,66 @@ void ContentView::SetLanguageOverride(std::optional<Language> language)
         ApplyLanguage(i);
     }
 
+    UpdateHostedBlock();
     ClearSelection();
     m_placements.clear();
     m_height = 0;
+}
+
+void ContentView::SetCodeHosting(bool hosting)
+{
+    if (m_hosting != hosting)
+    {
+        m_hosting = hosting;
+        UpdateHostedBlock();
+        m_placements.clear();
+        m_height = 0;
+    }
+}
+
+void ContentView::UpdateHostedBlock()
+{
+    m_hosted = kNoBlock;
+    if (!m_hosting)
+    {
+        return;
+    }
+
+    // Exactly one text or code block, not shown as a table.
+    for (std::size_t i = 0; i < m_blocks.size(); ++i)
+    {
+        if (m_blocks[i].code && m_blocks[i].style != ContentBlock::Style::Table)
+        {
+            if (m_hosted != kNoBlock)
+            {
+                m_hosted = kNoBlock;
+                return;
+            }
+            m_hosted = i;
+        }
+    }
+}
+
+const std::wstring& ContentView::HostedText() const
+{
+    static const std::wstring empty;
+    return m_hosted < m_texts.size() ? m_texts[m_hosted] : empty;
+}
+
+Language ContentView::HostedLanguage() const noexcept
+{
+    return m_hosted < m_blocks.size() ? m_languageOverride.value_or(m_blocks[m_hosted].language) : Language::None;
+}
+
+const std::vector<SyntaxRun>& ContentView::HostedRuns() const
+{
+    static const std::vector<SyntaxRun> empty;
+    return m_hosted < m_runs.size() ? m_runs[m_hosted] : empty;
+}
+
+bool ContentView::HasVisibleBlocks() const noexcept
+{
+    return m_blocks.size() > (m_hosted < m_blocks.size() ? 1u : 0u);
 }
 
 Language ContentView::DetectedLanguage() const noexcept
@@ -640,15 +699,24 @@ void ContentView::Layout(HDC hdc, int width)
     const int sectionGap = m_lineHeight + blockGap;
 
     int y = 0;
+    bool first = true;
     for (std::size_t i = 0; i < m_blocks.size(); ++i)
     {
         const ContentBlock& block = m_blocks[i];
         Placement& place = m_placements[i];
 
-        if (i > 0)
+        // The block CodeWindow shows takes no room here.
+        if (i == m_hosted)
+        {
+            place.top = y;
+            continue;
+        }
+
+        if (!first)
         {
             y += block.style == ContentBlock::Style::Heading ? sectionGap : blockGap;
         }
+        first = false;
         place.top = y;
 
         if (block.style == ContentBlock::Style::Image)
@@ -980,7 +1048,7 @@ std::wstring ContentView::SelectedText() const
         const std::wstring& text = m_texts[block];
         const std::size_t from = std::min(block == first.block ? first.offset : 0, text.size());
         const std::size_t to = std::min(block == last.block ? last.offset : text.size(), text.size());
-        if (m_blocks[block].style == ContentBlock::Style::Image || from >= to)
+        if (m_blocks[block].style == ContentBlock::Style::Image || block == m_hosted || from >= to)
         {
             continue;
         }

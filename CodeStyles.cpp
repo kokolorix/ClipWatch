@@ -1,0 +1,526 @@
+/**
+ * @file CodeStyles.cpp
+ * @brief Implementation of the Scintilla set-up.
+ */
+
+#include "pch.h"
+#include "CodeStyles.h"
+#include "DfmLexer.h"
+#include <ILexer.h>
+#include <SciLexer.h>
+#include <LexerModule.h>
+#include <algorithm>
+#include <utility>
+
+#pragma comment(lib, "Imm32.lib")
+
+// The Lexilla modules linked into ClipWatch; see ThirdParty/Lexilla.vcxproj.
+extern const Lexilla::LexerModule lmCPP;
+extern const Lexilla::LexerModule lmJSON;
+extern const Lexilla::LexerModule lmHTML;
+extern const Lexilla::LexerModule lmXML;
+extern const Lexilla::LexerModule lmSQL;
+extern const Lexilla::LexerModule lmPowerShell;
+extern const Lexilla::LexerModule lmPython;
+extern const Lexilla::LexerModule lmProps;
+
+namespace
+{
+    /// Font of the code; Consolas has the same advances in italics.
+    constexpr char kFontName[] = "Consolas";
+
+    /// Background of the margins.
+    constexpr COLORREF kMarginBack = RGB(245, 245, 245);
+
+    /// Line numbers.
+    constexpr COLORREF kLineNumberFore = RGB(128, 128, 128);
+
+    /// Fold markers: box outline and sign.
+    constexpr COLORREF kFoldFore = RGB(255, 255, 255);
+    constexpr COLORREF kFoldBack = RGB(128, 128, 128);
+
+    /// The line with the caret.
+    constexpr COLORREF kCaretLine = RGB(232, 242, 254);
+
+    /// All search matches.
+    constexpr COLORREF kFindColour = RGB(255, 150, 0);
+
+    /// Other occurrences of the selected word.
+    constexpr COLORREF kWordColour = RGB(0, 160, 0);
+
+    /// Lines of the minimap that the editor shows.
+    constexpr COLORREF kViewBack = RGB(208, 224, 248);
+
+    /// Mapping of a lexer style onto a token kind of the own scanners.
+    using StyleMap = std::initializer_list<std::pair<int, TokenKind>>;
+
+    const StyleMap kJsonStyles = {
+        { SCE_JSON_NUMBER, TokenKind::Number },
+        { SCE_JSON_STRING, TokenKind::String },
+        { SCE_JSON_STRINGEOL, TokenKind::String },
+        { SCE_JSON_PROPERTYNAME, TokenKind::Key },
+        { SCE_JSON_ESCAPESEQUENCE, TokenKind::String },
+        { SCE_JSON_LINECOMMENT, TokenKind::Comment },
+        { SCE_JSON_BLOCKCOMMENT, TokenKind::Comment },
+        { SCE_JSON_URI, TokenKind::String },
+        { SCE_JSON_COMPACTIRI, TokenKind::String },
+        { SCE_JSON_KEYWORD, TokenKind::Keyword },
+        { SCE_JSON_LDKEYWORD, TokenKind::Keyword },
+    };
+
+    /// XML and HTML; the hypertext lexer marks the brackets as part of the tag.
+    const StyleMap kMarkupStyles = {
+        { SCE_H_TAG, TokenKind::TagName },
+        { SCE_H_TAGUNKNOWN, TokenKind::TagName },
+        { SCE_H_TAGEND, TokenKind::TagName },
+        { SCE_H_ATTRIBUTE, TokenKind::AttributeName },
+        { SCE_H_ATTRIBUTEUNKNOWN, TokenKind::AttributeName },
+        { SCE_H_NUMBER, TokenKind::AttributeValue },
+        { SCE_H_DOUBLESTRING, TokenKind::AttributeValue },
+        { SCE_H_SINGLESTRING, TokenKind::AttributeValue },
+        { SCE_H_VALUE, TokenKind::AttributeValue },
+        { SCE_H_COMMENT, TokenKind::Comment },
+        { SCE_H_ENTITY, TokenKind::Entity },
+        { SCE_H_XMLSTART, TokenKind::TagBracket },
+        { SCE_H_XMLEND, TokenKind::TagBracket },
+        { SCE_H_QUESTION, TokenKind::TagBracket },
+        { SCE_H_CDATA, TokenKind::CData },
+        { SCE_H_SGML_DEFAULT, TokenKind::TagBracket },
+        { SCE_H_SGML_COMMAND, TokenKind::TagName },
+        { SCE_H_SGML_1ST_PARAM, TokenKind::AttributeName },
+        { SCE_H_SGML_DOUBLESTRING, TokenKind::AttributeValue },
+        { SCE_H_SGML_SIMPLESTRING, TokenKind::AttributeValue },
+        { SCE_H_SGML_ENTITY, TokenKind::Entity },
+        { SCE_H_SGML_COMMENT, TokenKind::Comment },
+        // JavaScript inside <script>.
+        { SCE_HJ_COMMENT, TokenKind::Comment },
+        { SCE_HJ_COMMENTLINE, TokenKind::Comment },
+        { SCE_HJ_COMMENTDOC, TokenKind::Comment },
+        { SCE_HJ_NUMBER, TokenKind::Number },
+        { SCE_HJ_KEYWORD, TokenKind::Keyword },
+        { SCE_HJ_DOUBLESTRING, TokenKind::String },
+        { SCE_HJ_SINGLESTRING, TokenKind::String },
+        { SCE_HJ_STRINGEOL, TokenKind::String },
+        { SCE_HJ_REGEX, TokenKind::String },
+        { SCE_HJ_TEMPLATELITERAL, TokenKind::String },
+    };
+
+    /// C and C++, C#, JavaScript.
+    const StyleMap kCStyles = {
+        { SCE_C_COMMENT, TokenKind::Comment },
+        { SCE_C_COMMENTLINE, TokenKind::Comment },
+        { SCE_C_COMMENTDOC, TokenKind::Comment },
+        { SCE_C_COMMENTLINEDOC, TokenKind::Comment },
+        { SCE_C_COMMENTDOCKEYWORD, TokenKind::Comment },
+        { SCE_C_COMMENTDOCKEYWORDERROR, TokenKind::Comment },
+        { SCE_C_PREPROCESSORCOMMENT, TokenKind::Comment },
+        { SCE_C_PREPROCESSORCOMMENTDOC, TokenKind::Comment },
+        { SCE_C_TASKMARKER, TokenKind::Comment },
+        { SCE_C_NUMBER, TokenKind::Number },
+        { SCE_C_UUID, TokenKind::Number },
+        { SCE_C_WORD, TokenKind::Keyword },
+        { SCE_C_WORD2, TokenKind::Keyword },
+        { SCE_C_STRING, TokenKind::String },
+        { SCE_C_CHARACTER, TokenKind::String },
+        { SCE_C_STRINGEOL, TokenKind::String },
+        { SCE_C_VERBATIM, TokenKind::String },
+        { SCE_C_REGEX, TokenKind::String },
+        { SCE_C_STRINGRAW, TokenKind::String },
+        { SCE_C_TRIPLEVERBATIM, TokenKind::String },
+        { SCE_C_HASHQUOTEDSTRING, TokenKind::String },
+        { SCE_C_USERLITERAL, TokenKind::String },
+        { SCE_C_ESCAPESEQUENCE, TokenKind::String },
+        { SCE_C_PREPROCESSOR, TokenKind::Preprocessor },
+    };
+
+    const StyleMap kSqlStyles = {
+        { SCE_SQL_COMMENT, TokenKind::Comment },
+        { SCE_SQL_COMMENTLINE, TokenKind::Comment },
+        { SCE_SQL_COMMENTDOC, TokenKind::Comment },
+        { SCE_SQL_COMMENTLINEDOC, TokenKind::Comment },
+        { SCE_SQL_COMMENTDOCKEYWORD, TokenKind::Comment },
+        { SCE_SQL_COMMENTDOCKEYWORDERROR, TokenKind::Comment },
+        { SCE_SQL_SQLPLUS_COMMENT, TokenKind::Comment },
+        { SCE_SQL_NUMBER, TokenKind::Number },
+        { SCE_SQL_WORD, TokenKind::Keyword },
+        { SCE_SQL_WORD2, TokenKind::Keyword },
+        { SCE_SQL_USER1, TokenKind::Function },
+        { SCE_SQL_STRING, TokenKind::String },
+        { SCE_SQL_CHARACTER, TokenKind::String },
+        { SCE_SQL_QUOTEDIDENTIFIER, TokenKind::Variable },
+    };
+
+    const StyleMap kPowerShellStyles = {
+        { SCE_POWERSHELL_COMMENT, TokenKind::Comment },
+        { SCE_POWERSHELL_COMMENTSTREAM, TokenKind::Comment },
+        { SCE_POWERSHELL_COMMENTDOCKEYWORD, TokenKind::Comment },
+        { SCE_POWERSHELL_STRING, TokenKind::String },
+        { SCE_POWERSHELL_CHARACTER, TokenKind::String },
+        { SCE_POWERSHELL_HERE_STRING, TokenKind::String },
+        { SCE_POWERSHELL_HERE_CHARACTER, TokenKind::String },
+        { SCE_POWERSHELL_NUMBER, TokenKind::Number },
+        { SCE_POWERSHELL_VARIABLE, TokenKind::Variable },
+        { SCE_POWERSHELL_KEYWORD, TokenKind::Keyword },
+        { SCE_POWERSHELL_CMDLET, TokenKind::Function },
+        { SCE_POWERSHELL_ALIAS, TokenKind::Function },
+        { SCE_POWERSHELL_FUNCTION, TokenKind::Function },
+    };
+
+    const StyleMap kPythonStyles = {
+        { SCE_P_COMMENTLINE, TokenKind::Comment },
+        { SCE_P_COMMENTBLOCK, TokenKind::Comment },
+        { SCE_P_NUMBER, TokenKind::Number },
+        { SCE_P_STRING, TokenKind::String },
+        { SCE_P_CHARACTER, TokenKind::String },
+        { SCE_P_TRIPLE, TokenKind::String },
+        { SCE_P_TRIPLEDOUBLE, TokenKind::String },
+        { SCE_P_STRINGEOL, TokenKind::String },
+        { SCE_P_FSTRING, TokenKind::String },
+        { SCE_P_FCHARACTER, TokenKind::String },
+        { SCE_P_FTRIPLE, TokenKind::String },
+        { SCE_P_FTRIPLEDOUBLE, TokenKind::String },
+        { SCE_P_WORD, TokenKind::Keyword },
+        { SCE_P_WORD2, TokenKind::Keyword },
+        { SCE_P_DECORATOR, TokenKind::Preprocessor },
+        { SCE_P_CLASSNAME, TokenKind::Function },
+        { SCE_P_DEFNAME, TokenKind::Function },
+    };
+
+    const StyleMap kPropsStyles = {
+        { SCE_PROPS_COMMENT, TokenKind::Comment },
+        { SCE_PROPS_SECTION, TokenKind::Keyword },
+        { SCE_PROPS_DEFVAL, TokenKind::Preprocessor },
+        { SCE_PROPS_KEY, TokenKind::Key },
+    };
+
+    const StyleMap kDfmStyles = {
+        { SCE_DFM_KEYWORD, TokenKind::Keyword },
+        { SCE_DFM_NAME, TokenKind::TagName },
+        { SCE_DFM_CLASS, TokenKind::Function },
+        { SCE_DFM_PROPERTY, TokenKind::Key },
+        { SCE_DFM_STRING, TokenKind::String },
+        { SCE_DFM_CHARACTER, TokenKind::String },
+        { SCE_DFM_NUMBER, TokenKind::Number },
+        { SCE_DFM_BINARY, TokenKind::CData },
+    };
+
+    /// @brief Colour and slant of a token kind on one style.
+    void SetStyle(const Sci& sci, int style, TokenKind kind)
+    {
+        sci(SCI_STYLESETFORE, static_cast<uptr_t>(style), static_cast<sptr_t>(TokenColour(kind)));
+        sci(SCI_STYLESETITALIC, static_cast<uptr_t>(style), TokenItalic(kind) ? 1 : 0);
+    }
+
+    /// @brief The default style everything else is reset to.
+    void SetDefaultStyle(const Sci& sci, int pointSize)
+    {
+        sci(SCI_STYLESETFONT, STYLE_DEFAULT, kFontName);
+        sci(SCI_STYLESETSIZEFRACTIONAL, STYLE_DEFAULT, static_cast<sptr_t>(pointSize) * SC_FONT_SIZE_MULTIPLIER);
+        sci(SCI_STYLESETFORE, STYLE_DEFAULT, static_cast<sptr_t>(GetSysColor(COLOR_WINDOWTEXT)));
+        sci(SCI_STYLESETBACK, STYLE_DEFAULT, static_cast<sptr_t>(GetSysColor(COLOR_WINDOW)));
+        sci(SCI_STYLECLEARALL);
+    }
+
+    /// @brief Margins, caret line and brace colours; after SCI_STYLECLEARALL.
+    void SetEditorExtras(const Sci& sci)
+    {
+        sci(SCI_STYLESETFORE, STYLE_LINENUMBER, static_cast<sptr_t>(kLineNumberFore));
+        sci(SCI_STYLESETBACK, STYLE_LINENUMBER, static_cast<sptr_t>(kMarginBack));
+
+        sci(SCI_STYLESETBOLD, STYLE_BRACELIGHT, 1);
+        sci(SCI_STYLESETBACK, STYLE_BRACELIGHT, static_cast<sptr_t>(RGB(200, 230, 200)));
+        sci(SCI_STYLESETFORE, STYLE_BRACEBAD, static_cast<sptr_t>(RGB(220, 0, 0)));
+
+        // Text shown after a folded line.
+        sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(kLineNumberFore));
+    }
+
+    /// @brief An RGBA colour as Scintilla's element APIs expect it.
+    constexpr sptr_t Rgba(COLORREF colour, int alpha) noexcept
+    {
+        return static_cast<sptr_t>(colour) | (static_cast<sptr_t>(alpha) << 24);
+    }
+}
+
+// --- Sci ---------------------------------------------------------------------
+
+Sci::Sci(HWND hwnd) noexcept
+    : m_hwnd(hwnd)
+{
+    if (hwnd != nullptr)
+    {
+        m_function = reinterpret_cast<SciFnDirect>(SendMessageW(hwnd, SCI_GETDIRECTFUNCTION, 0, 0));
+        m_pointer = static_cast<sptr_t>(SendMessageW(hwnd, SCI_GETDIRECTPOINTER, 0, 0));
+    }
+}
+
+sptr_t Sci::operator()(unsigned int message, uptr_t wParam, sptr_t lParam) const noexcept
+{
+    if (m_function != nullptr)
+    {
+        return m_function(m_pointer, message, wParam, lParam);
+    }
+    return m_hwnd != nullptr ? static_cast<sptr_t>(SendMessageW(m_hwnd, message, wParam, lParam)) : 0;
+}
+
+// --- Text conversion ---------------------------------------------------------
+
+std::string ToUtf8(std::wstring_view text)
+{
+    if (text.empty())
+    {
+        return {};
+    }
+    const int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                                           nullptr, 0, nullptr, nullptr);
+    std::string result(static_cast<std::size_t>(std::max(length, 0)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), length,
+                        nullptr, nullptr);
+    return result;
+}
+
+std::wstring FromUtf8(std::string_view text)
+{
+    if (text.empty())
+    {
+        return {};
+    }
+    const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring result(static_cast<std::size_t>(std::max(length, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), length);
+    return result;
+}
+
+// --- Set-up --------------------------------------------------------------------
+
+void ConfigureEditor(const Sci& sci, int pointSize)
+{
+    sci(SCI_SETCODEPAGE, SC_CP_UTF8);
+    sci(SCI_SETUNDOCOLLECTION, 0);
+    sci(SCI_SETREADONLY, 1);
+    sci(SCI_USEPOPUP, SC_POPUP_NEVER);  // the window shows its own menu
+    sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
+    sci(SCI_SETTABWIDTH, 4);
+    sci(SCI_SETSCROLLWIDTH, 1);
+    sci(SCI_SETSCROLLWIDTHTRACKING, 1);
+    sci(SCI_SETMULTIPLESELECTION, 1);
+    sci(SCI_SETWRAPVISUALFLAGS, SC_WRAPVISUALFLAG_END);
+
+    SetDefaultStyle(sci, pointSize);
+    SetEditorExtras(sci);
+
+    sci(SCI_SETCARETLINEVISIBLEALWAYS, 1);
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, Rgba(kCaretLine, 255));
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Rgba(RGB(200, 200, 200), 255));
+
+    // Margin 0: line numbers; margin 1: unused; margin 2: folding.
+    sci(SCI_SETMARGINS, 3);
+    sci(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
+    sci(SCI_SETMARGINWIDTHN, 1, 0);
+    sci(SCI_SETMARGINTYPEN, 2, SC_MARGIN_SYMBOL);
+    sci(SCI_SETMARGINMASKN, 2, static_cast<sptr_t>(SC_MASK_FOLDERS));
+    sci(SCI_SETMARGINSENSITIVEN, 2, 1);
+    sci(SCI_SETMARGINBACKN, 2, static_cast<sptr_t>(kMarginBack));
+    sci(SCI_SETFOLDMARGINCOLOUR, 1, static_cast<sptr_t>(kMarginBack));
+    sci(SCI_SETFOLDMARGINHICOLOUR, 1, static_cast<sptr_t>(kMarginBack));
+
+    // Boxes with tree lines, as in Visual Studio and Notepad++.
+    const std::pair<int, int> markers[] = {
+        { SC_MARKNUM_FOLDEROPEN, SC_MARK_BOXMINUS },
+        { SC_MARKNUM_FOLDER, SC_MARK_BOXPLUS },
+        { SC_MARKNUM_FOLDERSUB, SC_MARK_VLINE },
+        { SC_MARKNUM_FOLDERTAIL, SC_MARK_LCORNER },
+        { SC_MARKNUM_FOLDEREND, SC_MARK_BOXPLUSCONNECTED },
+        { SC_MARKNUM_FOLDEROPENMID, SC_MARK_BOXMINUSCONNECTED },
+        { SC_MARKNUM_FOLDERMIDTAIL, SC_MARK_TCORNER },
+    };
+    for (const auto& [number, symbol] : markers)
+    {
+        sci(SCI_MARKERDEFINE, static_cast<uptr_t>(number), symbol);
+        sci(SCI_MARKERSETFORE, static_cast<uptr_t>(number), static_cast<sptr_t>(kFoldFore));
+        sci(SCI_MARKERSETBACK, static_cast<uptr_t>(number), static_cast<sptr_t>(kFoldBack));
+    }
+    sci(SCI_SETAUTOMATICFOLD, SC_AUTOMATICFOLD_SHOW | SC_AUTOMATICFOLD_CLICK | SC_AUTOMATICFOLD_CHANGE);
+    sci(SCI_SETFOLDFLAGS, SC_FOLDFLAG_LINEAFTER_CONTRACTED);
+    sci(SCI_FOLDDISPLAYTEXTSETSTYLE, SC_FOLDDISPLAYTEXT_BOXED);
+    sci(SCI_SETDEFAULTFOLDDISPLAYTEXT, 0, "...");
+
+    sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_ROUNDBOX);
+    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(kFindColour));
+    sci(SCI_INDICSETALPHA, kFindIndicator, 110);
+    sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 230);
+    sci(SCI_INDICSETUNDER, kFindIndicator, 1);
+
+    sci(SCI_INDICSETSTYLE, kWordIndicator, INDIC_ROUNDBOX);
+    sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(kWordColour));
+    sci(SCI_INDICSETALPHA, kWordIndicator, 50);
+    sci(SCI_INDICSETOUTLINEALPHA, kWordIndicator, 140);
+    sci(SCI_INDICSETUNDER, kWordIndicator, 1);
+}
+
+void ConfigureMiniMap(const Sci& sci, int pointSize)
+{
+    sci(SCI_SETCODEPAGE, SC_CP_UTF8);
+    sci(SCI_SETUNDOCOLLECTION, 0);
+    sci(SCI_SETREADONLY, 1);
+    sci(SCI_USEPOPUP, SC_POPUP_NEVER);
+    sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
+    sci(SCI_SETTABWIDTH, 4);
+    sci(SCI_SETZOOM, static_cast<uptr_t>(-10));  // Scintilla keeps it legible at 2 points
+    sci(SCI_SETVSCROLLBAR, 0);
+    sci(SCI_SETHSCROLLBAR, 0);
+    sci(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
+    sci(SCI_SETCURSOR, static_cast<uptr_t>(SC_CURSORARROW));
+    sci(SCI_SETENDATLASTLINE, 0);
+    for (int margin = 0; margin < 5; ++margin)
+    {
+        sci(SCI_SETMARGINWIDTHN, static_cast<uptr_t>(margin), 0);
+    }
+
+    SetDefaultStyle(sci, pointSize);
+
+    sci(SCI_MARKERDEFINE, kViewMarker, SC_MARK_BACKGROUND);
+    sci(SCI_MARKERSETBACK, kViewMarker, static_cast<sptr_t>(kViewBack));
+
+    sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_FULLBOX);
+    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(kFindColour));
+    sci(SCI_INDICSETALPHA, kFindIndicator, 200);
+    sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 255);
+}
+
+bool HasLexer(Language language) noexcept
+{
+    switch (language)
+    {
+    case Language::Json:
+    case Language::Xml:
+    case Language::Html:
+    case Language::Cpp:
+    case Language::CSharp:
+    case Language::JavaScript:
+    case Language::Sql:
+    case Language::PowerShell:
+    case Language::Python:
+    case Language::Ini:
+    case Language::Dfm:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void ApplyLanguage(const Sci& sci, Language language, int pointSize)
+{
+    const Lexilla::LexerModule* module = nullptr;
+    const StyleMap* styles = nullptr;
+    switch (language)
+    {
+    case Language::Json:       module = &lmJSON; styles = &kJsonStyles; break;
+    case Language::Xml:        module = &lmXML; styles = &kMarkupStyles; break;
+    case Language::Html:       module = &lmHTML; styles = &kMarkupStyles; break;
+    case Language::Cpp:
+    case Language::CSharp:
+    case Language::JavaScript: module = &lmCPP; styles = &kCStyles; break;
+    case Language::Sql:        module = &lmSQL; styles = &kSqlStyles; break;
+    case Language::PowerShell: module = &lmPowerShell; styles = &kPowerShellStyles; break;
+    case Language::Python:     module = &lmPython; styles = &kPythonStyles; break;
+    case Language::Ini:        module = &lmProps; styles = &kPropsStyles; break;
+    case Language::Dfm:        module = &lmDfm; styles = &kDfmStyles; break;
+    default:                   break;
+    }
+
+    // Scintilla takes ownership of the lexer and releases the previous one.
+    sci(SCI_SETILEXER, 0, module != nullptr ? module->Create() : nullptr);
+
+    // Colours of the previous language must not survive. The extras only
+    // matter in the editor; the minimap shows neither margins nor braces.
+    SetDefaultStyle(sci, pointSize);
+    SetEditorExtras(sci);
+
+    if (module == nullptr)
+    {
+        if (language == Language::Csv)
+        {
+            // Container styling: style number = token kind.
+            for (int kind = 1; kind <= static_cast<int>(TokenKind::Column5); ++kind)
+            {
+                SetStyle(sci, kind, static_cast<TokenKind>(kind));
+            }
+        }
+        return;
+    }
+
+    for (const auto& [style, kind] : *styles)
+    {
+        SetStyle(sci, style, kind);
+    }
+
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("fold"), "1");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("fold.compact"), "0");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("fold.comment"), "1");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("fold.preprocessor"), "1");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("fold.html"), "1");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("fold.quotes.python"), "1");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.json.allow.comments"), "1");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.json.escape.sequence"), "1");
+    // Fragments rarely carry the #defines: grey out nothing.
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.track.preprocessor"), "0");
+    sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.escape.sequence"), "1");
+    if (language == Language::JavaScript)
+    {
+        sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.backquoted.strings"), "1");
+        sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.allow.dollars"), "1");
+    }
+    if (language == Language::CSharp)
+    {
+        sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.verbatim.strings.allow.escapes"), "0");
+        sci(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("lexer.cpp.triplequoted.strings"), "1");
+    }
+
+    // HTML: set 0 are the element names, set 1 the JavaScript keywords.
+    const std::string keywords = KeywordList(language);
+    sci(SCI_SETKEYWORDS, language == Language::Html ? 1 : 0, keywords.c_str());
+
+    // SQL: set 4 ("User Keywords 1") are the built-in functions.
+    if (const std::string functions = FunctionList(language); !functions.empty())
+    {
+        sci(SCI_SETKEYWORDS, 4, functions.c_str());
+    }
+
+    sci(SCI_COLOURISE, 0, -1);
+}
+
+void StyleFromRuns(const Sci& sci, std::wstring_view text, const std::vector<SyntaxRun>& runs)
+{
+    // UTF-8 offset of every UTF-16 offset; a surrogate pair is four bytes.
+    std::vector<sptr_t> offsets(text.size() + 1, 0);
+    sptr_t bytes = 0;
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        offsets[i] = bytes;
+        const wchar_t c = text[i];
+        bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : (c >= 0xD800 && c <= 0xDBFF) ? 4 : (c >= 0xDC00 && c <= 0xDFFF) ? 0 : 3;
+    }
+    offsets[text.size()] = bytes;
+
+    sci(SCI_STARTSTYLING, 0, 0);
+    sptr_t position = 0;
+    for (const SyntaxRun& run : runs)
+    {
+        const std::size_t start = std::min<std::size_t>(run.start, text.size());
+        const std::size_t end = std::min<std::size_t>(static_cast<std::size_t>(run.start) + run.length, text.size());
+        if (offsets[start] > position)
+        {
+            sci(SCI_SETSTYLING, static_cast<uptr_t>(offsets[start] - position), 0);
+        }
+        if (offsets[end] > offsets[start])
+        {
+            sci(SCI_SETSTYLING, static_cast<uptr_t>(offsets[end] - offsets[start]), static_cast<sptr_t>(run.kind));
+        }
+        position = std::max(position, offsets[end]);
+    }
+    if (bytes > position)
+    {
+        sci(SCI_SETSTYLING, static_cast<uptr_t>(bytes - position), 0);
+    }
+}

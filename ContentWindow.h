@@ -92,6 +92,26 @@ public:
     [[nodiscard]] Language DetectedLanguage() const noexcept { return m_view.DetectedLanguage(); }
     [[nodiscard]] bool HasCode() const noexcept { return m_view.HasCode(); }
 
+    /// @brief Leaves the text or code block to CodeWindow, see ContentView::SetCodeHosting.
+    void SetCodeHosting(bool hosting);
+
+    [[nodiscard]] bool HasHostedBlock() const noexcept { return m_view.HasHostedBlock(); }
+    [[nodiscard]] const std::wstring& HostedText() const { return m_view.HostedText(); }
+    [[nodiscard]] Language HostedLanguage() const noexcept { return m_view.HostedLanguage(); }
+    [[nodiscard]] const std::vector<SyntaxRun>& HostedRuns() const { return m_view.HostedRuns(); }
+    [[nodiscard]] bool HasVisibleBlocks() const noexcept { return m_view.HasVisibleBlocks(); }
+
+    /**
+     * @brief Height the content needs at a given window width, margins included.
+     *
+     * Lets the parent give a short header (file name, properties) just the
+     * room it needs above the CodeWindow.
+     */
+    [[nodiscard]] int PreferredHeight(int width);
+
+    /// @brief Lays the content out for the current size again, e.g. after PreferredHeight.
+    void Relayout();
+
 private:
     /// What a drag with the left button does.
     enum class Drag

@@ -1,0 +1,25 @@
+{
+  "ScoreSource": 1,
+  "ScoreLocation": "$(SolutionDir)compileData.scor",
+  "ScoreGenerator": {
+    "Compiler": 0,
+    "InputPath": "$(SolutionDir)",
+    "OutputPath": "$(SolutionDir)compileData.scor",
+    "OverviewDetail": 1,
+    "TimelineDetail": 1,
+    "TimelinePacking": 100,
+    "ExtractIncluders": true,
+    "CollapseTemplateArgs": true
+  },
+  "ParserSettings": {
+    "AutomaticExtraction": true,
+    "LanguageStandard": 0,
+    "CMakeCommandsFile": "",
+    "AdditionalPreprocessorDefinitions": "",
+    "AdditionalIncludeDirs": "",
+    "AdditionalForceIncludes": "",
+    "AdditionalCommandLine": "",
+    "EnableWarnings": false,
+    "ParserOutputFolder": ""
+  }
+}

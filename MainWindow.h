@@ -5,7 +5,9 @@
  * Any number of these windows can be open; the application ends when the
  * last one is closed. Each window
  *
- * - shows the clipboard content in a ContentWindow below a toolbar,
+ * - shows the clipboard content in a ContentWindow below a toolbar; a
+ *   single text or code block (the clipboard text, one text file) goes to a
+ *   CodeWindow (Scintilla) instead, below what else there is to show,
  * - follows clipboard changes while "Monitor clipboard" is on and keeps
  *   its content while it is off,
  * - copies the selected text or image part. Copying first switches the
@@ -15,10 +17,18 @@
  *
  * Commands: Monitor clipboard (Ctrl+M), New window (Ctrl+N), Copy (Ctrl+C),
  * Select all (Ctrl+A), Close window (Ctrl+W), Format JSON, XML and CSV
- * (Ctrl+Shift+F), Word wrap (Alt+Z), and the Language menu.
+ * (Ctrl+Shift+F), Word wrap (Alt+Z), Minimap, the Language menu, and for
+ * the CodeWindow Find (Ctrl+F, F3, Shift+F3), Fold all (Alt+0), Unfold
+ * all (Alt+Shift+0) and Zoom in, out and reset (Ctrl++, Ctrl+-, Ctrl+0;
+ * the reset item shows the current factor).
  *
- * Format and Word wrap are remembered: each change is saved to the
- * settings file at once, and new windows start with the last choice.
+ * The toolbar also folds whole nesting levels of the CodeWindow (buttons 1
+ * to 5, Alt+1 to Alt+5; pressed means folded), and its text labels can be
+ * hidden for a compact toolbar (View menu or right-click on the toolbar).
+ *
+ * Format, Word wrap, Minimap, the folded levels, the toolbar labels and the
+ * zoom (also when changed with Ctrl+wheel) are remembered: each change is saved to the settings file at once, and new
+ * windows start with the last choice.
  */
 
 #pragma once
@@ -32,6 +42,7 @@
 #include <string>
 #include <vector>
 
+class CodeWindow;
 class ContentWindow;
 
 /**
@@ -77,12 +88,17 @@ private:
     void OnCommand(int id);
     void LayoutChildren();
     void CreateToolbar();
+    void ApplyToolbarLabels();
+    void SetFoldedLevels(unsigned levels);
     void UpdateTitle();
 
     void SetMonitoring(bool monitoring);
     void RememberViewSettings();
     void SyncCommandState();
     void CopySelection();
+    void SelectAll();
+    void UpdateCodePane();
+    [[nodiscard]] bool CodeShown() const noexcept { return m_codeShown; }
 
     /// @brief Another window that follows the clipboard, or @c nullptr.
     [[nodiscard]] static MainWindow* FindMonitoringWindow(const MainWindow* except) noexcept;
@@ -95,6 +111,9 @@ private:
     HWND            m_toolbar = nullptr;
     HWND            m_contentWindow = nullptr;
     ContentWindow*  m_content = nullptr;
+    HWND            m_codeWindow = nullptr;
+    CodeWindow*     m_code = nullptr;            ///< Scintilla view; @c nullptr if it failed.
+    bool            m_codeShown = false;         ///< The CodeWindow shows a block.
     HIMAGELIST      m_images = nullptr;          ///< Toolbar glyphs.
     HIMAGELIST      m_disabledImages = nullptr;  ///< Toolbar glyphs, greyed.
     int             m_number = 0;                ///< 1 for the first window, 2 for the next, ...
@@ -102,7 +121,12 @@ private:
     bool            m_monitoring = true;         ///< Follows clipboard changes.
     bool            m_formatting = true;         ///< JSON/XML re-indented, CSV as table.
     bool            m_wordWrap = true;           ///< Long lines wrap at the window width.
+    bool            m_miniMap = true;            ///< The CodeWindow shows its minimap.
+    bool            m_toolbarLabels = true;      ///< The toolbar buttons show their text.
+    unsigned        m_foldedLevels = 0;          ///< Folded nesting levels, see CodeWindow::SetFoldedLevels.
+    int             m_zoom = 0;                  ///< Zoom of the CodeWindow in points, see CodeWindow::SetZoom.
     bool            m_hasSelection = false;      ///< Mirrors the content's selection state.
+    bool            m_codeHasSelection = false;  ///< Mirrors the CodeWindow's selection state.
     std::wstring    m_clipboardText;             ///< Text read last, for the log.
     std::size_t     m_fileBlocksStart = 0;       ///< First block of the file section.
     std::stop_source m_inspectionStop;           ///< Cancels the running file inspection.

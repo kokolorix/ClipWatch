@@ -1,0 +1,1212 @@
+/**
+ * @file CodeWindow.cpp
+ * @brief Implementation of CodeWindow.
+ */
+
+#include "pch.h"
+#include "CodeWindow.h"
+#include "Resource.h"
+#include <commctrl.h>
+#include <algorithm>
+#include <cwchar>
+#include <format>
+
+namespace
+{
+    /// Window class name of the code window.
+    constexpr wchar_t kClassName[] = L"ClipWatchCode";
+
+    // Child window identifiers.
+    constexpr int kIdEditor = 1;
+    constexpr int kIdMiniMap = 2;
+    constexpr int kIdFindEdit = 10;
+    constexpr int kIdMatchCase = 11;
+    constexpr int kIdWholeWord = 12;
+    constexpr int kIdRegex = 13;
+    constexpr int kIdPrevious = 14;
+    constexpr int kIdNext = 15;
+    constexpr int kIdStatus = 16;
+    constexpr int kIdClose = 17;
+
+    /// The search controls after the edit field, in layout order.
+    constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext };
+
+    /// Width of the minimap at 96 DPI.
+    constexpr int kMiniMapWidth = 110;
+
+    /// Width of the fold margin at 96 DPI.
+    constexpr int kFoldMarginWidth = 14;
+
+    /// Matches beyond this many are neither counted nor marked.
+    constexpr std::size_t kMaxMatches = 100000;
+
+    /// The selected word is only marked in texts up to this size (bytes).
+    constexpr sptr_t kMaxWordHighlightLength = 8 * 1024 * 1024;
+
+    constexpr std::size_t kNoMatch = static_cast<std::size_t>(-1);
+
+    /// @brief Scales a length at 96 DPI to @p dpi.
+    int Scale(int value, UINT dpi) noexcept
+    {
+        return MulDiv(value, static_cast<int>(dpi), 96);
+    }
+
+    /// @brief Text of a range of the document.
+    std::string TextRange(const Sci& sci, sptr_t start, sptr_t end)
+    {
+        if (end <= start)
+        {
+            return {};
+        }
+        std::string text(static_cast<std::size_t>(end - start) + 1, '\0');
+        Sci_TextRangeFull range{ { start, end }, text.data() };
+        sci(SCI_GETTEXTRANGEFULL, 0, &range);
+        text.resize(static_cast<std::size_t>(end - start));
+        return text;
+    }
+
+    /// @brief Text of a window, e.g. of the search field.
+    std::wstring WindowText(HWND hwnd)
+    {
+        std::wstring text(static_cast<std::size_t>(GetWindowTextLengthW(hwnd)) + 1, L'\0');
+        text.resize(static_cast<std::size_t>(GetWindowTextW(hwnd, text.data(), static_cast<int>(text.size()))));
+        return text;
+    }
+}
+
+bool CodeWindow::Register(HINSTANCE instance)
+{
+    if (Scintilla_RegisterClasses(instance) == 0)
+    {
+        return false;
+    }
+
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize        = sizeof(windowClass);
+    windowClass.lpfnWndProc   = WindowProc;
+    windowClass.hInstance     = instance;
+    windowClass.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    windowClass.lpszClassName = kClassName;
+    return RegisterClassExW(&windowClass) != 0;
+}
+
+void CodeWindow::Unregister() noexcept
+{
+    Scintilla_ReleaseResources();
+}
+
+HWND CodeWindow::Create(HWND parent, int id, HINSTANCE instance)
+{
+    return CreateWindowExW(0, kClassName, nullptr, WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                           0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance,
+                           nullptr);
+}
+
+CodeWindow* CodeWindow::From(HWND hwnd) noexcept
+{
+    return hwnd != nullptr ? reinterpret_cast<CodeWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA)) : nullptr;
+}
+
+LRESULT CALLBACK CodeWindow::WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_NCCREATE)
+    {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(new CodeWindow(hwnd)));
+    }
+
+    CodeWindow* window = From(hwnd);
+    if (window == nullptr)
+    {
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    if (message == WM_NCDESTROY)
+    {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        delete window;
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    return window->HandleMessage(message, wParam, lParam);
+}
+
+bool CodeWindow::OnCreate()
+{
+    HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(m_hwnd, GWLP_HINSTANCE));
+
+    HWND editor = CreateWindowExW(0, L"Scintilla", nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN,
+                                  0, 0, 0, 0, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdEditor)),
+                                  instance, nullptr);
+    HWND miniMap = CreateWindowExW(0, L"Scintilla", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+                                   0, 0, 0, 0, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdMiniMap)),
+                                   instance, nullptr);
+    if (editor == nullptr || miniMap == nullptr)
+    {
+        return false;
+    }
+
+    m_editor = Sci(editor);
+    m_miniMap = Sci(miniMap);
+    ConfigureEditor(m_editor, PointSize());
+    ConfigureMiniMap(m_miniMap, PointSize());
+
+    // Keeps the found match a few lines away from the edge.
+    m_editor(SCI_SETVISIBLEPOLICY, VISIBLE_SLOP | VISIBLE_STRICT, 4);
+    m_editor(SCI_SETYCARETPOLICY, CARET_SLOP | CARET_STRICT | CARET_EVEN, 4);
+
+    SetWindowSubclass(editor, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    SetWindowSubclass(miniMap, MiniMapProc, 0, reinterpret_cast<DWORD_PTR>(this));
+
+    CreateFindBar();
+    UpdateLineNumberWidth();
+    return true;
+}
+
+void CodeWindow::OnDestroy()
+{
+    if (m_findTips != nullptr)
+    {
+        DestroyWindow(m_findTips);
+        m_findTips = nullptr;
+    }
+    DeleteFindFont();
+}
+
+void CodeWindow::DeleteFindFont() noexcept
+{
+    if (m_findFont != nullptr)
+    {
+        DeleteObject(m_findFont);
+        m_findFont = nullptr;
+    }
+}
+
+int CodeWindow::PointSize() const
+{
+    // The size of the message font, like ContentView's Consolas.
+    NONCLIENTMETRICSW metrics{};
+    metrics.cbSize = sizeof(metrics);
+    if (!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0))
+    {
+        return 10;
+    }
+    const int pixels = std::abs(metrics.lfMessageFont.lfHeight);
+    return std::max(8, MulDiv(pixels, 72, static_cast<int>(GetDpiForSystem())));
+}
+
+void CodeWindow::CreateFindBar()
+{
+    HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(m_hwnd, GWLP_HINSTANCE));
+
+    DeleteFindFont();
+    NONCLIENTMETRICSW metrics{};
+    metrics.cbSize = sizeof(metrics);
+    if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, GetDpiForWindow(m_hwnd)))
+    {
+        m_findFont = CreateFontIndirectW(&metrics.lfMessageFont);
+    }
+
+    auto control = [&](const wchar_t* className, const wchar_t* text, DWORD style, int id, DWORD exStyle = 0)
+    {
+        HWND hwnd = CreateWindowExW(exStyle, className, text, WS_CHILD | style, 0, 0, 0, 0, m_hwnd,
+                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, nullptr);
+        SendMessageW(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(m_findFont), FALSE);
+        return hwnd;
+    };
+
+    m_findEdit = control(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdFindEdit, WS_EX_CLIENTEDGE);
+    SendMessageW(m_findEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Find"));
+    SetWindowSubclass(m_findEdit, FindEditProc, 0, reinterpret_cast<DWORD_PTR>(this));
+
+    control(WC_BUTTONW, L"Aa", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdMatchCase);
+    control(WC_BUTTONW, L"W", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdWholeWord);
+    control(WC_BUTTONW, L".*", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdRegex);
+    control(WC_BUTTONW, L"\u25B2", WS_TABSTOP | BS_PUSHBUTTON, kIdPrevious);
+    control(WC_BUTTONW, L"\u25BC", WS_TABSTOP | BS_PUSHBUTTON, kIdNext);
+    m_findStatus = control(WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX, kIdStatus);
+    control(WC_BUTTONW, L"\u00D7", WS_TABSTOP | BS_PUSHBUTTON, kIdClose);
+
+    m_findTips = CreateWindowExW(0, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                                 CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, m_hwnd, nullptr,
+                                 instance, nullptr);
+    const std::pair<int, const wchar_t*> tips[] = {
+        { kIdMatchCase, L"Match case (Alt+C)" },
+        { kIdWholeWord, L"Whole word (Alt+W)" },
+        { kIdRegex, L"Regular expression, ECMAScript syntax (Alt+R)" },
+        { kIdPrevious, L"Previous match (Shift+Enter, Shift+F3)" },
+        { kIdNext, L"Next match (Enter, F3)" },
+        { kIdClose, L"Close (Escape)" },
+    };
+    for (const auto& [id, text] : tips)
+    {
+        TTTOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        info.hwnd = m_hwnd;
+        info.uId = reinterpret_cast<UINT_PTR>(GetDlgItem(m_hwnd, id));
+        info.lpszText = const_cast<LPWSTR>(text);
+        SendMessageW(m_findTips, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+    }
+}
+
+void CodeWindow::ShowFindControls(bool show)
+{
+    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext, kIdStatus,
+                          kIdClose })
+    {
+        ShowWindow(GetDlgItem(m_hwnd, id), show ? SW_SHOW : SW_HIDE);
+    }
+}
+
+void CodeWindow::Layout()
+{
+    RECT client{};
+    GetClientRect(m_hwnd, &client);
+    const int width = client.right;
+    const int height = client.bottom;
+    const UINT dpi = GetDpiForWindow(m_hwnd);
+
+    int top = 0;
+    if (m_findVisible)
+    {
+        // One row: search field, option toggles, previous/next, status, close.
+        TEXTMETRICW metrics{};
+        if (HDC hdc = GetDC(m_hwnd))
+        {
+            HGDIOBJ previous = SelectObject(hdc, m_findFont);
+            GetTextMetricsW(hdc, &metrics);
+            SelectObject(hdc, previous);
+            ReleaseDC(m_hwnd, hdc);
+        }
+        const int pad = Scale(4, dpi);
+        const int rowHeight = metrics.tmHeight + Scale(8, dpi);
+        const int button = rowHeight;
+        const int gap = Scale(2, dpi);
+
+        int x = pad;
+        const int editWidth = std::clamp(width / 3, Scale(160, dpi), Scale(360, dpi));
+        MoveWindow(m_findEdit, x, pad, editWidth, rowHeight, TRUE);
+        x += editWidth + gap * 2;
+        for (const int id : kFindButtons)
+        {
+            MoveWindow(GetDlgItem(m_hwnd, id), x, pad, button, rowHeight, TRUE);
+            x += button + gap;
+            if (id == kIdRegex)
+            {
+                x += gap * 3;
+            }
+        }
+        const int closeX = std::max(x, width - pad - button);
+        MoveWindow(m_findStatus, x + gap * 2, pad, std::max(0, closeX - x - gap * 4), rowHeight, TRUE);
+        MoveWindow(GetDlgItem(m_hwnd, kIdClose), closeX, pad, button, rowHeight, TRUE);
+        top = rowHeight + 2 * pad;
+    }
+
+    const int miniMapWidth = m_miniMapVisible ? Scale(kMiniMapWidth, dpi) : 0;
+    const int separator = m_miniMapVisible ? 1 : 0;  // the background shows through
+    const int editorWidth = std::max(0, width - miniMapWidth - separator);
+    MoveWindow(m_editor.Window(), 0, top, editorWidth, std::max(0, height - top), TRUE);
+    MoveWindow(m_miniMap.Window(), editorWidth + separator, top, miniMapWidth, std::max(0, height - top), TRUE);
+    ShowWindow(m_miniMap.Window(), m_miniMapVisible ? SW_SHOWNA : SW_HIDE);
+
+    m_viewFirst = m_viewLast = -1;
+    UpdateMiniMapView();
+}
+
+void CodeWindow::SetContent(const std::wstring& text, Language language, const std::vector<SyntaxRun>& runs)
+{
+    if (text == m_text && language == m_language)
+    {
+        return;
+    }
+    const bool resetScroll = text != m_text;
+
+    const sptr_t firstLine = m_editor(SCI_GETFIRSTVISIBLELINE);
+    const std::string utf8 = ToUtf8(text);
+    const int pointSize = PointSize();
+
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        (*sci)(SCI_SETREADONLY, 0);
+        (*sci)(SCI_SETTEXT, 0, utf8.c_str());
+        ApplyLanguage(*sci, language, pointSize);
+        if (language == Language::Csv)
+        {
+            StyleFromRuns(*sci, text, runs);
+        }
+        (*sci)(SCI_SETREADONLY, 1);
+        (*sci)(SCI_EMPTYUNDOBUFFER);
+    }
+
+    m_text = text;
+    m_language = language;
+    m_matches.clear();
+    m_current = kNoMatch;
+
+    if (resetScroll)
+    {
+        m_editor(SCI_GOTOPOS, 0);
+    }
+    else
+    {
+        m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(firstLine));
+    }
+
+    // Folding needs a lexer; without one the margin would stay empty.
+    m_editor(SCI_SETMARGINWIDTHN, 2, HasLexer(language) ? Scale(kFoldMarginWidth, GetDpiForWindow(m_hwnd)) : 0);
+    UpdateLineNumberWidth();
+    ApplyFoldedLevels();
+
+    m_viewFirst = m_viewLast = -1;
+    UpdateMiniMapView();
+
+    if (m_findVisible && GetWindowTextLengthW(m_findEdit) > 0)
+    {
+        Search(false);
+    }
+    NotifySelection();
+}
+
+void CodeWindow::Clear()
+{
+    SetContent(std::wstring(), Language::None, {});
+}
+
+void CodeWindow::SetWordWrap(bool wrap)
+{
+    m_editor(SCI_SETWRAPMODE, wrap ? SC_WRAP_WORD : SC_WRAP_NONE);
+    m_viewFirst = m_viewLast = -1;
+    UpdateMiniMapView();
+}
+
+void CodeWindow::SetMiniMap(bool show)
+{
+    if (m_miniMapVisible != show)
+    {
+        m_miniMapVisible = show;
+        Layout();
+    }
+}
+
+void CodeWindow::UpdateFonts()
+{
+    const int pointSize = PointSize();
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        ApplyLanguage(*sci, m_language, pointSize);
+        if (m_language == Language::Csv)
+        {
+            // The runs are gone; the plain text is still correct.
+            (*sci)(SCI_STARTSTYLING, 0, 0);
+            (*sci)(SCI_SETSTYLING, static_cast<uptr_t>((*sci)(SCI_GETLENGTH)), 0);
+        }
+    }
+    CreateFindBar();
+    ShowFindControls(m_findVisible);
+    UpdateLineNumberWidth();
+    ApplyFoldedLevels();  // the new lexer starts unfolded
+    Layout();
+}
+
+bool CodeWindow::HasSelection() const
+{
+    return m_editor(SCI_GETSELECTIONEMPTY) == 0;
+}
+
+std::wstring CodeWindow::SelectedText() const
+{
+    // Like Scintilla's own copy: several selections (a rectangle, Ctrl+click)
+    // in text order, one per line.
+    std::vector<Match> ranges;
+    const sptr_t count = m_editor(SCI_GETSELECTIONS);
+    for (sptr_t i = 0; i < count; ++i)
+    {
+        const sptr_t start = m_editor(SCI_GETSELECTIONNSTART, static_cast<uptr_t>(i));
+        const sptr_t end = m_editor(SCI_GETSELECTIONNEND, static_cast<uptr_t>(i));
+        if (end > start)
+        {
+            ranges.emplace_back(start, end);
+        }
+    }
+    std::sort(ranges.begin(), ranges.end());
+
+    std::string text;
+    for (const auto& [start, end] : ranges)
+    {
+        if (!text.empty())
+        {
+            text += "\r\n";
+        }
+        text += TextRange(m_editor, start, end);
+    }
+    return FromUtf8(text);
+}
+
+void CodeWindow::SelectAll()
+{
+    m_editor(SCI_SELECTALL);
+}
+
+void CodeWindow::Focus() const
+{
+    SetFocus(m_editor.Window());
+}
+
+bool CodeWindow::Contains(HWND hwnd) const noexcept
+{
+    return hwnd != nullptr && (hwnd == m_hwnd || IsChild(m_hwnd, hwnd));
+}
+
+void CodeWindow::SetFoldedLevels(unsigned levels)
+{
+    m_foldedLevels = levels & kAllFoldLevels;
+    ApplyFoldedLevels();
+    m_editor(SCI_SCROLLCARET);
+}
+
+void CodeWindow::ApplyFoldedLevels()
+{
+    m_foldableLevels = 0;
+    if (!HasLexer(m_language) || m_text.empty())
+    {
+        return;
+    }
+
+    // The fold points of the whole text, then a defined state: all open,
+    // and the headers of the chosen levels closed.
+    m_editor(SCI_COLOURISE, 0, -1);
+    m_editor(SCI_FOLDALL, SC_FOLDACTION_EXPAND);
+
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    for (sptr_t line = 0; line < lines; ++line)
+    {
+        const sptr_t level = m_editor(SCI_GETFOLDLEVEL, static_cast<uptr_t>(line));
+        if ((level & SC_FOLDLEVELHEADERFLAG) == 0)
+        {
+            continue;
+        }
+        const sptr_t depth = (level & SC_FOLDLEVELNUMBERMASK) - SC_FOLDLEVELBASE + 1;
+        if (depth < 1 || depth > kFoldLevels)
+        {
+            continue;
+        }
+
+        const unsigned bit = 1u << (depth - 1);
+        m_foldableLevels |= bit;
+        if ((m_foldedLevels & bit) != 0)
+        {
+            m_editor(SCI_FOLDLINE, static_cast<uptr_t>(line), SC_FOLDACTION_CONTRACT);
+        }
+    }
+
+    m_viewFirst = m_viewLast = -1;
+    UpdateMiniMapView();
+}
+
+void CodeWindow::UpdateLineNumberWidth()
+{
+    // Room for the digits of the last line, at least three.
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    std::string digits = "_9";
+    for (sptr_t n = std::max<sptr_t>(lines, 100); n >= 10; n /= 10)
+    {
+        digits += '9';
+    }
+    const sptr_t width = m_editor(SCI_TEXTWIDTH, STYLE_LINENUMBER, digits.c_str());
+    m_editor(SCI_SETMARGINWIDTHN, 0, width);
+}
+
+void CodeWindow::UpdateMiniMapView()
+{
+    if (!m_miniMapVisible || !m_miniMap)
+    {
+        return;
+    }
+
+    const sptr_t lineCount = m_editor(SCI_GETLINECOUNT);
+    const sptr_t firstVisible = m_editor(SCI_GETFIRSTVISIBLELINE);
+    const sptr_t onScreen = std::max<sptr_t>(1, m_editor(SCI_LINESONSCREEN));
+    const sptr_t first = std::min(m_editor(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(firstVisible)), lineCount - 1);
+    const sptr_t last = std::min(m_editor(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(firstVisible + onScreen - 1)),
+                                 lineCount - 1);
+
+    if (first != m_viewFirst || last != m_viewLast)
+    {
+        m_miniMap(SCI_MARKERDELETEALL, kViewMarker);
+        for (sptr_t line = first; line <= last; ++line)
+        {
+            m_miniMap(SCI_MARKERADD, static_cast<uptr_t>(line), kViewMarker);
+        }
+        m_viewFirst = first;
+        m_viewLast = last;
+    }
+
+    // While the user drags on the minimap it stays put under the mouse.
+    if (m_dragging)
+    {
+        return;
+    }
+
+    // Scrolled in proportion, so the shaded part reaches both ends.
+    const sptr_t miniOnScreen = std::max<sptr_t>(1, m_miniMap(SCI_LINESONSCREEN));
+    sptr_t top = 0;
+    if (lineCount > miniOnScreen)
+    {
+        const sptr_t span = last - first + 1;
+        const sptr_t rest = std::max<sptr_t>(1, lineCount - span);
+        top = std::clamp<sptr_t>(first * (lineCount - miniOnScreen) / rest, 0, lineCount - miniOnScreen);
+    }
+    m_miniMap(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(top));
+    m_miniMap(SCI_SETXOFFSET, 0);
+}
+
+void CodeWindow::ScrollToMiniMapPoint(POINT client)
+{
+    const sptr_t position = m_miniMap(SCI_POSITIONFROMPOINT, static_cast<uptr_t>(std::max(0L, client.x)),
+                                      static_cast<sptr_t>(std::max(0L, client.y)));
+    const sptr_t line = m_miniMap(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position));
+
+    // Centre the line in the editor.
+    const sptr_t visible = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
+    const sptr_t onScreen = m_editor(SCI_LINESONSCREEN);
+    m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, visible - onScreen / 2)));
+}
+
+void CodeWindow::HighlightBraces()
+{
+    auto isBrace = [&](sptr_t position)
+    {
+        const int c = static_cast<int>(m_editor(SCI_GETCHARAT, static_cast<uptr_t>(position)));
+        return c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}';
+    };
+
+    sptr_t caret = m_editor(SCI_GETCURRENTPOS);
+    if (!isBrace(caret) && caret > 0 && isBrace(caret - 1))
+    {
+        --caret;
+    }
+    if (!isBrace(caret))
+    {
+        m_editor(SCI_BRACEHIGHLIGHT, static_cast<uptr_t>(-1), -1);
+        return;
+    }
+
+    const sptr_t match = m_editor(SCI_BRACEMATCH, static_cast<uptr_t>(caret), 0);
+    if (match < 0)
+    {
+        m_editor(SCI_BRACEBADLIGHT, static_cast<uptr_t>(caret));
+    }
+    else
+    {
+        m_editor(SCI_BRACEHIGHLIGHT, static_cast<uptr_t>(caret), match);
+    }
+}
+
+void CodeWindow::HighlightSelectedWord()
+{
+    const sptr_t length = m_editor(SCI_GETLENGTH);
+    m_editor(SCI_SETINDICATORCURRENT, kWordIndicator);
+    m_editor(SCI_INDICATORCLEARRANGE, 0, length);
+
+    // One selection, one word, on one line: mark the other occurrences.
+    if (m_editor(SCI_GETSELECTIONS) != 1 || length > kMaxWordHighlightLength)
+    {
+        return;
+    }
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    if (end - start < 2 || end - start > 200 ||
+        m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start)) !=
+            m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end)) ||
+        m_editor(SCI_ISRANGEWORD, static_cast<uptr_t>(start), end) == 0)
+    {
+        return;
+    }
+
+    const std::string word = TextRange(m_editor, start, end);
+    m_editor(SCI_SETSEARCHFLAGS, SCFIND_MATCHCASE | SCFIND_WHOLEWORD);
+    sptr_t position = 0;
+    for (int count = 0; count < 5000; ++count)
+    {
+        m_editor(SCI_SETTARGETRANGE, static_cast<uptr_t>(position), length);
+        if (m_editor(SCI_SEARCHINTARGET, word.size(), word.c_str()) < 0)
+        {
+            break;
+        }
+        const sptr_t from = m_editor(SCI_GETTARGETSTART);
+        const sptr_t to = m_editor(SCI_GETTARGETEND);
+        m_editor(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(from), to - from);
+        position = to;
+    }
+}
+
+void CodeWindow::NotifySelection()
+{
+    const bool selected = HasSelection();
+    if (selected != m_hadSelection)
+    {
+        m_hadSelection = selected;
+        SendMessageW(GetParent(m_hwnd), WM_CODE_SELECTION_CHANGED, selected ? TRUE : FALSE, 0);
+    }
+}
+
+void CodeWindow::OnNotify(const SCNotification& notification)
+{
+    if (notification.nmhdr.hwndFrom != m_editor.Window())
+    {
+        return;
+    }
+
+    switch (notification.nmhdr.code)
+    {
+    case SCN_UPDATEUI:
+        if ((notification.updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) != 0)
+        {
+            HighlightBraces();
+            HighlightSelectedWord();
+            NotifySelection();
+        }
+        // Scrolling, but also folding, which hides lines.
+        UpdateMiniMapView();
+        break;
+
+    case SCN_ZOOM:
+        UpdateLineNumberWidth();
+        SendMessageW(GetParent(m_hwnd), WM_CODE_ZOOM_CHANGED, static_cast<WPARAM>(Zoom()), 0);
+        break;
+
+    default:
+        break;
+    }
+}
+
+void CodeWindow::SetZoom(int points)
+{
+    m_editor(SCI_SETZOOM, static_cast<uptr_t>(std::clamp(points, kMinZoom, kMaxZoom)));
+}
+
+int CodeWindow::Zoom() const
+{
+    return static_cast<int>(m_editor(SCI_GETZOOM));
+}
+
+int CodeWindow::ZoomPercent() const
+{
+    // Scintilla does not draw below 2 points.
+    const int normal = std::max(PointSize(), 1);
+    const int zoomed = std::max(normal + Zoom(), 2);
+    return (zoomed * 100 + normal / 2) / normal;
+}
+
+void CodeWindow::OnContextMenu(POINT screen)
+{
+    // From the keyboard (Shift+F10): at the caret.
+    if (screen.x == -1 && screen.y == -1)
+    {
+        const sptr_t caret = m_editor(SCI_GETCURRENTPOS);
+        screen.x = static_cast<LONG>(m_editor(SCI_POINTXFROMPOSITION, 0, caret));
+        screen.y = static_cast<LONG>(m_editor(SCI_POINTYFROMPOSITION, 0, caret) + m_editor(SCI_TEXTHEIGHT, 0));
+        ClientToScreen(m_editor.Window(), &screen);
+    }
+
+    HMENU menu = CreatePopupMenu();
+    if (menu == nullptr)
+    {
+        return;
+    }
+    const bool selected = HasSelection();
+    AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), IDM_COPY, L"&Copy\tCtrl+C");
+    AppendMenuW(menu, MF_STRING, IDM_SELECT_ALL, L"Select &all\tCtrl+A");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, IDM_FIND, L"&Find...\tCtrl+F");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    const UINT folding = HasLexer(m_language) ? MF_ENABLED : MF_GRAYED;
+    AppendMenuW(menu, MF_STRING | folding, IDM_FOLD_ALL, L"F&old all\tAlt+0");
+    AppendMenuW(menu, MF_STRING | folding, IDM_UNFOLD_ALL, L"&Unfold all\tAlt+Shift+0");
+
+    // The commands are the top level window's, like those of the menu bar.
+    const UINT command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+                                                          screen.x, screen.y, 0, m_hwnd, nullptr));
+    DestroyMenu(menu);
+    if (command != 0)
+    {
+        SendMessageW(GetAncestor(m_hwnd, GA_ROOT), WM_COMMAND, MAKEWPARAM(command, 0), 0);
+    }
+}
+
+// --- Search ------------------------------------------------------------------
+
+int CodeWindow::SearchFlags() const
+{
+    int flags = 0;
+    if (m_matchCase)
+    {
+        flags |= SCFIND_MATCHCASE;
+    }
+    if (m_wholeWord)
+    {
+        flags |= SCFIND_WHOLEWORD;
+    }
+    if (m_regex)
+    {
+        flags |= SCFIND_REGEXP | SCFIND_CXX11REGEX;
+    }
+    return flags;
+}
+
+void CodeWindow::ShowFind()
+{
+    if (!m_findVisible)
+    {
+        m_findVisible = true;
+        ShowFindControls(true);
+        Layout();
+    }
+
+    // A selected word (or short phrase) becomes the search text.
+    const std::wstring selected = HasSelection() ? SelectedText() : std::wstring();
+    if (!selected.empty() && selected.size() <= 200 && selected.find_first_of(L"\r\n") == std::wstring::npos &&
+        selected != WindowText(m_findEdit))
+    {
+        SetWindowTextW(m_findEdit, selected.c_str());  // searches through EN_CHANGE
+    }
+    else
+    {
+        Search(false);
+    }
+
+    SetFocus(m_findEdit);
+    SendMessageW(m_findEdit, EM_SETSEL, 0, -1);
+}
+
+void CodeWindow::HideFind()
+{
+    if (m_findVisible)
+    {
+        m_findVisible = false;
+        ShowFindControls(false);
+        Layout();
+    }
+
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        (*sci)(SCI_SETINDICATORCURRENT, kFindIndicator);
+        (*sci)(SCI_INDICATORCLEARRANGE, 0, (*sci)(SCI_GETLENGTH));
+    }
+    m_matches.clear();
+    m_current = kNoMatch;
+    Focus();
+}
+
+void CodeWindow::Search(bool selectMatch)
+{
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        (*sci)(SCI_SETINDICATORCURRENT, kFindIndicator);
+        (*sci)(SCI_INDICATORCLEARRANGE, 0, (*sci)(SCI_GETLENGTH));
+    }
+    m_matches.clear();
+    m_current = kNoMatch;
+    m_invalidRegex = false;
+
+    const std::string query = ToUtf8(WindowText(m_findEdit));
+    if (query.empty())
+    {
+        UpdateFindStatus();
+        return;
+    }
+
+    const sptr_t length = m_editor(SCI_GETLENGTH);
+    m_editor(SCI_SETSEARCHFLAGS, static_cast<uptr_t>(SearchFlags()));
+    m_editor(SCI_SETSTATUS, SC_STATUS_OK);
+    sptr_t position = 0;
+    while (position <= length && m_matches.size() < kMaxMatches)
+    {
+        m_editor(SCI_SETTARGETRANGE, static_cast<uptr_t>(position), length);
+        const sptr_t found = m_editor(SCI_SEARCHINTARGET, query.size(), query.c_str());
+
+        // A bad expression: -2 in newer Scintilla versions, -1 plus a
+        // warning status in older ones.
+        if (found == -2 || (found == -1 && m_editor(SCI_GETSTATUS) == SC_STATUS_WARN_REGEX))
+        {
+            m_invalidRegex = true;
+            m_editor(SCI_SETSTATUS, SC_STATUS_OK);
+            break;
+        }
+        if (found < 0)
+        {
+            break;
+        }
+
+        const sptr_t start = m_editor(SCI_GETTARGETSTART);
+        const sptr_t end = m_editor(SCI_GETTARGETEND);
+        if (end <= start)
+        {
+            // An empty match (e.g. "^" or "x*"): nothing to mark, move on.
+            const sptr_t next = m_editor(SCI_POSITIONAFTER, static_cast<uptr_t>(start));
+            if (next <= start)
+            {
+                break;
+            }
+            position = next;
+            continue;
+        }
+        m_matches.emplace_back(start, end);
+        position = end;
+    }
+
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        (*sci)(SCI_SETINDICATORCURRENT, kFindIndicator);
+        for (const auto& [start, end] : m_matches)
+        {
+            (*sci)(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(start), end - start);
+        }
+    }
+
+    if (!m_matches.empty())
+    {
+        // The first match from where the selection starts, so typing more
+        // characters keeps the current match where it is.
+        const sptr_t from = m_editor(SCI_GETSELECTIONSTART);
+        auto it = std::lower_bound(m_matches.begin(), m_matches.end(), Match{ from, from });
+        const std::size_t index = it != m_matches.end() ? static_cast<std::size_t>(it - m_matches.begin()) : 0;
+        if (selectMatch)
+        {
+            SelectMatch(index);
+            return;
+        }
+    }
+    UpdateFindStatus();
+}
+
+void CodeWindow::FindNext(bool forward)
+{
+    if (GetWindowTextLengthW(m_findEdit) == 0)
+    {
+        ShowFind();
+        return;
+    }
+    if (m_matches.empty())
+    {
+        Search(false);
+        if (m_matches.empty())
+        {
+            MessageBeep(MB_OK);
+            return;
+        }
+    }
+
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    std::size_t index = 0;
+    if (forward)
+    {
+        // The first match that starts at or after the end of the selection.
+        auto it = std::lower_bound(m_matches.begin(), m_matches.end(), end,
+                                   [](const Match& match, sptr_t position) { return match.first < position; });
+        if (it != m_matches.end() && it->first == start && it->second == end)
+        {
+            ++it;
+        }
+        index = it != m_matches.end() ? static_cast<std::size_t>(it - m_matches.begin()) : 0;
+    }
+    else
+    {
+        // The last match that ends at or before the start of the selection.
+        auto it = std::upper_bound(m_matches.begin(), m_matches.end(), start,
+                                   [](sptr_t position, const Match& match) { return position < match.second; });
+        index = it != m_matches.begin() ? static_cast<std::size_t>(it - m_matches.begin()) - 1
+                                        : m_matches.size() - 1;
+    }
+    SelectMatch(index);
+}
+
+void CodeWindow::SelectMatch(std::size_t index)
+{
+    if (index >= m_matches.size())
+    {
+        return;
+    }
+    m_current = index;
+    const auto [start, end] = m_matches[index];
+
+    // A match inside a folded block unfolds it.
+    const sptr_t line = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+    m_editor(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(line));
+    m_editor(SCI_SETSEL, static_cast<uptr_t>(start), end);
+    m_editor(SCI_SCROLLRANGE, static_cast<uptr_t>(end), start);
+    UpdateFindStatus();
+}
+
+void CodeWindow::UpdateFindStatus()
+{
+    std::wstring status;
+    if (m_invalidRegex)
+    {
+        status = L"Invalid expression";
+    }
+    else if (GetWindowTextLengthW(m_findEdit) > 0)
+    {
+        const std::wstring total = m_matches.size() >= kMaxMatches ? std::format(L"{}+", kMaxMatches)
+                                                                     : std::to_wstring(m_matches.size());
+        if (m_matches.empty())
+        {
+            status = L"No results";
+        }
+        else if (m_current != kNoMatch)
+        {
+            status = std::format(L"{} of {}", m_current + 1, total);
+        }
+        else
+        {
+            status = total + (m_matches.size() == 1 ? L" result" : L" results");
+        }
+    }
+    SetWindowTextW(m_findStatus, status.c_str());
+}
+
+void CodeWindow::ToggleOption(int id)
+{
+    HWND button = GetDlgItem(m_hwnd, id);
+    const bool checked = SendMessageW(button, BM_GETCHECK, 0, 0) != BST_CHECKED;
+    SendMessageW(button, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(m_hwnd, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
+}
+
+// --- Subclasses ----------------------------------------------------------------
+
+LRESULT CALLBACK CodeWindow::FindEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                          UINT_PTR /*id*/, DWORD_PTR data)
+{
+    auto* window = reinterpret_cast<CodeWindow*>(data);
+    const bool shift = GetKeyState(VK_SHIFT) < 0;
+
+    switch (message)
+    {
+    case WM_KEYDOWN:
+        switch (wParam)
+        {
+        case VK_RETURN:
+        case VK_F3:
+            window->FindNext(!shift);
+            return 0;
+        case VK_ESCAPE:
+            window->HideFind();
+            return 0;
+        case 'A':
+            if (GetKeyState(VK_CONTROL) < 0)
+            {
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                return 0;
+            }
+            break;
+        default:
+            break;
+        }
+        break;
+
+    case WM_CHAR:
+        // Enter and Escape are handled above; the edit control would beep.
+        if (wParam == L'\r' || wParam == 0x1B || wParam == 0x01)
+        {
+            return 0;
+        }
+        break;
+
+    case WM_SYSKEYDOWN:
+        switch (wParam)
+        {
+        case 'C': window->ToggleOption(kIdMatchCase); return 0;
+        case 'W': window->ToggleOption(kIdWholeWord); return 0;
+        case 'R': window->ToggleOption(kIdRegex); return 0;
+        default: break;
+        }
+        break;
+
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, FindEditProc, 0);
+        break;
+
+    default:
+        break;
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
+LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                        UINT_PTR /*id*/, DWORD_PTR data)
+{
+    auto* window = reinterpret_cast<CodeWindow*>(data);
+    switch (message)
+    {
+    case WM_KEYDOWN:
+        if (wParam == VK_ESCAPE && window->m_findVisible)
+        {
+            window->HideFind();
+            return 0;
+        }
+        break;
+
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, EditorProc, 0);
+        break;
+
+    default:
+        break;
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
+LRESULT CALLBACK CodeWindow::MiniMapProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                         UINT_PTR /*id*/, DWORD_PTR data)
+{
+    auto* window = reinterpret_cast<CodeWindow*>(data);
+    const POINT point{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+
+    switch (message)
+    {
+    // The minimap is a scroll control: no caret, no selection, no focus.
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+        SetCapture(hwnd);
+        window->m_dragging = true;
+        window->ScrollToMiniMapPoint(point);
+        return 0;
+
+    case WM_MOUSEMOVE:
+        if (window->m_dragging)
+        {
+            window->ScrollToMiniMapPoint(point);
+        }
+        return 0;
+
+    case WM_LBUTTONUP:
+        if (window->m_dragging)
+        {
+            ReleaseCapture();
+        }
+        return 0;
+
+    case WM_CAPTURECHANGED:
+        if (window->m_dragging)
+        {
+            window->m_dragging = false;
+            window->UpdateMiniMapView();
+        }
+        return 0;
+
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_CONTEXTMENU:
+        return 0;
+
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        return SendMessageW(window->m_editor.Window(), message, wParam, lParam);
+
+    case WM_SETCURSOR:
+        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+        return TRUE;
+
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, MiniMapProc, 0);
+        break;
+
+    default:
+        break;
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
+// --- Messages ----------------------------------------------------------------
+
+LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
+{
+    switch (message)
+    {
+    case WM_CREATE:
+        return OnCreate() ? 0 : -1;
+
+    case WM_DESTROY:
+        OnDestroy();
+        return 0;
+
+    case WM_SIZE:
+        Layout();
+        return 0;
+
+    case WM_SETFOCUS:
+        Focus();
+        return 0;
+
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        // Forwarded by the main window, e.g. while the toolbar has the focus.
+        return SendMessageW(m_editor.Window(), message, wParam, lParam);
+
+    case WM_NOTIFY:
+        if (reinterpret_cast<const NMHDR*>(lParam)->idFrom == kIdEditor)
+        {
+            OnNotify(*reinterpret_cast<const SCNotification*>(lParam));
+        }
+        return 0;
+
+    case WM_CONTEXTMENU:
+        if (reinterpret_cast<HWND>(wParam) == m_editor.Window())
+        {
+            OnContextMenu(POINT{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) });
+            return 0;
+        }
+        break;
+
+    case WM_COMMAND:
+        switch (LOWORD(wParam))
+        {
+        case kIdFindEdit:
+            if (HIWORD(wParam) == EN_CHANGE)
+            {
+                Search(true);
+            }
+            return 0;
+        case kIdMatchCase:
+        case kIdWholeWord:
+        case kIdRegex:
+            m_matchCase = IsDlgButtonChecked(m_hwnd, kIdMatchCase) == BST_CHECKED;
+            m_wholeWord = IsDlgButtonChecked(m_hwnd, kIdWholeWord) == BST_CHECKED;
+            m_regex = IsDlgButtonChecked(m_hwnd, kIdRegex) == BST_CHECKED;
+            Search(true);
+            SetFocus(m_findEdit);
+            return 0;
+        case kIdPrevious:
+        case kIdNext:
+            FindNext(LOWORD(wParam) == kIdNext);
+            SetFocus(m_findEdit);
+            return 0;
+        case kIdClose:
+            HideFind();
+            return 0;
+        default:
+            break;
+        }
+        break;
+
+    case WM_CTLCOLORSTATIC:
+        if (reinterpret_cast<HWND>(lParam) == m_findStatus)
+        {
+            HDC hdc = reinterpret_cast<HDC>(wParam);
+            const bool problem = m_invalidRegex || (m_matches.empty() && GetWindowTextLengthW(m_findEdit) > 0);
+            SetTextColor(hdc, problem ? RGB(192, 0, 0) : GetSysColor(COLOR_BTNTEXT));
+            SetBkColor(hdc, GetSysColor(COLOR_BTNFACE));
+            return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+        }
+        break;
+
+    default:
+        break;
+    }
+    return DefWindowProcW(m_hwnd, message, wParam, lParam);
+}

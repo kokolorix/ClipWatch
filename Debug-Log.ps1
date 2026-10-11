@@ -9,7 +9,7 @@
 .PARAMETER HtmlFile
     Optionaler Ausgabepfad. Standard: Name der ersten Datei mit .html
 
-.PARAMETER Encodinga
+.PARAMETER Encoding
     Encoding. Standard: "auto" (erkennt UTF-8/BOM/Windows-1252). Oder: "1252", "utf-8", etc.
 
 .PARAMETER Update

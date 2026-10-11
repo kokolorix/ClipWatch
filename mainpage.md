@@ -51,6 +51,12 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   | Close window | Ctrl+W | Schließt dieses Fenster. |
   | Format | Ctrl+Shift+F | JSON/XML einrücken, CSV als Tabelle (siehe unten). |
   | Wrap | Alt+Z | Automatischer Zeilenumbruch an/aus. |
+  | Find | Ctrl+F, F3, Shift+F3 | Suchleiste der Code-Ansicht (siehe unten). |
+  | Minimap (Menü *View*) | – | Minimap der Code-Ansicht ein/aus. |
+  | Fold all / Unfold all (Menü *View*) | Alt+0 / Alt+Shift+0 | Alle Blöcke der Code-Ansicht zu- bzw. aufklappen. |
+  | 1 … 5 (Menü *View → Fold level*) | Alt+1 … Alt+5 | Ebene n der Code-Ansicht zu-/aufklappen (Umschalter, siehe unten). |
+  | Toolbar labels (Menü *View*, Rechtsklick auf die Toolbar) | – | Beschriftungen der Toolbar ein/aus. |
+  | Zoom in / Zoom out / Reset zoom (Menü *View*) | Ctrl++ / Ctrl+- / Ctrl+0, auch Ziffernblock; Ctrl+Mausrad | Schrift der Code-Ansicht vergrößern, verkleinern, zurück auf 100 %. *Reset zoom* zeigt den aktuellen Faktor, z. B. „Reset zoom (120 %)“. |
 - **Kopieren** schaltet zuerst die Überwachung des Fensters ab, damit es die
   Quelle weiter zeigt, und legt die Selektion in die Zwischenablage. Überwacht
   bereits ein anderes Fenster die Zwischenablage, zeigt dieses den kopierten
@@ -73,8 +79,68 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   Horizontal gescrollt wird mit Shift+Mausrad, dem Neige-Rad
   (`WM_MOUSEHWHEEL`) oder den Pfeiltasten links/rechts; beim Markieren
   scrollt der Rand in beide Richtungen mit. Überschriften brechen immer um.
+- Der **About-Dialog** listet alle Tastenkürzel. Die Fensterbefehle kommen
+  zur Laufzeit aus der Accelerator-Tabelle (benannt nach ihren Menüeinträgen,
+  in Menü-Reihenfolge), die übrigen Tasten (Suchleiste, Markieren, Scrollen)
+  stehen als feste Liste in `FillShortcutList`.
 - Die Toolbar-Symbole stammen aus *Segoe Fluent Icons* bzw. *Segoe MDL2
   Assets* und sind damit DPI-unabhängig; fehlt beides, zeigt sie nur Text.
+  Die Ziffern der Ebenen-Knöpfe werden in fetter *Segoe UI* gezeichnet.
+- **Toolbar labels** (*View* oder Rechtsklick auf die Toolbar, gespeichert)
+  blendet die Beschriftungen aus; die Toolbar zeigt dann nur Symbole mit
+  Tooltip (`TBSTYLE_EX_MIXEDBUTTONS`, `BTNS_SHOWTEXT` je Knopf). Ohne
+  Symbol-Schrift bleibt die Beschriftung immer sichtbar.
+
+## Code-Ansicht (Scintilla)
+
+- Ist im Inhalt genau **ein Text- oder Code-Block** – der Clipboard-Text oder
+  der Inhalt einer kopierten Textdatei, nicht als Tabelle gezeigt –, zeigt
+  ihn `CodeWindow` mit [Scintilla](https://www.scintilla.org) statt
+  `ContentView`. Was es sonst zu zeigen gibt (Dateiname und Eigenschaften,
+  ein Bild), steht darüber, so hoch wie nötig, aber höchstens 40 % der Höhe.
+  Bei mehreren Text-Blöcken (mehrere Textdateien, Text und Datei) bleibt alles
+  in der bisherigen Ansicht.
+- **Zeilennummern**, **Falten** über den Rand (Klick auf ⊟/⊞, Alt+0 bzw.
+  Alt+Shift+0 für alle Blöcke, zugeklappte Blöcke zeigen „…“),
+  Klammer-Paare werden markiert, ein markiertes Wort ebenso alle weiteren
+  Vorkommen (grün). Die Faltpunkte liefern die Lexilla-Lexer.
+- **Ebenen falten**: die Knöpfe *1* … *5* der Toolbar (Alt+1 … Alt+5,
+  *View → Fold level*) klappen alle Blöcke einer Verschachtelungstiefe zu
+  bzw. wieder auf; die äußersten Blöcke sind Ebene 1. Mehrere Ebenen lassen
+  sich kombinieren, gedrückte Knöpfe zeigen die zugeklappten Ebenen. Knöpfe
+  für Ebenen, die der aktuelle Text nicht hat, sind gesperrt. Die Auswahl
+  (Bitmaske, `CodeWindow::SetFoldedLevels`) wird gespeichert und auf jeden
+  neuen Inhalt und beim nächsten Start wieder angewandt; von Hand geklappte
+  Blöcke werden dabei zurückgesetzt. *Fold all* / *Unfold all* setzen alle
+  bzw. keine Ebene.
+- **Minimap** rechts: der ganze Text in Kleinstschrift, der sichtbare Teil
+  hellblau hinterlegt, Suchtreffer orange. Klicken oder Ziehen scrollt den
+  Editor dorthin, das Mausrad scrollt den Editor. Ein-/ausblenden über
+  *View → Minimap*, die Wahl wird gespeichert.
+- **Zoom** (Ctrl+Mausrad, Ctrl++ / Ctrl+- / Ctrl+0, *View*): Scintilla
+  addiert den Zoom in Punkten zur Schriftgröße (−10 … +60, Minimap
+  unverändert); *Reset zoom* zeigt den Faktor in Prozent relativ zur normalen
+  Größe. Jede Änderung, auch per Mausrad, meldet `CodeWindow` mit
+  `WM_CODE_ZOOM_CHANGED`; das Hauptfenster speichert sie (`view.zoom`), neue
+  Fenster und der nächste Start übernehmen sie.
+- **Suchleiste** (Ctrl+F, auch Toolbar *Find*): ein markiertes Wort wird zum
+  Suchtext; gesucht wird beim Tippen. Schalter *Aa* (Groß/klein, Alt+C), *W*
+  (ganzes Wort, Alt+W), *.\** (regulärer Ausdruck in ECMAScript-Syntax,
+  Alt+R). Alle Treffer werden markiert, angezeigt wird „n of m“; Enter bzw.
+  F3 springt zum nächsten, Shift+Enter bzw. Shift+F3 zum vorigen Treffer
+  (zyklisch, zugeklappte Blöcke öffnen sich), Escape schließt. Ein ungültiger
+  Ausdruck wird rot gemeldet. Mehr als 100 000 Treffer werden nicht gezählt.
+- Der Text ist schreibgeschützt. Markieren wie in einem Editor, auch
+  Rechteck-Markierung (Alt+Ziehen) und mehrere Markierungen (Ctrl+Klick).
+  Kopieren läuft über denselben Ablauf wie in der übrigen Ansicht (Überwachung
+  aus, Anzeige im anderen Fenster); Scintillas eigenes Kontextmenü ist durch
+  ein eigenes ersetzt, dessen Befehle an das Hauptfenster gehen. Ctrl+C
+  kopiert aus der Ansicht mit dem Fokus.
+- **Wrap** und **Format** wirken auch hier; die Schrift ist Consolas in der
+  Größe der Systemschrift, gezeichnet mit DirectWrite.
+- Scintilla 5.5.2 und Lexilla 5.5.4 liegen als Quellcode unter `ThirdParty/`
+  und werden als statische Bibliotheken in die EXE gelinkt (siehe
+  `ThirdParty/README.md`). Von Lexilla sind nur die benötigten Lexer dabei.
 
 ## Syntax-Highlighting
 
@@ -85,12 +151,29 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   Werten. Hervorgehobener Text wird in Consolas gezeigt.
 - Sprachen: JSON (auch JSONC mit Kommentaren und abschließenden Kommas),
   XML, HTML (mit JavaScript in `<script>`), C/C++, C#, JavaScript/TypeScript,
-  SQL, PowerShell, Python, INI, CSV/TSV (Spalten in wechselnden Farben).
+  SQL (T-SQL und ANSI, eingebaute Funktionen wie `COUNT`, `ISNULL` türkis),
+  PowerShell, Python, INI, CSV/TSV (Spalten in wechselnden Farben) und
+  **Delphi-Formulare** (DFM in Textform, auch Lazarus-LFM und FireMonkey-FMX;
+  Endungen `.dfm`, `.lfm`, `.fmx`, `.xfm`).
 - Erkennung: Wie im ClipboardViewer entscheidet das erste Zeichen über JSON
   (`{`, `[`) und Markup (`<`), führende Kommentare werden übersprungen. Sonst
   zählen typische Zeilen (`#include`, `using System;`, `SELECT … FROM`,
   `def …:` usw.); gewöhnliche Prosa bleibt Text. Bei Dateien gilt zuerst die
   Endung.
+- SQL wird auch an Skripten erkannt: `CREATE`/`ALTER`/`DROP` von Tabellen,
+  Views, Prozeduren usw. (auch `CREATE OR ALTER`), `DECLARE @…`, `SET NOCOUNT`,
+  `BEGIN TRAN`, `IF EXISTS (`, `WITH … AS (`, `EXEC`, `GO`, `--`-Kommentare.
+  Weil „Select a file from the list“ Prosa ist, braucht SQL mehr Punkte als
+  andere Sprachen.
+- Ein **DFM** erkennt schon die erste Zeile: `object|inherited|inline Name:
+  TKlasse` (optional mit `[n]`). Das trifft auch Komponenten, die im
+  Formular-Designer kopiert wurden. Gefärbt werden Schlüsselwörter (`object`,
+  `end`, `item`, `True`/`False`/`nil`), Komponentenname (dunkelrot), Klasse
+  (türkis), Eigenschaften, Strings mit `#13`-Zeichencodes, Zahlen und
+  Binärdaten in `{ … }` (grau). Gefaltet wird nach Komponenten, Collection-
+  Einträgen (`item … end`), Collections `< … >`, Listen `( … )` und
+  Binärdaten – die Ebenen-Knöpfe klappen also Komponenten einer
+  Verschachtelungstiefe zu. Binäre DFMs (`TPF0`) werden nicht umgewandelt.
 - Menü **Language**: *Automatic* zeigt die erkannte Sprache in Klammern, die
   übrigen Einträge erzwingen eine Sprache für den aktuellen Inhalt. Neuer
   Inhalt wird wieder automatisch erkannt.
@@ -112,6 +195,16 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 - Die Scanner (`SyntaxHighlighter.cpp`) sind handgeschrieben, ohne reguläre
   Ausdrücke, ein linearer Durchlauf pro Text; die Selektion arbeitet
   unverändert über die farbigen Abschnitte.
+- In der Code-Ansicht färben die **Lexilla-Lexer** (C++ auch für C# und
+  JavaScript, JSON, XML/HTML, SQL, PowerShell, Python, Properties für INI);
+  für DFM hat Lexilla keinen passenden Lexer (der Pascal-Lexer hielte die
+  Binärdaten in `{ }` für Kommentare und faltet nicht an `object`/`end`),
+  daher ein eigener in `DfmLexer.cpp` mit denselben Regeln wie der Scanner.
+  `CodeStyles.cpp` bildet jeden ihrer Stile auf eine `TokenKind` ab, so sieht
+  ein Text in beiden Ansichten gleich aus; die Schlüsselwörter kommen aus
+  denselben Listen (`KeywordList`, für SQL-Funktionen `FunctionList`). CSV hat keinen Lexer und wird aus den
+  Läufen der eigenen Scanner gefärbt. Bei XML/HTML gehören die spitzen
+  Klammern bei Lexilla zum Tag und sind daher dunkelrot statt blau.
 
 ## Aufbau
 
@@ -120,6 +213,10 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | [ClipWatch.cpp](@ref ClipWatch.cpp) | Einstiegspunkt `wWinMain` mit Nachrichtenschleife und der About-Dialog. |
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
 | ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
+| CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
+| DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
+| CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
+| ThirdParty/ | Scintilla und Lexilla (Quellcode, Lizenzen) mit den Projekten `Scintilla.vcxproj` und `Lexilla.vcxproj` für statische Bibliotheken. |
 | Formatter.h / .cpp | Einrücken von JSON und XML, RFC-4180-Parser für CSV. |
 | SyntaxHighlighter.h / .cpp | Spracherkennung (Inhalt, Dateiendung) und Tokenizer für das Syntax-Highlighting. |
 | Clipboard.h / .cpp | Lesen und Schreiben der Zwischenablage, Formatliste und blockierender Prozess fürs Log. |
@@ -171,6 +268,37 @@ class ContentWindow {
   +SelectedImage() : ClipboardImage
   +SetFormatting(on)
   +SetWordWrap(on)
+  +SetCodeHosting(on)
+  +PreferredHeight(width) : int
+}
+
+class CodeWindow {
+  +SetContent(text, language, runs)
+  +SetWordWrap(on)
+  +SetMiniMap(on)
+  +ShowFind()
+  +FindNext(forward)
+  +SetFoldedLevels(levels)
+  +FoldableLevels() : unsigned
+  +SelectedText() : wstring
+}
+
+class "CodeStyles.cpp" as Styles <<file>> {
+  +ConfigureEditor(sci, pointSize)
+  +ConfigureMiniMap(sci, pointSize)
+  +ApplyLanguage(sci, language, pointSize)
+  +StyleFromRuns(sci, text, runs)
+}
+
+class "DfmLexer.cpp" as Dfm <<file>> {
+  +lmDfm : LexerModule
+  -ColouriseDfm(...)
+  -FoldDfm(...)
+}
+
+package ThirdParty {
+  class Scintilla <<static lib>>
+  class Lexilla <<static lib>>
 }
 
 class "SyntaxHighlighter.cpp" as Syntax <<file>> {
@@ -211,6 +339,8 @@ class ContentView {
   +HitTest(hdc, point) : Hit
   +SetWordWrap(on)
   +ContentWidth() : int
+  +SetCodeHosting(on)
+  +HostedText() : wstring
   +SetTextSelection(anchor, caret)
   +SetImageSelection(block, from, to)
   +SelectedText() : wstring
@@ -246,6 +376,10 @@ struct WindowState {
 struct ViewSettings {
   +formatting : bool
   +wordWrap : bool
+  +miniMap : bool
+  +toolbarLabels : bool
+  +foldedLevels : unsigned
+  +zoom : int
 }
 
 namespace Json {
@@ -305,7 +439,15 @@ namespace Log {
 
 Main ..> MainWindow : Create()
 MainWindow *-- ContentWindow
+MainWindow *-- CodeWindow
 ContentWindow *-- ContentView
+MainWindow ..> ContentWindow : HostedText() → CodeWindow
+CodeWindow ..> Styles
+CodeWindow --> ThirdParty.Scintilla : 2 Fenster: Editor, Minimap
+Styles ..> ThirdParty.Lexilla : LexerModule::Create()
+Styles ..> Dfm : lmDfm
+Dfm ..> ThirdParty.Lexilla : lexlib
+Styles ..> Syntax : TokenColour() / KeywordList()
 ContentView ..> Syntax : Highlight()
 ContentView ..> Fmt : FormatJson() / ParseCsv()
 MainWindow ..> Clip : lesen / schreiben
@@ -324,7 +466,8 @@ WindowState ..> Json.Value : GetInt/GetBoolean/Set
 ### Persistierte Einstellungen (`window.json`)
 Unter `%LOCALAPPDATA%\ClipWatch\window.json` liegen zwei Objekte:
 `window` (`WindowState`, Geometrie des zuletzt geschlossenen Fensters) und
-`view` (`ViewSettings`, die Schalter *Format* und *Wrap*). Die Schalter
+`view` (`ViewSettings`, die Schalter *Format*, *Wrap*, *Minimap*,
+*Toolbar labels*, die zugeklappten Ebenen als Liste und der Zoom in Punkten). Die Schalter
 werden beim Umschalten sofort gespeichert und gelten für neue Fenster und den
 nächsten Start; bereits offene Fenster behalten ihren Zustand. Beim Schreiben
 bleibt das jeweils andere Objekt erhalten.
@@ -335,7 +478,11 @@ bleibt das jeweils andere Objekt erhalten.
 {
   "view": {
     "formatting": true,
-    "wordWrap": true
+    "wordWrap": true,
+    "miniMap": true,
+    "toolbarLabels": true,
+    "foldedLevels": [2],
+    "zoom": 2
   },
   "window": {
     "x": 100,
@@ -350,7 +497,10 @@ bleibt das jeweils andere Objekt erhalten.
 
 ## Build
 
-Das Projekt wird mit Visual Studio über `ClipWatch.vcxproj` gebaut.
+Das Projekt wird mit Visual Studio über `ClipWatch.slnx` gebaut; die
+Projektverweise bauen zuerst `ThirdParty/Scintilla.vcxproj` und
+`ThirdParty/Lexilla.vcxproj` (statische Bibliotheken für Win32, x64 und
+ARM64) und linken sie in die EXE.
 
 Die Dokumentation erzeugt Doxygen als Custom-Build-Schritt aus
 `ClipWatch.dox`. Diagramme stehen als ```` ```plantuml ````-Blöcke direkt in

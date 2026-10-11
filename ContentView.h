@@ -201,6 +201,32 @@ public:
     [[nodiscard]] bool HasCode() const noexcept;
 
     /**
+     * @brief Lets CodeWindow show the text or code block, if there is one.
+     *
+     * With hosting on and exactly one text or code block that is not shown
+     * as a table, that block is "hosted": it takes no room in the layout,
+     * is not painted and not part of the selection here; HostedText and
+     * friends describe it for CodeWindow. The hosted block is determined
+     * anew whenever the blocks, the formatting or the language change.
+     */
+    void SetCodeHosting(bool hosting);
+
+    /// @brief @c true if a block is hosted, see SetCodeHosting.
+    [[nodiscard]] bool HasHostedBlock() const noexcept { return m_hosted < m_blocks.size(); }
+
+    /// @brief Text of the hosted block as shown (formatted); empty without one.
+    [[nodiscard]] const std::wstring& HostedText() const;
+
+    /// @brief Language of the hosted block, the override applied.
+    [[nodiscard]] Language HostedLanguage() const noexcept;
+
+    /// @brief Highlighting runs of the hosted block.
+    [[nodiscard]] const std::vector<SyntaxRun>& HostedRuns() const;
+
+    /// @brief @c true if there are blocks besides the hosted one.
+    [[nodiscard]] bool HasVisibleBlocks() const noexcept;
+
+    /**
      * @brief Measures all blocks for a given width.
      *
      * @param hdc   Device context used for text measurement.
@@ -298,6 +324,7 @@ private:
     void DeleteFonts() noexcept;
     void BuildText(std::size_t block);
     void ApplyLanguage(std::size_t block);
+    void UpdateHostedBlock();
     [[nodiscard]] int LayoutTable(HDC hdc, std::size_t block, int top, Placement& place) const;
 
     [[nodiscard]] int LayoutPiece(HDC hdc, std::size_t block, std::size_t begin, std::size_t end,
@@ -317,6 +344,8 @@ private:
     std::optional<Language>   m_languageOverride;  ///< Chosen by the user.
     bool                      m_formatting = true;  ///< Re-indent JSON/XML, CSV as table.
     bool                      m_wordWrap = true;    ///< Wrap long lines at the width.
+    bool                      m_hosting = false;    ///< CodeWindow may show a block.
+    std::size_t               m_hosted = static_cast<std::size_t>(-1);  ///< Block CodeWindow shows.
     int                       m_contentWidth = 0;   ///< Widest line or table, at least m_width.
     std::vector<Placement>    m_placements;
     int                       m_width = 0;

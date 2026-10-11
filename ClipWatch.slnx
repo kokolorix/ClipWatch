@@ -4,5 +4,9 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Folder Name="/ThirdParty/">
+    <Project Path="ThirdParty/Lexilla.vcxproj" Id="b60ee29e-8b1e-4354-abbb-d95a73ed5073" />
+    <Project Path="ThirdParty/Scintilla.vcxproj" Id="8192eb24-e7b5-43ef-b0c0-03046aa65bf3" />
+  </Folder>
   <Project Path="ClipWatch.vcxproj" Id="ee23803e-110c-4f40-aa51-a402384f3abc" />
 </Solution>

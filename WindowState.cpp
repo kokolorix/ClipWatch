@@ -11,6 +11,8 @@
 #include <ShlObj.h>
 #include <algorithm>
 #include <limits>
+#include <optional>
+#include <utility>
 
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Ole32.lib")
@@ -131,6 +133,26 @@ ViewSettings LoadViewSettings()
     {
         settings.formatting = document.value.GetBoolean("view.formatting", settings.formatting);
         settings.wordWrap   = document.value.GetBoolean("view.wordWrap", settings.wordWrap);
+        settings.miniMap    = document.value.GetBoolean("view.miniMap", settings.miniMap);
+        settings.toolbarLabels = document.value.GetBoolean("view.toolbarLabels", settings.toolbarLabels);
+        settings.zoom       = document.value.GetInt("view.zoom", settings.zoom);
+
+        // A list of level numbers, readable in the file: [ 2, 3 ].
+        if (const Json::Value* levels = document.value.FindPath("view.foldedLevels"))
+        {
+            if (const Json::Value::Array* list = levels->AsArray())
+            {
+                settings.foldedLevels = 0;
+                for (const Json::Value& item : *list)
+                {
+                    const std::optional<double> level = item.AsNumber();
+                    if (level && *level >= 1 && *level <= 31)
+                    {
+                        settings.foldedLevels |= 1u << (static_cast<int>(*level) - 1);
+                    }
+                }
+            }
+        }
     }
     return settings;
 }
@@ -159,6 +181,19 @@ bool SaveViewSettings(const ViewSettings& settings)
 
     view->Set("formatting", settings.formatting);
     view->Set("wordWrap", settings.wordWrap);
+    view->Set("miniMap", settings.miniMap);
+    view->Set("toolbarLabels", settings.toolbarLabels);
+    view->Set("zoom", settings.zoom);
+
+    Json::Value::Array levels;
+    for (int level = 1; level <= 31; ++level)
+    {
+        if ((settings.foldedLevels & (1u << (level - 1))) != 0)
+        {
+            levels.emplace_back(level);
+        }
+    }
+    view->Set("foldedLevels", std::move(levels));
 
     return Json::SaveFile(path, root);
 }

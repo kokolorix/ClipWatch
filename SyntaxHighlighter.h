@@ -11,8 +11,9 @@
  *
  * Supported: JSON (with comments and trailing commas, i.e. JSONC), XML,
  * HTML (with JavaScript inside script elements), C and C++, C#, JavaScript
- * and TypeScript, SQL, PowerShell, Python, INI files and CSV/TSV, whose
- * columns get alternating colours.
+ * and TypeScript, SQL (T-SQL and ANSI), PowerShell, Python, INI files,
+ * CSV/TSV, whose columns get alternating colours, and Delphi form files (DFM
+ * in text form, also Lazarus LFM and FireMonkey FMX).
  */
 
 #pragma once
@@ -39,6 +40,7 @@ enum class Language : std::uint8_t
     Python,
     Ini,
     Csv,    ///< Also TSV, as Excel puts it on the clipboard.
+    Dfm,    ///< Delphi form in text form; also LFM and FMX.
     Count   ///< Number of entries, not a language.
 };
 
@@ -50,10 +52,10 @@ enum class TokenKind : std::uint8_t
     String,
     Number,
     Keyword,
-    Key,             ///< JSON property name, INI key.
+    Key,             ///< JSON property name, INI key, DFM property.
     Preprocessor,    ///< #include, Python decorators.
     Variable,        ///< $name in PowerShell, @name in SQL.
-    Function,        ///< PowerShell cmdlet names.
+    Function,        ///< PowerShell cmdlet names, SQL functions, DFM class names.
     TagBracket,      ///< < </ > /> <? ?>
     TagName,
     AttributeName,
@@ -90,7 +92,8 @@ struct SyntaxRun
  *
  * JSON and markup are recognised by their first character, like the C#
  * ClipboardViewer does; programming languages by characteristic lines
- * (e.g. @c #include, @c using @c System;, @c SELECT ... @c FROM). Ordinary
+ * (e.g. @c #include, @c using @c System;, @c SELECT ... @c FROM), a Delphi
+ * form by its first line (@c object @c Name: @c TClass). Ordinary
  * prose yields @c Language::None, so it stays plain text.
  *
  * @param text Text to inspect; only the beginning is looked at.
@@ -128,3 +131,23 @@ struct SyntaxRun
  * @return Runs sorted by start, not overlapping.
  */
 [[nodiscard]] std::vector<SyntaxRun> Highlight(std::wstring_view text, Language language);
+
+/**
+ * @brief The keywords the scanner knows for @p language, for other lexers.
+ *
+ * Sorted and separated by spaces, as Scintilla's SCI_SETKEYWORDS expects;
+ * so the Lexilla lexers in CodeWindow colour the same words as the
+ * scanners here. For HTML these are the JavaScript keywords, for JSON the
+ * literals true, false and null.
+ *
+ * @return The list, empty for languages without keywords.
+ */
+[[nodiscard]] std::string KeywordList(Language language);
+
+/**
+ * @brief The built-in functions the scanner knows for @p language, like KeywordList.
+ *
+ * Only SQL has them (COUNT, ISNULL, GETDATE, ...); they are drawn as
+ * TokenKind::Function.
+ */
+[[nodiscard]] std::string FunctionList(Language language);
