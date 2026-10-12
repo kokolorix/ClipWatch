@@ -1558,28 +1558,306 @@ namespace
     }
 }
 
-ClipboardFiles GetClipboardFiles()
+namespace
 {
-    ClipboardFiles files;
-
-    if (!IsClipboardFormatAvailable(CF_HDROP))
+    /// @brief How the entries of a file list format are written.
+    enum class ListKind
     {
-        return files;
+        Paths,     ///< DROPFILES with plain paths (Explorer).
+        Projrefs,  ///< DROPFILES with "{GUID}|project|item" (Visual Studio).
+        Uris,      ///< UTF-8 text, one file:// URI per line (VS Code, Electron).
+    };
+
+    /// @brief A file list format: Explorer's, then Visual Studio's and VS Code's.
+    struct FileListFormat
+    {
+        UINT           id;
+        const wchar_t* name;
+        ListKind       kind;
+    };
+
+    /// @brief The formats GetClipboardFiles reads, in order of preference.
+    const std::vector<FileListFormat>& FileListFormats()
+    {
+        static const std::vector<FileListFormat> formats = [] {
+            std::vector<FileListFormat> list{ { CF_HDROP, L"CF_HDROP", ListKind::Paths } };
+            const std::pair<const wchar_t*, ListKind> registered[] = {
+                { L"CF_VSSTGPROJECTITEMS", ListKind::Projrefs },
+                { L"CF_VSREFPROJECTITEMS", ListKind::Projrefs },
+                { L"CF_VSSTGPROJECTS", ListKind::Projrefs },
+                { L"CF_VSREFPROJECTS", ListKind::Projrefs },
+                { L"code/file-list", ListKind::Uris },  // VS Code's Explorer
+                { L"text/uri-list", ListKind::Uris },
+            };
+            for (const auto& [name, kind] : registered)
+            {
+                if (const UINT id = RegisterClipboardFormatW(name))
+                {
+                    list.push_back({ id, name, kind });
+                }
+            }
+            return list;
+        }();
+        return formats;
     }
 
-    if (HANDLE data = GetClipboardData(CF_HDROP))
+    /// @brief The lines of a UTF-8 text block, without CR and empty lines.
+    std::vector<std::string> ReadUtf8Lines(HANDLE data)
     {
+        std::vector<std::string> lines;
+        const auto* text = static_cast<const char*>(GlobalLock(data));
+        if (text == nullptr)
+        {
+            return lines;
+        }
+        // The block may be larger than the text, padded with zeros.
+        const std::size_t size = GlobalSize(data);
+        const std::string_view all(text, std::find(text, text + size, '\0') - text);
+        std::size_t start = 0;
+        while (start < all.size())
+        {
+            std::size_t end = all.find('\n', start);
+            if (end == std::string_view::npos)
+            {
+                end = all.size();
+            }
+            std::string_view line = all.substr(start, end - start);
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+            {
+                line.remove_suffix(1);
+            }
+            if (!line.empty())
+            {
+                lines.emplace_back(line);
+            }
+            start = end + 1;
+        }
+        GlobalUnlock(data);
+        return lines;
+    }
+
+    /// @brief UTF-8 to UTF-16.
+    std::wstring FromUtf8(std::string_view text)
+    {
+        std::wstring wide;
+        if (text.empty())
+        {
+            return wide;
+        }
+        const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        if (length > 0)
+        {
+            wide.resize(static_cast<std::size_t>(length));
+            MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), length);
+        }
+        return wide;
+    }
+
+    /// @brief Resolves %XX escapes; they stand for UTF-8 bytes.
+    std::string PercentDecode(std::string_view text)
+    {
+        auto hex = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+        };
+        std::string decoded;
+        decoded.reserve(text.size());
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] == '%' && i + 2 < text.size() &&
+                hex(text[i + 1]) >= 0 && hex(text[i + 2]) >= 0)
+            {
+                decoded += static_cast<char>(hex(text[i + 1]) * 16 + hex(text[i + 2]));
+                i += 2;
+            }
+            else
+            {
+                decoded += text[i];
+            }
+        }
+        return decoded;
+    }
+
+    /**
+     * @brief The local path of a file URI, as VS Code writes them, e.g.
+     *        "file:///d%3A/Projects/App/main.cpp" or "file://server/share/a.txt".
+     *
+     * @return The path, or empty for other schemes (e.g. "vscode-remote:").
+     */
+    std::filesystem::path PathOfFileUri(std::string_view uri)
+    {
+        constexpr std::string_view scheme = "file:";
+        if (uri.size() < scheme.size() || _strnicmp(uri.data(), scheme.data(), scheme.size()) != 0)
+        {
+            return {};
+        }
+        uri.remove_prefix(scheme.size());
+
+        std::string authority;
+        if (uri.starts_with("//"))
+        {
+            uri.remove_prefix(2);
+            const std::size_t slash = uri.find('/');
+            authority = PercentDecode(uri.substr(0, slash));
+            uri = slash == std::string_view::npos ? std::string_view() : uri.substr(slash);
+        }
+        // Query and fragment are no part of the path.
+        uri = uri.substr(0, uri.find_first_of("?#"));
+
+        std::string path = PercentDecode(uri);
+        std::replace(path.begin(), path.end(), '/', '\\');
+        if (!authority.empty() && _stricmp(authority.c_str(), "localhost") != 0)
+        {
+            path = "\\\\" + authority + path;  // UNC
+        }
+        else if (path.size() >= 3 && path[0] == '\\' && path[2] == ':')
+        {
+            path.erase(0, 1);  // "\d:\x" -> "d:\x"
+        }
+        if (path.size() >= 2 && path[1] == ':' && path[0] >= 'a' && path[0] <= 'z')
+        {
+            path[0] = static_cast<char>(path[0] - 'a' + 'A');  // as Explorer shows drives
+        }
+        return FromUtf8(path);
+    }
+
+    /// @brief The entries of a @c DROPFILES block (CF_HDROP or a VS format).
+    std::vector<std::wstring> ReadDropList(HANDLE data)
+    {
+        std::vector<std::wstring> entries;
         auto* drop = static_cast<HDROP>(data);
         const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
         for (UINT i = 0; i < count; ++i)
         {
             const UINT length = DragQueryFileW(drop, i, nullptr, 0);
-            std::wstring path(length, L'\0');
-            if (length != 0 && DragQueryFileW(drop, i, path.data(), length + 1) != 0)
+            std::wstring entry(length, L'\0');
+            if (length != 0 && DragQueryFileW(drop, i, entry.data(), length + 1) != 0)
             {
-                files.paths.emplace_back(std::move(path));
+                entries.push_back(std::move(entry));
             }
         }
+        return entries;
+    }
+
+    /**
+     * @brief The file a projref stands for, e.g. for
+     *        "{8BC9CEB8-...}|App\App.vcxproj|D:\Src\App\main.cpp" the last part.
+     *
+     * Parts are tried from the end, so an item without a path (a filter or
+     * virtual folder) falls back to its project if that path is absolute.
+     *
+     * @return The path, or empty if no part is an existing absolute path.
+     */
+    std::filesystem::path PathOfProjref(std::wstring_view projref)
+    {
+        while (!projref.empty())
+        {
+            const std::size_t bar = projref.find_last_of(L'|');
+            const std::wstring part(bar == std::wstring_view::npos ? projref : projref.substr(bar + 1));
+            if (!part.empty() && !PathIsRelativeW(part.c_str()) &&
+                GetFileAttributesW(part.c_str()) != INVALID_FILE_ATTRIBUTES)
+            {
+                return part;
+            }
+            if (bar == std::wstring_view::npos)
+            {
+                break;
+            }
+            projref = projref.substr(0, bar);
+        }
+        return {};
+    }
+}
+
+bool ClipboardHasFiles() noexcept
+{
+    try
+    {
+        for (const FileListFormat& format : FileListFormats())
+        {
+            if (IsClipboardFormatAvailable(format.id))
+            {
+                return true;
+            }
+        }
+    }
+    catch (...)
+    {
+    }
+    return false;
+}
+
+ClipboardFiles GetClipboardFiles()
+{
+    ClipboardFiles files;
+
+    for (const FileListFormat& format : FileListFormats())
+    {
+        if (!IsClipboardFormatAvailable(format.id))
+        {
+            continue;
+        }
+        HANDLE data = GetClipboardData(format.id);
+        if (data == nullptr)
+        {
+            continue;
+        }
+
+        files.source = format.name;
+        auto add = [&files](std::filesystem::path path)
+        {
+            // Selecting a file and its project lists the file twice in VS.
+            if (std::find(files.paths.begin(), files.paths.end(), path) == files.paths.end())
+            {
+                files.paths.push_back(std::move(path));
+            }
+        };
+
+        switch (format.kind)
+        {
+        case ListKind::Paths:
+            for (std::wstring& entry : ReadDropList(data))
+            {
+                files.paths.emplace_back(std::move(entry));
+            }
+            break;
+        case ListKind::Projrefs:
+            for (std::wstring& entry : ReadDropList(data))
+            {
+                if (std::filesystem::path path = PathOfProjref(entry); !path.empty())
+                {
+                    add(std::move(path));
+                }
+                else
+                {
+                    files.unresolved.push_back(std::move(entry));
+                }
+            }
+            break;
+        case ListKind::Uris:
+            for (const std::string& line : ReadUtf8Lines(data))
+            {
+                std::filesystem::path path = PathOfFileUri(line);
+                std::error_code error;
+                if (!path.empty() && std::filesystem::exists(path, error))
+                {
+                    add(std::move(path));
+                }
+                else
+                {
+                    files.unresolved.push_back(FromUtf8(line));  // e.g. a remote or deleted file
+                }
+            }
+            break;
+        }
+        if (!files.unresolved.empty())
+        {
+            LOG_DETAILED_MESSAGE(Info, std::wstring(L"Clipboard items without a local file, from ") + format.name,
+                                 std::to_wstring(files.unresolved.size()) + L", first: " + files.unresolved.front());
+        }
+        break;
     }
 
     // Explorer marks cut files with DROPEFFECT_MOVE.

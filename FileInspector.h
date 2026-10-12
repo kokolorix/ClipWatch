@@ -31,14 +31,34 @@ struct ClipboardFiles
 {
     std::vector<std::filesystem::path> paths;  ///< Files and folders, in clipboard order.
     bool cut = false;                          ///< @c true if they were cut rather than copied.
+    const wchar_t* source = L"CF_HDROP";       ///< Format the list came from, for the log.
+
+    /// Entries without a local file, as they were on the clipboard: Visual
+    /// Studio projrefs without a path (a project relative to the solution, a
+    /// virtual folder), or VS Code URIs of remote or deleted files.
+    std::vector<std::wstring> unresolved;
 
     /// @brief Returns @c true if the clipboard holds no files.
     [[nodiscard]] bool Empty() const noexcept { return paths.empty(); }
 };
 
 /**
- * @brief Reads the @c CF_HDROP file list from the clipboard, which must
- *        already be open.
+ * @brief Returns @c true if the clipboard offers a file list that
+ *        GetClipboardFiles reads; does not open the clipboard.
+ */
+[[nodiscard]] bool ClipboardHasFiles() noexcept;
+
+/**
+ * @brief Reads the file list from the clipboard, which must already be open.
+ *
+ * Explorer's @c CF_HDROP is preferred. Without it, the formats Visual
+ * Studio's Solution Explorer puts there are read: CF_VSREFPROJECTITEMS and
+ * CF_VSSTGPROJECTITEMS for files, CF_VSREFPROJECTS and CF_VSSTGPROJECTS for
+ * whole projects. They hold a @c DROPFILES list of projrefs,
+ * "{project GUID}|project file|item"; the last part that is an absolute
+ * path of an existing file or folder is taken. Finally VS Code's Explorer
+ * format "code/file-list" (and "text/uri-list"): UTF-8 text with one
+ * file:// URI per line.
  *
  * Quick enough for the UI thread: only the paths are read, the files are not
  * touched.
