@@ -15,6 +15,15 @@
  *   window still follows the clipboard, that one shows the copy; otherwise a
  *   new window opens, slightly offset, to show it.
  *
+ * - saves the clipboard content to a file (File menu, Ctrl+S) and then puts
+ *   that file on the clipboard as Explorer's Copy would, ready to be pasted
+ *   into a folder, a mail or a chat. As with Copy, the window's monitoring
+ *   is switched off, and another window (a new one if needed) shows the file,
+ *   When the clipboard holds files, Save makes a copy instead: Save As for
+ *   one file, a folder to copy into for a folder or several items,
+ * - opens the folder of the files on the clipboard in Explorer, with the
+ *   files selected (File menu, Ctrl+E).
+ *
  * Commands: Monitor clipboard (Ctrl+M), New window (Ctrl+N), Copy (Ctrl+C),
  * Select all (Ctrl+A), Close window (Ctrl+W), Format JSON, XML and CSV
  * (Ctrl+Shift+F), Word wrap (Alt+Z), Minimap, the Language menu, and for
@@ -41,6 +50,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <cstddef>
+#include <filesystem>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -111,6 +121,11 @@ private:
     void RememberViewSettings();
     void SyncCommandState();
     void CopySelection();
+    void SaveClipboardToFile();
+    void SaveClipboardFilesAs(const ClipboardFiles& files);
+    void PutSavedFilesOnClipboard(const std::vector<std::filesystem::path>& paths);
+    void ShowNewClipboardContent();
+    void OpenClipboardFilesFolder();
     void SelectAll();
     void UpdateCodePane();
     [[nodiscard]] bool CodeShown() const noexcept { return m_codeShown; }

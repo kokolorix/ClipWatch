@@ -12,10 +12,16 @@
 #include "Log.h"
 #include "SyntaxHighlighter.h"
 #include <objbase.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
 #include <cwchar>
+#include <filesystem>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -58,6 +64,264 @@ namespace
     };
     static_assert(std::size(kLanguageCommands) == static_cast<std::size_t>(Language::Count),
                   "Every language needs a command in the Language menu");
+
+    /// @brief File extension (without dot) for clipboard text in a language.
+    const wchar_t* TextExtension(Language language, std::wstring_view text) noexcept
+    {
+        switch (language)
+        {
+        case Language::Json:       return L"json";
+        case Language::Xml:        return L"xml";
+        case Language::Html:       return L"html";
+        case Language::Cpp:        return L"cpp";
+        case Language::CSharp:     return L"cs";
+        case Language::JavaScript: return L"js";
+        case Language::Sql:        return L"sql";
+        case Language::PowerShell: return L"ps1";
+        case Language::Python:     return L"py";
+        case Language::Ini:        return L"ini";
+        case Language::Csv:        return text.find(L'\t') != std::wstring_view::npos ? L"tsv" : L"csv";
+        case Language::Dfm:        return L"dfm";
+        case Language::Batch:      return L"cmd";
+        case Language::Markdown:   return L"md";
+        case Language::Yaml:       return L"yaml";
+        case Language::Pascal:     return L"pas";
+        case Language::Css:        return L"css";
+        default:                   return L"txt";
+        }
+    }
+
+    /// @brief Writes a file, replacing an existing one.
+    bool WriteWholeFile(const std::filesystem::path& path, const void* data, std::size_t size)
+    {
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            return false;
+        }
+        const auto* bytes = static_cast<const std::byte*>(data);
+        bool succeeded = true;
+        while (succeeded && size > 0)
+        {
+            const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(size, 1u << 30));
+            DWORD written = 0;
+            succeeded = WriteFile(file, bytes, chunk, &written, nullptr) && written == chunk;
+            bytes += chunk;
+            size -= chunk;
+        }
+        succeeded = CloseHandle(file) && succeeded;
+        if (!succeeded)
+        {
+            // No half written file; the caller still sees the original error.
+            const DWORD error = GetLastError();
+            DeleteFileW(path.c_str());
+            SetLastError(error);
+        }
+        return succeeded;
+    }
+
+    /// Explorer windows opened at most by one Open folder command.
+    constexpr std::size_t kMaxRevealedFolders = 10;
+
+    /**
+     * @brief Opens each folder of @p paths in Explorer with its items selected.
+     *
+     * Items in the same folder share one window; Explorer reuses a window
+     * that already shows the folder.
+     *
+     * @return Number of folders opened.
+     */
+    std::size_t RevealInExplorer(const std::vector<std::filesystem::path>& paths)
+    {
+        // Absolute item IDs, grouped by folder in the order they first occur.
+        std::vector<std::filesystem::path> order;
+        std::map<std::filesystem::path, std::vector<PIDLIST_ABSOLUTE>> groups;
+        for (const auto& path : paths)
+        {
+            PIDLIST_ABSOLUTE item = nullptr;
+            if (FAILED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr)))
+            {
+                LOG_DETAILED_MESSAGE(Warning, L"Open folder: path not found", path.wstring());
+                continue;
+            }
+            const std::filesystem::path folder = path.parent_path();
+            auto [group, added] = groups.try_emplace(folder);
+            if (added)
+            {
+                order.push_back(folder);
+            }
+            group->second.push_back(item);
+        }
+
+        std::size_t opened = 0;
+        for (const auto& folder : order)
+        {
+            std::vector<PIDLIST_ABSOLUTE>& items = groups[folder];
+            if (opened < kMaxRevealedFolders)
+            {
+                // The folder is the first item without its last ID; the
+                // selection is given relative to it.
+                if (PIDLIST_ABSOLUTE folderId = ILClone(items.front()))
+                {
+                    ILRemoveLastID(folderId);
+                    std::vector<PCUITEMID_CHILD> children;
+                    for (PIDLIST_ABSOLUTE item : items)
+                    {
+                        children.push_back(ILFindLastID(item));
+                    }
+                    if (SUCCEEDED(SHOpenFolderAndSelectItems(folderId, static_cast<UINT>(children.size()),
+                                                             children.data(), 0)))
+                    {
+                        ++opened;
+                    }
+                    ILFree(folderId);
+                }
+            }
+            for (PIDLIST_ABSOLUTE item : items)
+            {
+                ILFree(item);
+            }
+        }
+        if (order.size() > kMaxRevealedFolders)
+        {
+            LOG_DETAILED_MESSAGE(Info, L"Open folder: not all folders opened",
+                                 std::to_wstring(order.size()) + L" folders, " +
+                                 std::to_wstring(kMaxRevealedFolders) + L" opened");
+        }
+        return opened;
+    }
+
+    /**
+     * @brief Collects what a shell copy operation created directly in the
+     *        target folder (not the content of copied folders).
+     */
+    class CopyResultSink final : public IFileOperationProgressSink
+    {
+    public:
+        explicit CopyResultSink(std::filesystem::path folder) : m_folder(std::move(folder)) {}
+
+        std::vector<std::filesystem::path> created;  ///< New top level items.
+
+        // Lives on the stack and outlives the operation, so no deletion here.
+        IFACEMETHODIMP QueryInterface(REFIID riid, void** object) override
+        {
+            if (riid == IID_IUnknown || riid == IID_IFileOperationProgressSink)
+            {
+                *object = static_cast<IFileOperationProgressSink*>(this);
+                AddRef();
+                return S_OK;
+            }
+            *object = nullptr;
+            return E_NOINTERFACE;
+        }
+        IFACEMETHODIMP_(ULONG) AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&m_references)); }
+        IFACEMETHODIMP_(ULONG) Release() override { return static_cast<ULONG>(InterlockedDecrement(&m_references)); }
+
+        IFACEMETHODIMP PostCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT result,
+                                    IShellItem* newItem) override
+        {
+            PWSTR rawPath = nullptr;
+            if (SUCCEEDED(result) && newItem != nullptr &&
+                SUCCEEDED(newItem->GetDisplayName(SIGDN_FILESYSPATH, &rawPath)))
+            {
+                std::filesystem::path path(rawPath);
+                CoTaskMemFree(rawPath);
+                if (_wcsicmp(path.parent_path().c_str(), m_folder.c_str()) == 0)
+                {
+                    created.push_back(std::move(path));
+                }
+            }
+            return S_OK;
+        }
+
+        IFACEMETHODIMP StartOperations() override { return S_OK; }
+        IFACEMETHODIMP FinishOperations(HRESULT) override { return S_OK; }
+        IFACEMETHODIMP PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+        IFACEMETHODIMP PostRenameItem(DWORD, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+        IFACEMETHODIMP PreMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+        IFACEMETHODIMP PostMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+        IFACEMETHODIMP PreCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+        IFACEMETHODIMP PreDeleteItem(DWORD, IShellItem*) override { return S_OK; }
+        IFACEMETHODIMP PostDeleteItem(DWORD, IShellItem*, HRESULT, IShellItem*) override { return S_OK; }
+        IFACEMETHODIMP PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+        IFACEMETHODIMP PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT, IShellItem*) override { return S_OK; }
+        IFACEMETHODIMP UpdateProgress(UINT, UINT) override { return S_OK; }
+        IFACEMETHODIMP ResetTimer() override { return S_OK; }
+        IFACEMETHODIMP PauseTimer() override { return S_OK; }
+        IFACEMETHODIMP ResumeTimer() override { return S_OK; }
+
+    private:
+        std::filesystem::path m_folder;
+        LONG m_references = 1;
+    };
+
+    /**
+     * @brief Copies items into a folder with the shell, as Explorer does.
+     *
+     * @param owner   Owner of the progress and conflict dialogs.
+     * @param sources Files or folders to copy.
+     * @param folder  Existing target folder.
+     * @param newName Name of the copy, for a single item already confirmed
+     *                by a Save dialog (replaces without asking); empty to
+     *                keep the names and let the shell ask about conflicts.
+     * @return Paths of the created items; empty if nothing was copied.
+     */
+    std::vector<std::filesystem::path> ShellCopy(HWND owner, const std::vector<std::filesystem::path>& sources,
+                                                 const std::filesystem::path& folder, const std::wstring& newName)
+    {
+        using Microsoft::WRL::ComPtr;
+
+        CopyResultSink sink(folder);  // declared first: outlives the operation
+        ComPtr<IFileOperation> operation;
+        ComPtr<IShellItem> target;
+        if (FAILED(CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&operation))) ||
+            FAILED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&target))))
+        {
+            LOG_DETAILED_MESSAGE(Error, L"Shell copy could not be prepared", folder.wstring());
+            return {};
+        }
+
+        operation->SetOwnerWindow(owner);
+        DWORD flags = FOF_NOCONFIRMMKDIR | FOFX_NOMINIMIZEBOX;
+        if (!newName.empty())
+        {
+            flags |= FOF_NOCONFIRMATION;  // the Save dialog asked already
+        }
+        operation->SetOperationFlags(flags);
+
+        DWORD cookie = 0;
+        operation->Advise(&sink, &cookie);
+        for (const auto& source : sources)
+        {
+            ComPtr<IShellItem> item;
+            if (FAILED(SHCreateItemFromParsingName(source.c_str(), nullptr, IID_PPV_ARGS(&item))) ||
+                FAILED(operation->CopyItem(item.Get(), target.Get(), newName.empty() ? nullptr : newName.c_str(),
+                                           nullptr)))
+            {
+                LOG_DETAILED_MESSAGE(Warning, L"Shell copy: item skipped", source.wstring());
+            }
+        }
+
+        const HRESULT result = operation->PerformOperations();
+        operation->Unadvise(cookie);
+        if (FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        {
+            LOG_DETAILED_MESSAGE(Warning, L"Shell copy failed", L"HRESULT " + std::to_wstring(result));
+        }
+        return std::move(sink.created);
+    }
+
+    /// @brief Suggested file name, e.g. "Clipboard 2026-10-12 11-48-05".
+    std::wstring DefaultClipboardFileName()
+    {
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        wchar_t name[64]{};
+        swprintf_s(name, L"Clipboard %04u-%02u-%02u %02u-%02u-%02u", now.wYear, now.wMonth, now.wDay,
+                   now.wHour, now.wMinute, now.wSecond);
+        return name;
+    }
 
     /// The language of a Language menu command, @c std::nullopt for another command.
     std::optional<Language> LanguageFromCommand(UINT command) noexcept
@@ -907,9 +1171,14 @@ void MainWindow::CopySelection()
                                        : std::to_wstring(image.Size().cx) + L" x " +
                                          std::to_wstring(image.Size().cy) + L" pixels");
 
-    // Another window that follows the clipboard shows the copy anyway; only
-    // without one a new window is opened. It reads the clipboard while it is
-    // created, so it shows the copied part right away.
+    ShowNewClipboardContent();
+}
+
+void MainWindow::ShowNewClipboardContent()
+{
+    // Another window that follows the clipboard shows the change anyway;
+    // only without one a new window is opened. It reads the clipboard while
+    // it is created, so it shows the new content right away.
     if (MainWindow* viewer = FindMonitoringWindow(this))
     {
         HWND other = viewer->m_hwnd;
@@ -917,13 +1186,295 @@ void MainWindow::CopySelection()
         {
             ShowWindow(other, SW_SHOWNOACTIVATE);
         }
-        // In front, but the focus stays here, where the user is selecting.
+        // In front, but the focus stays here, where the user is working.
         SetWindowPos(other, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         SetWindowPos(m_hwnd, other, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         SetWindowPos(other, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return;
     }
     CreateNear(m_hwnd);
+}
+
+void MainWindow::SaveClipboardToFile()
+{
+    // A copy, so the clipboard is not held open while the dialog is shown.
+    if (!OpenClipboard(m_hwnd))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"Clipboard could not be opened for saving", DescribeClipboardBlocker());
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    ClipboardFiles files = GetClipboardFiles();
+    const ClipboardFileContent content = files.Empty() ? GetClipboardFileContent() : ClipboardFileContent();
+    CloseClipboard();
+
+    // Files copied in Explorer (or saved here before) are saved as copies.
+    if (!files.Empty())
+    {
+        SaveClipboardFilesAs(files);
+        return;
+    }
+
+    if (content.Empty())
+    {
+        LOG_MESSAGE(Info, L"Save clipboard: no text or image to save");
+        MessageBeep(MB_OK);
+        return;
+    }
+
+    // One file type per form the content can be saved in; the first one is
+    // the default. The text is offered with the extension of its language,
+    // as the Language menu sets or detection finds it.
+    enum class Kind { Text, Png, Bitmap };
+    struct Choice
+    {
+        Kind         kind;
+        std::wstring name;
+        std::wstring spec;
+    };
+    std::vector<Choice> choices;
+    if (!content.text.empty())
+    {
+        const std::optional<Language> chosen = m_content != nullptr ? m_content->LanguageOverride() : std::nullopt;
+        const Language language = chosen ? *chosen : DetectLanguage(content.text);
+        const std::wstring extension = TextExtension(language, content.text);
+        if (extension != L"txt")
+        {
+            choices.push_back({ Kind::Text, std::wstring(LanguageName(language)) + L" (*." + extension + L")",
+                                L"*." + extension });
+        }
+        choices.push_back({ Kind::Text, L"Text (*.txt)", L"*.txt" });
+    }
+    if (!content.png.empty())
+    {
+        choices.push_back({ Kind::Png, L"PNG image (*.png)", L"*.png" });
+    }
+    if (!content.bitmap.empty())
+    {
+        choices.push_back({ Kind::Bitmap, L"Bitmap (*.bmp)", L"*.bmp" });
+    }
+
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IFileSaveDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+    {
+        LOG_MESSAGE(Error, L"Save clipboard: file dialog could not be created");
+        MessageBeep(MB_ICONERROR);
+        return;
+    }
+
+    std::vector<COMDLG_FILTERSPEC> specs;
+    for (const Choice& choice : choices)
+    {
+        specs.push_back({ choice.name.c_str(), choice.spec.c_str() });
+    }
+    dialog->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
+    dialog->SetFileTypeIndex(1);
+    // Follows the chosen file type, as long as the user types no extension.
+    dialog->SetDefaultExtension(choices.front().spec.c_str() + 2);
+    dialog->SetFileName(DefaultClipboardFileName().c_str());
+    dialog->SetTitle(L"Save clipboard to file");
+    DWORD options = 0;
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
+
+    if (FAILED(dialog->Show(m_hwnd)))
+    {
+        return;  // cancelled
+    }
+
+    UINT typeIndex = 1;
+    dialog->GetFileTypeIndex(&typeIndex);
+    const Kind kind = choices[std::clamp<std::size_t>(typeIndex, 1, choices.size()) - 1].kind;
+
+    ComPtr<IShellItem> item;
+    PWSTR rawPath = nullptr;
+    if (FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath)))
+    {
+        LOG_MESSAGE(Error, L"Save clipboard: no file system path chosen");
+        MessageBeep(MB_ICONERROR);
+        return;
+    }
+    const std::filesystem::path path(rawPath);
+    CoTaskMemFree(rawPath);
+
+    bool written = false;
+    switch (kind)
+    {
+    case Kind::Text:
+    {
+        const std::string utf8 = ToUtf8(content.text);  // CodeStyles.h; no byte order mark
+        written = WriteWholeFile(path, utf8.data(), utf8.size());
+        break;
+    }
+    case Kind::Png:
+        written = WriteWholeFile(path, content.png.data(), content.png.size());
+        break;
+    case Kind::Bitmap:
+        written = WriteWholeFile(path, content.bitmap.data(), content.bitmap.size());
+        break;
+    }
+    if (!written)
+    {
+        LOG_DETAILED_MESSAGE(Error, L"Clipboard could not be saved",
+                             path.wstring() + L", error " + std::to_wstring(GetLastError()));
+        MessageBoxW(m_hwnd, (L"The file could not be written:\n" + path.wstring()).c_str(),
+                    L"Save clipboard to file", MB_OK | MB_ICONERROR);
+        return;
+    }
+    LOG_DETAILED_MESSAGE(Info, L"Clipboard saved", path.wstring());
+    PutSavedFilesOnClipboard({ path });
+}
+
+void MainWindow::PutSavedFilesOnClipboard(const std::vector<std::filesystem::path>& paths)
+{
+    // The files go on the clipboard, as if copied in Explorer. As with Copy,
+    // this window keeps showing what was saved, and another window, a new
+    // one if none follows the clipboard, shows the files.
+    SetMonitoring(false);
+    if (!SetClipboardFiles(m_hwnd, paths))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"Saved files could not be copied to the clipboard",
+                             DescribeClipboardBlocker());
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    LOG_DETAILED_MESSAGE(Info, L"Saved files copied to the clipboard",
+                         std::to_wstring(paths.size()) + L" item(s), first: " + paths.front().wstring());
+    ShowNewClipboardContent();
+}
+
+void MainWindow::SaveClipboardFilesAs(const ClipboardFiles& files)
+{
+    using Microsoft::WRL::ComPtr;
+
+    // One file: a Save As dialog, starting in its folder with its name.
+    // A folder or several items: a folder is picked and all are copied there.
+    std::error_code error;
+    const bool single = files.paths.size() == 1 && !std::filesystem::is_directory(files.paths.front(), error);
+
+    std::filesystem::path destination;  // Target file (single) or folder.
+    if (single)
+    {
+        const std::filesystem::path& source = files.paths.front();
+        const std::wstring extension = source.extension().wstring();  // with dot, may be empty
+
+        ComPtr<IFileSaveDialog> dialog;
+        if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+        {
+            LOG_MESSAGE(Error, L"Save as: file dialog could not be created");
+            MessageBeep(MB_ICONERROR);
+            return;
+        }
+
+        const std::wstring typeName = extension.empty() ? std::wstring() : extension.substr(1) + L" file (*" + extension + L")";
+        const std::wstring typeSpec = L"*" + extension;
+        std::vector<COMDLG_FILTERSPEC> specs;
+        if (!extension.empty())
+        {
+            specs.push_back({ typeName.c_str(), typeSpec.c_str() });
+            dialog->SetDefaultExtension(extension.c_str() + 1);
+        }
+        specs.push_back({ L"All files (*.*)", L"*.*" });
+        dialog->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
+        dialog->SetFileTypeIndex(1);
+        dialog->SetFileName(source.filename().c_str());
+        dialog->SetTitle(L"Save copied file as");
+        ComPtr<IShellItem> folder;
+        if (SUCCEEDED(SHCreateItemFromParsingName(source.parent_path().c_str(), nullptr, IID_PPV_ARGS(&folder))))
+        {
+            dialog->SetFolder(folder.Get());
+        }
+        DWORD options = 0;
+        dialog->GetOptions(&options);
+        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
+
+        ComPtr<IShellItem> item;
+        PWSTR rawPath = nullptr;
+        if (FAILED(dialog->Show(m_hwnd)) || FAILED(dialog->GetResult(&item)) ||
+            FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath)))
+        {
+            return;  // cancelled
+        }
+        destination = rawPath;
+        CoTaskMemFree(rawPath);
+
+        if (std::filesystem::equivalent(source, destination, error))
+        {
+            LOG_DETAILED_MESSAGE(Info, L"Save as: target is the source itself", destination.wstring());
+            MessageBeep(MB_OK);
+            return;
+        }
+    }
+    else
+    {
+        ComPtr<IFileOpenDialog> dialog;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+        {
+            LOG_MESSAGE(Error, L"Save as: folder dialog could not be created");
+            MessageBeep(MB_ICONERROR);
+            return;
+        }
+        dialog->SetTitle((L"Copy " + std::to_wstring(files.paths.size()) +
+                          (files.paths.size() == 1 ? L" item" : L" items") + L" to folder").c_str());
+        dialog->SetOkButtonLabel(L"Copy here");
+        DWORD options = 0;
+        dialog->GetOptions(&options);
+        dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+
+        ComPtr<IShellItem> item;
+        PWSTR rawPath = nullptr;
+        if (FAILED(dialog->Show(m_hwnd)) || FAILED(dialog->GetResult(&item)) ||
+            FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath)))
+        {
+            return;  // cancelled
+        }
+        destination = rawPath;
+        CoTaskMemFree(rawPath);
+    }
+
+    // The shell copies, as Explorer does: progress for large files, and for
+    // a folder target its questions about name conflicts.
+    const std::filesystem::path targetFolder = single ? destination.parent_path() : destination;
+    const std::vector<std::filesystem::path> created =
+        ShellCopy(m_hwnd, files.paths, targetFolder, single ? destination.filename().wstring() : std::wstring());
+    if (created.empty())
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"Save as: nothing copied", destination.wstring());
+        return;
+    }
+    LOG_DETAILED_MESSAGE(Info, L"Copied files saved",
+                         std::to_wstring(created.size()) + L" item(s) to " + targetFolder.wstring());
+    PutSavedFilesOnClipboard(created);
+}
+
+void MainWindow::OpenClipboardFilesFolder()
+{
+    // The clipboard itself, not what this window shows: after Save, this
+    // window still shows the source while the clipboard holds the file.
+    if (!OpenClipboard(m_hwnd))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"Open folder: clipboard could not be opened", DescribeClipboardBlocker());
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    ClipboardFiles files = GetClipboardFiles();
+    CloseClipboard();
+
+    if (files.Empty())
+    {
+        LOG_MESSAGE(Info, L"Open folder: no files on the clipboard");
+        MessageBeep(MB_OK);
+        return;
+    }
+
+    LOG_DETAILED_MESSAGE(Info, L"Open folder of clipboard files",
+                         std::to_wstring(files.paths.size()) + L" item(s), first: " +
+                         files.paths.front().wstring());
+    if (RevealInExplorer(files.paths) == 0)
+    {
+        MessageBeep(MB_ICONWARNING);
+    }
 }
 
 void MainWindow::SelectAll()
@@ -962,7 +1513,8 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
         return false;
     }
 
-    LOG_DETAILED_MESSAGE(Debug, L"Clipboard formats", ListClipboardFormats());
+    const std::wstring formats = ListClipboardFormats();
+    LOG_DETAILED_MESSAGE(Debug, L"Clipboard formats", formats);
 
     std::vector<ContentBlock> blocks;
 
@@ -991,6 +1543,25 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
 
     CloseClipboard();
 
+    // Entries without a local file: at least say what they are. Before the
+    // file section, which the inspection results replace.
+    if (!files.unresolved.empty())
+    {
+        std::wstring note = std::wstring(L"Items without a local file (") + files.source + L"):";
+        for (const std::wstring& projref : files.unresolved)
+        {
+            note += L"\n" + projref;
+        }
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, std::move(note)));
+    }
+    // Something is there, but nothing ClipWatch understands: name the formats,
+    // so an empty window does not look like an empty clipboard.
+    if (blocks.empty() && files.Empty() && formats != L"(empty)")
+    {
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note,
+                                                L"No text, image or files ClipWatch can show.\n"
+                                                L"Formats on the clipboard: " + formats));
+    }
     m_fileBlocksStart = blocks.size();
 
     if (files.Empty())
@@ -1002,8 +1573,8 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     else
     {
         LOG_DETAILED_MESSAGE(Info, L"Clipboard files",
-                             std::to_wstring(files.paths.size()) + L" item(s), first: " +
-                             files.paths.front().wstring());
+                             std::to_wstring(files.paths.size()) + L" item(s) from " + files.source +
+                             L", first: " + files.paths.front().wstring());
         blocks.push_back(ContentBlock::MakeText(
             ContentBlock::Style::Note,
             L"Reading " + std::to_wstring(files.paths.size()) +
@@ -1134,6 +1705,12 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_COPY:
         CopySelection();
+        break;
+    case IDM_SAVE_CLIPBOARD:
+        SaveClipboardToFile();
+        break;
+    case IDM_OPEN_FOLDER:
+        OpenClipboardFilesFolder();
         break;
     case IDM_SELECT_ALL:
         SelectAll();
@@ -1333,6 +1910,25 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         }
         SyncCommandState();
         return 0;
+
+    case WM_INITMENUPOPUP:
+        // Also sent before an accelerator is translated, so Ctrl+E sees the
+        // current state; checking the format does not open the clipboard.
+    {
+        const bool files = ClipboardHasFiles();
+        HMENU menu = GetMenu(m_hwnd);
+        EnableMenuItem(menu, IDM_OPEN_FOLDER, MF_BYCOMMAND | (files ? MF_ENABLED : MF_GRAYED));
+
+        // With files on the clipboard, Save makes copies of them.
+        wchar_t saveText[] = L"&Save clipboard to file...\tCtrl+S";
+        wchar_t saveFilesText[] = L"&Save copied file(s) as...\tCtrl+S";
+        MENUITEMINFOW item{};
+        item.cbSize = sizeof(item);
+        item.fMask = MIIM_STRING;
+        item.dwTypeData = files ? saveFilesText : saveText;
+        SetMenuItemInfoW(menu, IDM_SAVE_CLIPBOARD, FALSE, &item);
+        return 0;
+    }
 
     case WM_CLIPBOARDUPDATE:
         if (m_monitoring)
