@@ -78,6 +78,12 @@
 #define IDM_LANGUAGE_PASCAL		32813
 #define IDM_LANGUAGE_CSS		32814
 
+// File: save the clipboard content to a file
+#define IDM_SAVE_CLIPBOARD		32815
+
+// File: open the folder of the files on the clipboard
+#define IDM_OPEN_FOLDER			32816
+
 // About dialog controls
 #define IDC_ABOUT_VERSION		1000
 #define IDC_ABOUT_COMMIT		1001
@@ -100,7 +106,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	129
-#define _APS_NEXT_COMMAND_VALUE		32815
+#define _APS_NEXT_COMMAND_VALUE		32817
 #define _APS_NEXT_CONTROL_VALUE		1008
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
