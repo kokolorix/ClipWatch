@@ -7,8 +7,12 @@
 
 #include "ClipboardImage.h"
 #include <windows.h>
+#include <cstddef>
+#include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /**
  * @brief Retrieves the text content of the clipboard, which must be open.
@@ -56,3 +60,41 @@ bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage
  * @return @c true on success; otherwise @c false.
  */
 bool SetClipboardTextContent(HWND hWnd, std::wstring_view text);
+
+/**
+ * @brief Clipboard content in the form it can be written to a file.
+ *
+ * A copy, so the clipboard does not have to stay open while the user picks
+ * a file name.
+ */
+struct ClipboardFileContent
+{
+    std::wstring           text;    ///< @c CF_UNICODETEXT; empty if none.
+    std::vector<std::byte> png;     ///< The "PNG" / "image/png" data as the source stored it.
+    std::vector<std::byte> bitmap;  ///< @c CF_DIB as a complete .bmp file.
+
+    /// @brief Returns @c true if nothing can be saved.
+    [[nodiscard]] bool Empty() const noexcept { return text.empty() && png.empty() && bitmap.empty(); }
+};
+
+/**
+ * @brief Copies the savable content of the clipboard, which must be open.
+ *
+ * @return Text, PNG and bitmap data, each empty if unavailable.
+ */
+[[nodiscard]] ClipboardFileContent GetClipboardFileContent();
+
+/**
+ * @brief Puts files on the clipboard the way Explorer's Copy does.
+ *
+ * The formats come from the shell's own data object for the items
+ * (@c CF_HDROP, "Shell IDList Array", "FileNameW", ...), plus
+ * "Preferred DropEffect" = @c DROPEFFECT_COPY, so pasting in Explorer
+ * copies rather than moves. If the shell cannot provide a data object, a
+ * plain @c CF_HDROP is placed instead. COM must be initialized.
+ *
+ * @param hWnd  Window that becomes the clipboard owner.
+ * @param paths Absolute paths of existing files or folders.
+ * @return @c true if the files were placed.
+ */
+bool SetClipboardFiles(HWND hWnd, std::span<const std::filesystem::path> paths);

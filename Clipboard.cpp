@@ -5,6 +5,12 @@
 
 #include "pch.h"
 #include "Clipboard.h"
+#include <oleidl.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <utility>
 
@@ -69,6 +75,209 @@ namespace
             return false;
         }
         return true;
+    }
+
+    /// @brief Copies a global memory block into a byte vector.
+    std::vector<std::byte> CopyBlock(HANDLE data)
+    {
+        std::vector<std::byte> bytes;
+        if (data == nullptr)
+        {
+            return bytes;
+        }
+        const SIZE_T size = GlobalSize(data);
+        if (const void* source = GlobalLock(data))
+        {
+            bytes.resize(size);
+            std::memcpy(bytes.data(), source, size);
+            GlobalUnlock(data);
+        }
+        return bytes;
+    }
+
+    /// @brief Copies a byte range into a new movable global block.
+    HGLOBAL CreateBlock(const void* data, SIZE_T size)
+    {
+        HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size);
+        if (memory == nullptr)
+        {
+            return nullptr;
+        }
+        void* target = GlobalLock(memory);
+        if (target == nullptr)
+        {
+            GlobalFree(memory);
+            return nullptr;
+        }
+        std::memcpy(target, data, size);
+        GlobalUnlock(memory);
+        return memory;
+    }
+
+    /**
+     * @brief Prefixes a packed DIB with a file header, giving a .bmp file.
+     *
+     * The pixels start after the header, the colour masks and the colour
+     * table; their sizes depend on the header version and compression.
+     */
+    std::vector<std::byte> PackedDibToBmpFile(const std::vector<std::byte>& dib)
+    {
+        if (dib.size() < sizeof(BITMAPINFOHEADER))
+        {
+            return {};
+        }
+        BITMAPINFOHEADER header{};
+        std::memcpy(&header, dib.data(), sizeof(header));
+        if (header.biSize < sizeof(BITMAPINFOHEADER) || header.biSize > dib.size())
+        {
+            return {};
+        }
+
+        std::size_t offset = header.biSize;
+        // Only the version 1 header is followed by separate colour masks.
+        if (header.biSize == sizeof(BITMAPINFOHEADER))
+        {
+            if (header.biCompression == BI_BITFIELDS)
+            {
+                offset += 3 * sizeof(DWORD);
+            }
+            else if (header.biCompression == 6 /* BI_ALPHABITFIELDS */)
+            {
+                offset += 4 * sizeof(DWORD);
+            }
+        }
+        std::size_t colours = header.biClrUsed;
+        if (colours == 0 && header.biBitCount <= 8)
+        {
+            colours = std::size_t{ 1 } << header.biBitCount;
+        }
+        offset += colours * sizeof(RGBQUAD);
+        if (offset > dib.size())
+        {
+            return {};
+        }
+
+        BITMAPFILEHEADER file{};
+        file.bfType = 0x4D42;  // "BM"
+        file.bfSize = static_cast<DWORD>(sizeof(file) + dib.size());
+        file.bfOffBits = static_cast<DWORD>(sizeof(file) + offset);
+
+        std::vector<std::byte> bmp(sizeof(file) + dib.size());
+        std::memcpy(bmp.data(), &file, sizeof(file));
+        std::memcpy(bmp.data() + sizeof(file), dib.data(), dib.size());
+        return bmp;
+    }
+
+    /// @brief A clipboard format with the data to place for it.
+    struct FormatBlock
+    {
+        UINT    format = 0;
+        HGLOBAL memory = nullptr;
+    };
+
+    /**
+     * @brief Renders every @c HGLOBAL format of the shell's data object for
+     *        the items, as Explorer would put them on the clipboard.
+     */
+    std::vector<FormatBlock> RenderShellDataObject(std::span<const std::filesystem::path> paths)
+    {
+        using Microsoft::WRL::ComPtr;
+
+        // Const items, as SHCreateShellItemArrayFromIDLists takes them.
+        std::vector<PCIDLIST_ABSOLUTE> items;
+        for (const auto& path : paths)
+        {
+            PIDLIST_ABSOLUTE item = nullptr;
+            if (FAILED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr)))
+            {
+                break;
+            }
+            items.push_back(item);
+        }
+
+        std::vector<FormatBlock> blocks;
+        ComPtr<IShellItemArray> array;
+        ComPtr<IDataObject> dataObject;
+        ComPtr<IEnumFORMATETC> formats;
+        if (items.size() == paths.size() &&
+            SUCCEEDED(SHCreateShellItemArrayFromIDLists(static_cast<UINT>(items.size()),
+                                                        items.data(),
+                                                        &array)) &&
+            SUCCEEDED(array->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&dataObject))) &&
+            SUCCEEDED(dataObject->EnumFormatEtc(DATADIR_GET, &formats)))
+        {
+            FORMATETC format{};
+            while (formats->Next(1, &format, nullptr) == S_OK)
+            {
+                if (format.ptd != nullptr)
+                {
+                    CoTaskMemFree(format.ptd);
+                    format.ptd = nullptr;
+                }
+                if ((format.tymed & TYMED_HGLOBAL) == 0 || format.dwAspect != DVASPECT_CONTENT)
+                {
+                    continue;
+                }
+                format.tymed = TYMED_HGLOBAL;
+                format.lindex = -1;
+
+                STGMEDIUM medium{};
+                if (FAILED(dataObject->GetData(&format, &medium)))
+                {
+                    continue;
+                }
+                // The medium belongs to the data object; the clipboard gets a copy.
+                if (medium.tymed == TYMED_HGLOBAL && medium.hGlobal != nullptr)
+                {
+                    if (const void* source = GlobalLock(medium.hGlobal))
+                    {
+                        if (HGLOBAL copy = CreateBlock(source, GlobalSize(medium.hGlobal)))
+                        {
+                            blocks.push_back({ format.cfFormat, copy });
+                        }
+                        GlobalUnlock(medium.hGlobal);
+                    }
+                }
+                ReleaseStgMedium(&medium);
+            }
+        }
+
+        for (PCIDLIST_ABSOLUTE item : items)
+        {
+            CoTaskMemFree(const_cast<PIDLIST_ABSOLUTE>(item));
+        }
+        return blocks;
+    }
+
+    /// @brief Builds a plain @c CF_HDROP block: DROPFILES and a double zero terminated path list.
+    HGLOBAL CreateDropFiles(std::span<const std::filesystem::path> paths)
+    {
+        std::wstring list;
+        for (const auto& path : paths)
+        {
+            list += path.wstring();
+            list += L'\0';
+        }
+        list += L'\0';
+
+        const SIZE_T size = sizeof(DROPFILES) + list.size() * sizeof(wchar_t);
+        HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size);
+        if (memory == nullptr)
+        {
+            return nullptr;
+        }
+        auto* drop = static_cast<DROPFILES*>(GlobalLock(memory));
+        if (drop == nullptr)
+        {
+            GlobalFree(memory);
+            return nullptr;
+        }
+        drop->pFiles = sizeof(DROPFILES);
+        drop->fWide = TRUE;
+        std::memcpy(reinterpret_cast<std::byte*>(drop) + sizeof(DROPFILES), list.data(),
+                    list.size() * sizeof(wchar_t));
+        GlobalUnlock(memory);
+        return memory;
     }
 }
 
@@ -191,4 +400,88 @@ bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage
 bool SetClipboardTextContent(HWND hWnd, std::wstring_view text)
 {
     return SetClipboardContent(hWnd, text, nullptr);
+}
+
+ClipboardFileContent GetClipboardFileContent()
+{
+    ClipboardFileContent content;
+    content.text = GetClipboardTextContent();
+
+    // As ClipboardImage::FromClipboard: the PNG formats keep transparency.
+    static const UINT pngFormat = RegisterClipboardFormatW(L"PNG");
+    static const UINT mimePngFormat = RegisterClipboardFormatW(L"image/png");
+    for (const UINT format : { pngFormat, mimePngFormat })
+    {
+        if (content.png.empty() && format != 0 && IsClipboardFormatAvailable(format))
+        {
+            content.png = CopyBlock(GetClipboardData(format));
+        }
+    }
+
+    if (IsClipboardFormatAvailable(CF_DIB))
+    {
+        content.bitmap = PackedDibToBmpFile(CopyBlock(GetClipboardData(CF_DIB)));
+    }
+    return content;
+}
+
+bool SetClipboardFiles(HWND hWnd, std::span<const std::filesystem::path> paths)
+{
+    if (paths.empty())
+    {
+        return false;
+    }
+
+    // Rendered before the clipboard is opened: the shell may take a moment.
+    std::vector<FormatBlock> blocks = RenderShellDataObject(paths);
+    const bool hasDrop = std::any_of(blocks.begin(), blocks.end(),
+                                     [](const FormatBlock& block) { return block.format == CF_HDROP; });
+    if (!hasDrop)
+    {
+        blocks.push_back({ CF_HDROP, CreateDropFiles(paths) });
+    }
+
+    // Explorer marks Copy with this; without it, a paste may move the files.
+    static const UINT dropEffectFormat = RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
+    const DWORD dropEffect = DROPEFFECT_COPY;
+    std::erase_if(blocks, [](const FormatBlock& block)
+    {
+        if (block.format == dropEffectFormat)
+        {
+            GlobalFree(block.memory);
+            return true;
+        }
+        return false;
+    });
+    blocks.push_back({ dropEffectFormat, CreateBlock(&dropEffect, sizeof(dropEffect)) });
+
+    if (!OpenClipboardWithRetry(hWnd))
+    {
+        for (const FormatBlock& block : blocks)
+        {
+            if (block.memory != nullptr)
+            {
+                GlobalFree(block.memory);
+            }
+        }
+        return false;
+    }
+
+    bool succeeded = EmptyClipboard() != FALSE;
+    for (const FormatBlock& block : blocks)
+    {
+        // Place frees the block itself if it fails; the drop list must be there.
+        const bool placed = succeeded && Place(block.format, block.memory);
+        if (!succeeded && block.memory != nullptr)
+        {
+            GlobalFree(block.memory);
+        }
+        if (block.format == CF_HDROP && !placed)
+        {
+            succeeded = false;
+        }
+    }
+
+    CloseClipboard();
+    return succeeded;
 }
