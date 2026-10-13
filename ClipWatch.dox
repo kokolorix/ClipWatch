@@ -50,6 +50,13 @@ PROJECT_NAME           = ClipWatch
 
 PROJECT_NUMBER         = "1.0.0.41 - master: 0152404 (dirty)"
 
+# Overrides PROJECT_NUMBER with the build the documentation describes - the
+# later assignment wins. Version.doxyfile is written by Tools/GenerateVersion.ps1
+# in the pre-build step and is not under version control. Keep this line below
+# PROJECT_NUMBER, and check it is still here after saving with Doxywizard.
+
+@INCLUDE               = Version.doxyfile
+
 # Using the PROJECT_BRIEF tag one can provide an optional one line description
 # for a project that appears at the top of each page and should give viewers a
 # quick idea about the purpose of the project. Keep the description short.
