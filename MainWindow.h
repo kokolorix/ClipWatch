@@ -38,7 +38,10 @@
  * All windows can be hidden and shown again together (HideAll, ShowAll),
  * which the tray icon does (TrayIcon.h).
  *
- * Format, Word wrap, Minimap, the folded levels, the toolbar labels and the
+ * View > Theme switches between light and dark, or follows the Windows app
+ * mode, also while running (Theme.h).
+ *
+ * Format, Word wrap, Minimap, the folded levels, the toolbar labels, the theme and the
  * zoom (also when changed with Ctrl+wheel) are remembered: each change is saved to the settings file at once, and new
  * windows start with the last choice.
  */
@@ -114,6 +117,20 @@ private:
     void LayoutChildren();
     void CreateToolbar();
     void ApplyToolbarLabels();
+    void UpdateToolbarImages();
+
+    /**
+     * @brief Applies the current Theme to this window.
+     *
+     * @param switched @c false right after creation (only frame, scroll bars
+     *                 and tooltips need it); @c true after a switch between
+     *                 light and dark, which also restyles the code view, the
+     *                 toolbar glyphs and re-reads the clipboard.
+     */
+    void ApplyTheme(bool switched);
+
+    /// @brief ApplyTheme(true) for every window.
+    static void ApplyThemeToAll();
     void SetFoldedLevels(unsigned levels);
     void UpdateTitle();
 

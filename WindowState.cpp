@@ -136,6 +136,8 @@ ViewSettings LoadViewSettings()
         settings.miniMap    = document.value.GetBoolean("view.miniMap", settings.miniMap);
         settings.toolbarLabels = document.value.GetBoolean("view.toolbarLabels", settings.toolbarLabels);
         settings.zoom       = document.value.GetInt("view.zoom", settings.zoom);
+        settings.theme      = Theme::ModeFromName(document.value.GetString("view.theme", Theme::ModeName(settings.theme)),
+                                                  settings.theme);
 
         // A list of level numbers, readable in the file: [ 2, 3 ].
         if (const Json::Value* levels = document.value.FindPath("view.foldedLevels"))
@@ -184,6 +186,7 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("miniMap", settings.miniMap);
     view->Set("toolbarLabels", settings.toolbarLabels);
     view->Set("zoom", settings.zoom);
+    view->Set("theme", Theme::ModeName(settings.theme));
 
     Json::Value::Array levels;
     for (int level = 1; level <= 31; ++level)

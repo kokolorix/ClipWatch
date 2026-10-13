@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "CodeWindow.h"
 #include "Resource.h"
+#include "Theme.h"
 #include <commctrl.h>
 #include <algorithm>
 #include <cwchar>
@@ -150,6 +151,8 @@ bool CodeWindow::OnCreate()
     m_miniMap = Sci(miniMap);
     ConfigureEditor(m_editor, PointSize());
     ConfigureMiniMap(m_miniMap, PointSize());
+    Theme::ApplyToControl(editor);  // scroll bars
+    Theme::ApplyToControl(miniMap);
 
     // Keeps the found match a few lines away from the edge.
     m_editor(SCI_SETVISIBLEPOLICY, VISIBLE_SLOP | VISIBLE_STRICT, 4);
@@ -248,6 +251,39 @@ void CodeWindow::CreateFindBar()
         info.lpszText = const_cast<LPWSTR>(text);
         SendMessageW(m_findTips, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
     }
+    ApplyFindBarTheme();
+}
+
+void CodeWindow::ApplyFindBarTheme()
+{
+    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext, kIdStatus, kIdClose })
+    {
+        Theme::ApplyToControl(GetDlgItem(m_hwnd, id));
+    }
+    Theme::ApplyToControl(m_findTips);
+}
+
+void CodeWindow::ApplyTheme()
+{
+    // ApplyLanguage resets all styles to the theme's default colours.
+    const int pointSize = PointSize();
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        ApplyLanguage(*sci, m_language, pointSize);
+        if (m_language == Language::Csv && !m_runs.empty())
+        {
+            StyleFromRuns(*sci, m_text, m_runs);
+        }
+        Theme::ApplyToControl(sci->Window());  // scroll bars
+    }
+    ApplyEditorColours(m_editor);
+    ApplyMiniMapColours(m_miniMap);
+    ApplyFindBarTheme();
+
+    ApplyFoldedLevels();  // the lexer starts unfolded again
+    m_viewFirst = m_viewLast = -1;
+    UpdateMiniMapView();
+    RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
 void CodeWindow::ShowFindControls(bool show)
@@ -341,6 +377,14 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
 
     m_text = text;
     m_language = language;
+    if (language == Language::Csv)
+    {
+        m_runs = runs;
+    }
+    else
+    {
+        m_runs.clear();
+    }
     m_matches.clear();
     m_current = kNoMatch;
 
@@ -397,9 +441,7 @@ void CodeWindow::UpdateFonts()
         ApplyLanguage(*sci, m_language, pointSize);
         if (m_language == Language::Csv)
         {
-            // The runs are gone; the plain text is still correct.
-            (*sci)(SCI_STARTSTYLING, 0, 0);
-            (*sci)(SCI_SETSTYLING, static_cast<uptr_t>((*sci)(SCI_GETLENGTH)), 0);
+            StyleFromRuns(*sci, m_text, m_runs);
         }
     }
     CreateFindBar();
@@ -1209,12 +1251,29 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if (reinterpret_cast<HWND>(lParam) == m_findStatus)
         {
             HDC hdc = reinterpret_cast<HDC>(wParam);
+            const Palette& colours = Theme::Colors();
             const bool problem = m_invalidRegex || (m_matches.empty() && GetWindowTextLengthW(m_findEdit) > 0);
-            SetTextColor(hdc, problem ? RGB(192, 0, 0) : GetSysColor(COLOR_BTNTEXT));
-            SetBkColor(hdc, GetSysColor(COLOR_BTNFACE));
-            return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+            SetTextColor(hdc, problem ? colours.error : colours.faceText);
+            SetBkColor(hdc, colours.face);
+            return reinterpret_cast<LRESULT>(Theme::Brush(colours.face));
+        }
+        [[fallthrough]];
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORBTN:
+        if (LRESULT brush = 0; Theme::HandleCtlColor(message, wParam, brush))
+        {
+            return brush;
         }
         break;
+
+    case WM_ERASEBKGND:
+    {
+        // The search bar; the class brush is the light system colour.
+        RECT client{};
+        GetClientRect(m_hwnd, &client);
+        FillRect(reinterpret_cast<HDC>(wParam), &client, Theme::Brush(Theme::Colors().face));
+        return 1;
+    }
 
     default:
         break;

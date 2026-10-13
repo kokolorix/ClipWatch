@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "ContentView.h"
 #include "Formatter.h"
+#include "Theme.h"
 #include <algorithm>
 #include <climits>
 #include <cwctype>
@@ -1179,8 +1180,9 @@ void ContentView::PaintLine(HDC hdc, std::size_t block, const Placement& place, 
     }
 
     RECT highlight{ left + x0, top, left + x1, top + place.lineHeight };
-    FillRect(hdc, &highlight, GetSysColorBrush(active ? COLOR_HIGHLIGHT : COLOR_BTNFACE));
-    SetTextColor(hdc, GetSysColor(active ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT));
+    const Palette& colours = Theme::Colors();
+    FillRect(hdc, &highlight, Theme::Brush(active ? colours.selection : colours.inactiveSelection));
+    SetTextColor(hdc, active ? colours.selectionText : colours.inactiveSelectionText);
     drawRuns(&highlight, true);
 }
 
@@ -1195,7 +1197,8 @@ void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) co
 
     HGDIOBJ previousFont = SelectObject(hdc, FontFor(ContentBlock::Style::Text));
     const int previousMode = SetBkMode(hdc, TRANSPARENT);
-    const COLORREF previousColour = SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+    const Palette& colours = Theme::Colors();
+    const COLORREF previousColour = SetTextColor(hdc, colours.text);
 
     for (std::size_t i = 0; i < m_blocks.size(); ++i)
     {
@@ -1218,7 +1221,7 @@ void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) co
         if (block.style == ContentBlock::Style::Heading && i > 0)
         {
             RECT line{ origin.x, top - sectionGap / 2, origin.x + m_width, top - sectionGap / 2 + 1 };
-            FillRect(hdc, &line, GetSysColorBrush(COLOR_3DSHADOW));
+            FillRect(hdc, &line, Theme::Brush(colours.shadow));
         }
 
         if (block.style == ContentBlock::Style::Image)
@@ -1265,17 +1268,16 @@ void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) co
                 SIZE extent{};
                 GetTextExtentPoint32W(hdc, label.c_str(), static_cast<int>(label.size()), &extent);
                 RECT box{ frame.left + 1, frame.top + 1, frame.left + 1 + extent.cx + 6, frame.top + 1 + extent.cy + 2 };
-                FillRect(hdc, &box, GetSysColorBrush(COLOR_INFOBK));
-                SetTextColor(hdc, GetSysColor(COLOR_INFOTEXT));
+                FillRect(hdc, &box, Theme::Brush(colours.infoBack));
+                SetTextColor(hdc, colours.infoText);
                 TextOutW(hdc, box.left + 3, box.top + 1, label.c_str(), static_cast<int>(label.size()));
             }
             continue;
         }
 
         SelectObject(hdc, FontFor(block.style));
-        const COLORREF textColour = GetSysColor(block.style == ContentBlock::Style::Note ? COLOR_GRAYTEXT
-                                                                                          : COLOR_WINDOWTEXT);
-        const COLORREF labelColour = GetSysColor(COLOR_GRAYTEXT);
+        const COLORREF textColour = block.style == ContentBlock::Style::Note ? colours.grayText : colours.text;
+        const COLORREF labelColour = colours.grayText;
 
         auto visible = [&](const Line& line)
         {
@@ -1286,8 +1288,8 @@ void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) co
         if (block.style == ContentBlock::Style::Table && place.columns.size() > 1)
         {
             // Header background and grid, only for the visible rows.
-            const COLORREF window = GetSysColor(COLOR_WINDOW);
-            const COLORREF ink = GetSysColor(COLOR_WINDOWTEXT);
+            const COLORREF window = colours.window;
+            const COLORREF ink = colours.text;
             HBRUSH gridBrush = CreateSolidBrush(Mix(window, ink, 20));
             HBRUSH headerBrush = CreateSolidBrush(Mix(window, ink, 7));
 

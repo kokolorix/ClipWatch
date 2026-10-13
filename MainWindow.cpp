@@ -11,6 +11,7 @@
 #include "ContentWindow.h"
 #include "Log.h"
 #include "SyntaxHighlighter.h"
+#include "Theme.h"
 #include <objbase.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -729,6 +730,7 @@ bool MainWindow::OnCreate()
                              L"GetLastError: " + std::to_wstring(GetLastError()));
     }
 
+    ApplyTheme(false);
     LayoutChildren();
     UpdateTitle();
     SyncCommandState();
@@ -805,8 +807,8 @@ void MainWindow::CreateToolbar()
     SendMessageW(m_toolbar, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_DOUBLEBUFFER);
 
     const UINT dpi = GetDpiForWindow(m_hwnd);
-    m_images = CreateGlyphImages(dpi, GetSysColor(COLOR_BTNTEXT));
-    m_disabledImages = CreateGlyphImages(dpi, GetSysColor(COLOR_GRAYTEXT));
+    m_images = CreateGlyphImages(dpi, Theme::Colors().faceText);
+    m_disabledImages = CreateGlyphImages(dpi, Theme::Colors().grayText);
     if (m_images != nullptr)
     {
         SendMessageW(m_toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(m_images));
@@ -866,6 +868,74 @@ void MainWindow::CreateToolbar()
     }
 
     ApplyToolbarLabels();
+}
+
+void MainWindow::UpdateToolbarImages()
+{
+    // New glyphs in the new colours; the old lists go only once replaced.
+    const UINT dpi = GetDpiForWindow(m_hwnd);
+    HIMAGELIST images = CreateGlyphImages(dpi, Theme::Colors().faceText);
+    HIMAGELIST disabledImages = CreateGlyphImages(dpi, Theme::Colors().grayText);
+    if (images == nullptr || disabledImages == nullptr)
+    {
+        if (images != nullptr)
+        {
+            ImageList_Destroy(images);
+        }
+        if (disabledImages != nullptr)
+        {
+            ImageList_Destroy(disabledImages);
+        }
+        return;
+    }
+    SendMessageW(m_toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images));
+    SendMessageW(m_toolbar, TB_SETDISABLEDIMAGELIST, 0, reinterpret_cast<LPARAM>(disabledImages));
+    ImageList_Destroy(m_images);
+    ImageList_Destroy(m_disabledImages);
+    m_images = images;
+    m_disabledImages = disabledImages;
+    InvalidateRect(m_toolbar, nullptr, TRUE);
+}
+
+void MainWindow::ApplyTheme(bool switched)
+{
+    Theme::ApplyToTopLevel(m_hwnd);
+    if (m_toolbar != nullptr)
+    {
+        Theme::ApplyToControl(reinterpret_cast<HWND>(SendMessageW(m_toolbar, TB_GETTOOLTIPS, 0, 0)));
+    }
+    Theme::ApplyToControl(m_contentWindow);  // scroll bars
+    if (!switched)
+    {
+        return;
+    }
+
+    if (m_toolbar != nullptr && m_images != nullptr)
+    {
+        UpdateToolbarImages();
+    }
+    if (m_code != nullptr)
+    {
+        m_code->ApplyTheme();
+    }
+    RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+
+    // Transparent image areas were blended with the old background. A window
+    // that keeps its content keeps that blend until the next change.
+    if (m_monitoring)
+    {
+        m_clipboardRetries = 0;
+        RefreshFromClipboard(false);
+    }
+    SyncCommandState();
+}
+
+void MainWindow::ApplyThemeToAll()
+{
+    for (MainWindow* window : s_windows)
+    {
+        window->ApplyTheme(true);
+    }
 }
 
 void MainWindow::ApplyToolbarLabels()
@@ -1064,6 +1134,12 @@ void MainWindow::SyncCommandState()
         SetMenuItemInfoW(menu, IDM_ZOOM_RESET, FALSE, &resetItem);
         CheckMenuItem(menu, IDM_TOOLBAR_LABELS, MF_BYCOMMAND | (m_toolbarLabels || m_images == nullptr ? MF_CHECKED : MF_UNCHECKED));
         EnableMenuItem(menu, IDM_TOOLBAR_LABELS, MF_BYCOMMAND | (m_images != nullptr ? MF_ENABLED : MF_GRAYED));
+        const ThemeMode theme = Theme::Mode();
+        CheckMenuRadioItem(menu, IDM_THEME_SYSTEM, IDM_THEME_DARK,
+                           theme == ThemeMode::Light ? IDM_THEME_LIGHT
+                           : theme == ThemeMode::Dark ? IDM_THEME_DARK
+                                                      : IDM_THEME_SYSTEM,
+                           MF_BYCOMMAND);
         for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
         {
             const unsigned bit = 1u << level;
@@ -1126,6 +1202,7 @@ void MainWindow::RememberViewSettings()
     s_settings.toolbarLabels = m_toolbarLabels;
     s_settings.foldedLevels = m_foldedLevels;
     s_settings.zoom = m_zoom;
+    s_settings.theme = Theme::Mode();
     if (!SaveViewSettings(s_settings))
     {
         LOG_DETAILED_MESSAGE(Warning, L"View settings could not be saved", GetSettingsFilePath().wstring());
@@ -1530,7 +1607,7 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     }
 
     std::wstring imageSource;
-    if (ClipboardImage image = ClipboardImage::FromClipboard(GetSysColor(COLOR_WINDOW), &imageSource);
+    if (ClipboardImage image = ClipboardImage::FromClipboard(Theme::Colors().window, &imageSource);
         !image.Empty())
     {
         LOG_DETAILED_MESSAGE(Info, L"Clipboard image",
@@ -1631,7 +1708,7 @@ void MainWindow::StartFileInspection(ClipboardFiles files)
     m_inspectionStop = std::stop_source();
 
     const unsigned generation = ++m_inspectionGeneration;
-    const COLORREF background = GetSysColor(COLOR_WINDOW);
+    const COLORREF background = Theme::Colors().window;
     HWND hwnd = m_hwnd;
 
     // Detached: a file on a hanging network share must not block the window,
@@ -1751,6 +1828,27 @@ void MainWindow::OnCommand(int id)
         SetFoldedLevels(m_foldedLevels ^ (1u << (id - IDM_FOLD_LEVEL_1)));
         LOG_DETAILED_MESSAGE(Debug, L"Fold level toggled", std::to_wstring(id - IDM_FOLD_LEVEL_1 + 1));
         break;
+    case IDM_THEME_SYSTEM:
+    case IDM_THEME_LIGHT:
+    case IDM_THEME_DARK:
+    {
+        const ThemeMode mode = id == IDM_THEME_LIGHT ? ThemeMode::Light
+                             : id == IDM_THEME_DARK  ? ThemeMode::Dark
+                                                     : ThemeMode::System;
+        const bool changed = Theme::SetMode(mode);
+        LOG_DETAILED_MESSAGE(Debug, L"Theme chosen",
+                             mode == ThemeMode::Light ? L"light" : mode == ThemeMode::Dark ? L"dark" : L"system");
+        RememberViewSettings();
+        if (changed)
+        {
+            ApplyThemeToAll();
+        }
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
+        break;
+    }
     case IDM_TOOLBAR_LABELS:
         m_toolbarLabels = !m_toolbarLabels;
         ApplyToolbarLabels();
@@ -1817,6 +1915,12 @@ void MainWindow::OnCommand(int id)
 
 LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    // The menu bar in dark mode; Windows itself only draws it light.
+    if (LRESULT result = 0; Theme::HandleMenuBar(m_hwnd, message, wParam, lParam, result))
+    {
+        return result;
+    }
+
     switch (message)
     {
     case WM_CREATE:
@@ -1829,6 +1933,15 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_SIZE:
         LayoutChildren();
         return 0;
+
+    case WM_ERASEBKGND:
+    {
+        // Gaps between the children; the class brush is the light system colour.
+        RECT client{};
+        GetClientRect(m_hwnd, &client);
+        FillRect(reinterpret_cast<HDC>(wParam), &client, Theme::Brush(Theme::Colors().face));
+        return 1;
+    }
 
     case WM_SETFOCUS:
         if (m_codeShown)
@@ -1879,6 +1992,47 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
                 }
             }
             return TRUE;
+        }
+        if (header->hwndFrom == m_toolbar && header->code == NM_CUSTOMDRAW && Theme::IsDark())
+        {
+            // Light mode keeps the themed look; dark draws the states itself.
+            auto* draw = reinterpret_cast<NMTBCUSTOMDRAW*>(lParam);
+            const Palette& colours = Theme::Colors();
+            switch (draw->nmcd.dwDrawStage)
+            {
+            case CDDS_PREPAINT:
+            {
+                RECT client{};
+                GetClientRect(m_toolbar, &client);
+                FillRect(draw->nmcd.hdc, &client, Theme::Brush(colours.face));
+                return CDRF_NOTIFYITEMDRAW;
+            }
+            case CDDS_ITEMPREPAINT:
+            {
+                const UINT state = draw->nmcd.uItemState;
+                COLORREF back = colours.face;
+                if ((state & CDIS_CHECKED) != 0)
+                {
+                    back = colours.faceChecked;
+                }
+                if ((state & CDIS_HOT) != 0)
+                {
+                    back = colours.faceHot;
+                }
+                if ((state & CDIS_SELECTED) != 0)
+                {
+                    back = colours.facePressed;
+                }
+                if (back != colours.face)
+                {
+                    FillRect(draw->nmcd.hdc, &draw->nmcd.rc, Theme::Brush(back));
+                }
+                draw->clrText = (state & CDIS_DISABLED) != 0 ? colours.grayText : colours.faceText;
+                return TBCDRF_NOEDGES | TBCDRF_NOBACKGROUND | TBCDRF_USECDCOLORS | TBCDRF_NOOFFSET;
+            }
+            default:
+                return CDRF_DODEFAULT;
+            }
         }
         if (header->hwndFrom == m_toolbar && header->code == TBN_GETINFOTIPW)
         {
@@ -1970,6 +2124,11 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_SYSCOLORCHANGE:
+        // The light palette consists of system colours.
+        if (Theme::Update())
+        {
+            ApplyThemeToAll();
+        }
         if (m_toolbar != nullptr)
         {
             SendMessageW(m_toolbar, message, wParam, lParam);
@@ -1983,6 +2142,12 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_SETTINGCHANGE:
+        // "Choose your app mode" or high contrast changed. Every window gets
+        // the message; the first one re-themes all, the others find no change.
+        if ((Theme::IsColorSetChange(lParam) || wParam == SPI_SETHIGHCONTRAST) && Theme::Update())
+        {
+            ApplyThemeToAll();
+        }
         if (wParam == SPI_SETNONCLIENTMETRICS && m_content != nullptr)
         {
             m_content->UpdateFonts();

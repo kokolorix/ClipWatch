@@ -244,6 +244,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="ClipboardImage.h" />
     <ClInclude Include="CodeStyles.h" />
     <ClInclude Include="DfmLexer.h" />
+    <ClInclude Include="Theme.h" />
     <ClInclude Include="TrayIcon.h" />
     <ClInclude Include="CodeWindow.h" />
     <ClInclude Include="ContentView.h" />
@@ -267,6 +268,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="ClipboardImage.cpp" />
     <ClCompile Include="CodeStyles.cpp" />
     <ClCompile Include="DfmLexer.cpp" />
+    <ClCompile Include="Theme.cpp" />
     <ClCompile Include="TrayIcon.cpp" />
     <ClCompile Include="CodeWindow.cpp" />
     <ClCompile Include="ContentView.cpp" />

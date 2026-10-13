@@ -84,6 +84,11 @@
 // File: open the folder of the files on the clipboard
 #define IDM_OPEN_FOLDER			32816
 
+// View > Theme (consecutive, for CheckMenuRadioItem)
+#define IDM_THEME_SYSTEM		32817
+#define IDM_THEME_LIGHT			32818
+#define IDM_THEME_DARK			32819
+
 // About dialog controls
 #define IDC_ABOUT_VERSION		1000
 #define IDC_ABOUT_COMMIT		1001
@@ -106,7 +111,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	129
-#define _APS_NEXT_COMMAND_VALUE		32817
+#define _APS_NEXT_COMMAND_VALUE		32820
 #define _APS_NEXT_CONTROL_VALUE		1008
 #define _APS_NEXT_SYMED_VALUE		110
 #endif

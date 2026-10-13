@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "CodeStyles.h"
 #include "DfmLexer.h"
+#include "Theme.h"
 #include <ILexer.h>
 #include <SciLexer.h>
 #include <LexerModule.h>
@@ -34,27 +35,7 @@ namespace
     /// Font of the code; Consolas has the same advances in italics.
     constexpr char kFontName[] = "Consolas";
 
-    /// Background of the margins.
-    constexpr COLORREF kMarginBack = RGB(245, 245, 245);
-
-    /// Line numbers.
-    constexpr COLORREF kLineNumberFore = RGB(128, 128, 128);
-
-    /// Fold markers: box outline and sign.
-    constexpr COLORREF kFoldFore = RGB(255, 255, 255);
-    constexpr COLORREF kFoldBack = RGB(128, 128, 128);
-
-    /// The line with the caret.
-    constexpr COLORREF kCaretLine = RGB(232, 242, 254);
-
-    /// All search matches.
-    constexpr COLORREF kFindColour = RGB(255, 150, 0);
-
-    /// Other occurrences of the selected word.
-    constexpr COLORREF kWordColour = RGB(0, 160, 0);
-
-    /// Lines of the minimap that the editor shows.
-    constexpr COLORREF kViewBack = RGB(208, 224, 248);
+    // All colours come from Theme::Colors(), so they follow light and dark.
 
     /// Mapping of a lexer style onto a token kind of the own scanners.
     using StyleMap = std::initializer_list<std::pair<int, TokenKind>>;
@@ -302,23 +283,24 @@ namespace
     {
         sci(SCI_STYLESETFONT, STYLE_DEFAULT, kFontName);
         sci(SCI_STYLESETSIZEFRACTIONAL, STYLE_DEFAULT, static_cast<sptr_t>(pointSize) * SC_FONT_SIZE_MULTIPLIER);
-        sci(SCI_STYLESETFORE, STYLE_DEFAULT, static_cast<sptr_t>(GetSysColor(COLOR_WINDOWTEXT)));
-        sci(SCI_STYLESETBACK, STYLE_DEFAULT, static_cast<sptr_t>(GetSysColor(COLOR_WINDOW)));
+        sci(SCI_STYLESETFORE, STYLE_DEFAULT, static_cast<sptr_t>(Theme::Colors().text));
+        sci(SCI_STYLESETBACK, STYLE_DEFAULT, static_cast<sptr_t>(Theme::Colors().window));
         sci(SCI_STYLECLEARALL);
     }
 
     /// @brief Margins, caret line and brace colours; after SCI_STYLECLEARALL.
     void SetEditorExtras(const Sci& sci)
     {
-        sci(SCI_STYLESETFORE, STYLE_LINENUMBER, static_cast<sptr_t>(kLineNumberFore));
-        sci(SCI_STYLESETBACK, STYLE_LINENUMBER, static_cast<sptr_t>(kMarginBack));
+        const Palette& colours = Theme::Colors();
+        sci(SCI_STYLESETFORE, STYLE_LINENUMBER, static_cast<sptr_t>(colours.lineNumber));
+        sci(SCI_STYLESETBACK, STYLE_LINENUMBER, static_cast<sptr_t>(colours.marginBack));
 
         sci(SCI_STYLESETBOLD, STYLE_BRACELIGHT, 1);
-        sci(SCI_STYLESETBACK, STYLE_BRACELIGHT, static_cast<sptr_t>(RGB(200, 230, 200)));
-        sci(SCI_STYLESETFORE, STYLE_BRACEBAD, static_cast<sptr_t>(RGB(220, 0, 0)));
+        sci(SCI_STYLESETBACK, STYLE_BRACELIGHT, static_cast<sptr_t>(colours.braceLight));
+        sci(SCI_STYLESETFORE, STYLE_BRACEBAD, static_cast<sptr_t>(colours.braceBad));
 
         // Text shown after a folded line.
-        sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(kLineNumberFore));
+        sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(colours.lineNumber));
     }
 
     /// @brief An RGBA colour as Scintilla's element APIs expect it.
@@ -396,8 +378,6 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     SetEditorExtras(sci);
 
     sci(SCI_SETCARETLINEVISIBLEALWAYS, 1);
-    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, Rgba(kCaretLine, 255));
-    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Rgba(RGB(200, 200, 200), 255));
 
     // Margin 0: line numbers; margin 1: unused; margin 2: folding.
     sci(SCI_SETMARGINS, 3);
@@ -406,9 +386,6 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_SETMARGINTYPEN, 2, SC_MARGIN_SYMBOL);
     sci(SCI_SETMARGINMASKN, 2, static_cast<sptr_t>(SC_MASK_FOLDERS));
     sci(SCI_SETMARGINSENSITIVEN, 2, 1);
-    sci(SCI_SETMARGINBACKN, 2, static_cast<sptr_t>(kMarginBack));
-    sci(SCI_SETFOLDMARGINCOLOUR, 1, static_cast<sptr_t>(kMarginBack));
-    sci(SCI_SETFOLDMARGINHICOLOUR, 1, static_cast<sptr_t>(kMarginBack));
 
     // Boxes with tree lines, as in Visual Studio and Notepad++.
     const std::pair<int, int> markers[] = {
@@ -423,8 +400,6 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     for (const auto& [number, symbol] : markers)
     {
         sci(SCI_MARKERDEFINE, static_cast<uptr_t>(number), symbol);
-        sci(SCI_MARKERSETFORE, static_cast<uptr_t>(number), static_cast<sptr_t>(kFoldFore));
-        sci(SCI_MARKERSETBACK, static_cast<uptr_t>(number), static_cast<sptr_t>(kFoldBack));
     }
     sci(SCI_SETAUTOMATICFOLD, SC_AUTOMATICFOLD_SHOW | SC_AUTOMATICFOLD_CLICK | SC_AUTOMATICFOLD_CHANGE);
     sci(SCI_SETFOLDFLAGS, SC_FOLDFLAG_LINEAFTER_CONTRACTED);
@@ -432,16 +407,48 @@ void ConfigureEditor(const Sci& sci, int pointSize)
     sci(SCI_SETDEFAULTFOLDDISPLAYTEXT, 0, "...");
 
     sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_ROUNDBOX);
-    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(kFindColour));
     sci(SCI_INDICSETALPHA, kFindIndicator, 110);
     sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 230);
     sci(SCI_INDICSETUNDER, kFindIndicator, 1);
 
     sci(SCI_INDICSETSTYLE, kWordIndicator, INDIC_ROUNDBOX);
-    sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(kWordColour));
     sci(SCI_INDICSETALPHA, kWordIndicator, 50);
     sci(SCI_INDICSETOUTLINEALPHA, kWordIndicator, 140);
     sci(SCI_INDICSETUNDER, kWordIndicator, 1);
+
+    ApplyEditorColours(sci);
+}
+
+void ApplyEditorColours(const Sci& sci)
+{
+    const Palette& colours = Theme::Colors();
+
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, Rgba(colours.caretLine, 255));
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_INACTIVE_BACK, Rgba(colours.codeInactiveSelection, 255));
+    if (Theme::IsDark())
+    {
+        sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET, Rgba(colours.text, 255));
+        sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, Rgba(colours.selection, 255));
+    }
+    else
+    {
+        // Scintilla's own defaults, as before there was a dark mode.
+        sci(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_CARET);
+        sci(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK);
+    }
+
+    sci(SCI_SETMARGINBACKN, 2, static_cast<sptr_t>(colours.marginBack));
+    sci(SCI_SETFOLDMARGINCOLOUR, 1, static_cast<sptr_t>(colours.marginBack));
+    sci(SCI_SETFOLDMARGINHICOLOUR, 1, static_cast<sptr_t>(colours.marginBack));
+    for (const int number : { SC_MARKNUM_FOLDEROPEN, SC_MARKNUM_FOLDER, SC_MARKNUM_FOLDERSUB, SC_MARKNUM_FOLDERTAIL,
+                              SC_MARKNUM_FOLDEREND, SC_MARKNUM_FOLDEROPENMID, SC_MARKNUM_FOLDERMIDTAIL })
+    {
+        sci(SCI_MARKERSETFORE, static_cast<uptr_t>(number), static_cast<sptr_t>(colours.foldFore));
+        sci(SCI_MARKERSETBACK, static_cast<uptr_t>(number), static_cast<sptr_t>(colours.foldBack));
+    }
+
+    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colours.findMatch));
+    sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colours.wordMatch));
 }
 
 void ConfigureMiniMap(const Sci& sci, int pointSize)
@@ -466,12 +473,19 @@ void ConfigureMiniMap(const Sci& sci, int pointSize)
     SetDefaultStyle(sci, pointSize);
 
     sci(SCI_MARKERDEFINE, kViewMarker, SC_MARK_BACKGROUND);
-    sci(SCI_MARKERSETBACK, kViewMarker, static_cast<sptr_t>(kViewBack));
 
     sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_FULLBOX);
-    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(kFindColour));
     sci(SCI_INDICSETALPHA, kFindIndicator, 200);
     sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 255);
+
+    ApplyMiniMapColours(sci);
+}
+
+void ApplyMiniMapColours(const Sci& sci)
+{
+    const Palette& colours = Theme::Colors();
+    sci(SCI_MARKERSETBACK, kViewMarker, static_cast<sptr_t>(colours.viewBack));
+    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colours.findMatch));
 }
 
 bool HasLexer(Language language) noexcept

@@ -5,6 +5,7 @@
 
 #include "pch.h"
 #include "ContentWindow.h"
+#include "Theme.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <utility>
@@ -313,7 +314,7 @@ void ContentWindow::OnPaint()
             HGDIOBJ previous = SelectObject(buffer, bitmap);
             SetViewportOrgEx(buffer, -area.left, -area.top, nullptr);
 
-            FillRect(buffer, &area, GetSysColorBrush(COLOR_WINDOW));
+            FillRect(buffer, &area, Theme::Brush(Theme::Colors().window));
             m_view.Paint(buffer, POINT{ kMargin - m_scrollX, kMargin - m_scroll }, area, GetFocus() == m_hwnd);
 
             SetViewportOrgEx(buffer, 0, 0, nullptr);
@@ -322,7 +323,7 @@ void ContentWindow::OnPaint()
         }
         else
         {
-            FillRect(hdc, &area, GetSysColorBrush(COLOR_WINDOW));
+            FillRect(hdc, &area, Theme::Brush(Theme::Colors().window));
             m_view.Paint(hdc, POINT{ kMargin - m_scrollX, kMargin - m_scroll }, area, GetFocus() == m_hwnd);
         }
 

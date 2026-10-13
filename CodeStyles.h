@@ -87,6 +87,17 @@ void ConfigureEditor(const Sci& sci, int pointSize);
 void ConfigureMiniMap(const Sci& sci, int pointSize);
 
 /**
+ * @brief The theme colours of the editor that ApplyLanguage does not reset:
+ *        caret line, selection, margins, fold markers, indicators.
+ *
+ * Called by ConfigureEditor and again after a switch between light and dark.
+ */
+void ApplyEditorColours(const Sci& sci);
+
+/// @brief The theme colours of a minimap; see ApplyEditorColours.
+void ApplyMiniMapColours(const Sci& sci);
+
+/**
  * @brief Sets the lexer, its keywords and properties and the colours.
  *
  * Resets all styles to the default first, so switching languages leaves no

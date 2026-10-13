@@ -18,6 +18,7 @@
 #include "ContentWindow.h"
 #include "Log.h"
 #include "MainWindow.h"
+#include "Theme.h"
 #include "TrayIcon.h"
 #include "WindowState.h"
 #include "Version.h"
@@ -146,7 +147,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         LOG_MESSAGE(Info, L"No usable window state, falling back to the system defaults");
     }
 
-    MainWindow::SetViewSettings(LoadViewSettings());
+    // The theme first: windows and menus take their colours from it.
+    const ViewSettings viewSettings = LoadViewSettings();
+    Theme::Initialize(viewSettings.theme);
+    MainWindow::SetViewSettings(viewSettings);
 
     if (MainWindow::Create(haveState ? &state : nullptr, nCmdShow) == nullptr)
     {
@@ -285,19 +289,38 @@ INT_PTR CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 #endif
 
         FillShortcutList(GetDlgItem(hDlg, IDC_ABOUT_SHORTCUTS));
+        Theme::ApplyToDialog(hDlg);
 
         // Focus the OK button; the dialog manager would otherwise focus the
         // copy button.
         SetFocus(GetDlgItem(hDlg, IDOK));
         return (INT_PTR)FALSE;
 
+    case WM_NOTIFY:
+        // Readable group headings in the shortcut list in dark mode.
+        if (LRESULT result = 0; Theme::HandleListViewCustomDraw(lParam, result))
+        {
+            SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, result);
+            return (INT_PTR)TRUE;
+        }
+        break;
+
     case WM_CTLCOLORSTATIC:
         if (GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == IDC_ABOUT_DIRTY)
         {
             HDC hdc = reinterpret_cast<HDC>(wParam);
-            SetTextColor(hdc, kDirtyTextColor);
-            SetBkColor(hdc, GetSysColor(COLOR_3DFACE));
-            return reinterpret_cast<INT_PTR>(GetSysColorBrush(COLOR_3DFACE));
+            const Palette& colours = Theme::Colors();
+            SetTextColor(hdc, Theme::IsDark() ? colours.error : kDirtyTextColor);
+            SetBkColor(hdc, colours.face);
+            return reinterpret_cast<INT_PTR>(Theme::Brush(colours.face));
+        }
+        [[fallthrough]];
+    case WM_CTLCOLORDLG:
+    case WM_CTLCOLORBTN:
+    case WM_CTLCOLOREDIT:
+        if (LRESULT brush = 0; Theme::HandleCtlColor(message, wParam, brush))
+        {
+            return static_cast<INT_PTR>(brush);
         }
         break;
 

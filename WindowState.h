@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "Theme.h"
 #include <windows.h>
 #include <filesystem>
 
@@ -48,7 +49,8 @@ struct WindowState
  * Stored in the same file as the geometry, in an object of its own:
  * @code
  * "view": { "formatting": true, "wordWrap": true, "miniMap": true,
- *           "foldedLevels": [ 2, 3 ], "toolbarLabels": true, "zoom": 2 }
+ *           "foldedLevels": [ 2, 3 ], "toolbarLabels": true, "zoom": 2,
+ *           "theme": "system" }
  * @endcode
  */
 struct ViewSettings
@@ -59,6 +61,7 @@ struct ViewSettings
     unsigned foldedLevels = 0;  ///< Folded nesting levels, bit n-1 for level n; see CodeWindow::SetFoldedLevels.
     bool toolbarLabels = true;  ///< The toolbar buttons show their text.
     int zoom = 0;               ///< Points added to the CodeWindow's font size; see CodeWindow::SetZoom.
+    ThemeMode theme = ThemeMode::System;  ///< Light, dark or as Windows; stored as "system", "light", "dark".
 };
 
 /**

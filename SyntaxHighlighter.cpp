@@ -5,6 +5,7 @@
 
 #include "pch.h"
 #include "SyntaxHighlighter.h"
+#include "Theme.h"
 #include <algorithm>
 #include <array>
 #include <cwchar>
@@ -2125,6 +2126,35 @@ const wchar_t* LanguageName(Language language) noexcept
 
 COLORREF TokenColour(TokenKind kind) noexcept
 {
+    // Dark: the colours of Visual Studio Code's "Dark+" theme.
+    if (Theme::IsDark())
+    {
+        switch (kind)
+        {
+        case TokenKind::Comment:        return RGB(106, 153, 85);   // green
+        case TokenKind::String:         return RGB(206, 145, 120);  // orange
+        case TokenKind::Number:         return RGB(181, 206, 168);  // pale green
+        case TokenKind::Keyword:        return RGB(86, 156, 214);   // blue
+        case TokenKind::Key:            return RGB(156, 220, 254);  // light blue
+        case TokenKind::Preprocessor:   return RGB(155, 155, 155);  // gray
+        case TokenKind::Variable:       return RGB(156, 220, 254);  // light blue
+        case TokenKind::Function:       return RGB(220, 220, 170);  // pale yellow
+        case TokenKind::TagBracket:     return RGB(128, 128, 128);  // gray
+        case TokenKind::TagName:        return RGB(86, 156, 214);   // blue
+        case TokenKind::AttributeName:  return RGB(156, 220, 254);  // light blue
+        case TokenKind::AttributeValue: return RGB(206, 145, 120);  // orange
+        case TokenKind::Entity:         return RGB(215, 186, 125);  // gold
+        case TokenKind::CData:          return RGB(155, 155, 155);  // gray
+        case TokenKind::Column0:        return RGB(86, 156, 214);   // blue
+        case TokenKind::Column1:        return RGB(206, 145, 120);  // orange
+        case TokenKind::Column2:        return RGB(106, 153, 85);   // green
+        case TokenKind::Column3:        return RGB(197, 134, 192);  // purple
+        case TokenKind::Column4:        return RGB(78, 201, 176);   // teal
+        case TokenKind::Column5:        return RGB(215, 186, 125);  // gold
+        default:                        return Theme::Colors().text;
+        }
+    }
+
     switch (kind)
     {
     case TokenKind::Comment:        return RGB(0, 128, 0);      // green
@@ -2147,7 +2177,7 @@ COLORREF TokenColour(TokenKind kind) noexcept
     case TokenKind::Column3:        return RGB(128, 0, 128);    // purple
     case TokenKind::Column4:        return RGB(0, 128, 128);    // teal
     case TokenKind::Column5:        return RGB(153, 102, 0);    // ochre
-    default:                        return GetSysColor(COLOR_WINDOWTEXT);
+    default:                        return Theme::Colors().text;
     }
 }
 

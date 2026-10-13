@@ -89,6 +89,10 @@ public:
     /// @brief Follows a change of the system font size.
     void UpdateFonts();
 
+    /// @brief Repaints everything in the current Theme colours, after a
+    ///        switch between light and dark.
+    void ApplyTheme();
+
     [[nodiscard]] bool HasSelection() const;
     [[nodiscard]] std::wstring SelectedText() const;
     void SelectAll();
@@ -165,6 +169,7 @@ private:
     void OnNotify(const SCNotification& notification);
     void OnContextMenu(POINT screen);
     void CreateFindBar();
+    void ApplyFindBarTheme();
     void DeleteFindFont() noexcept;
     [[nodiscard]] int PointSize() const;
 
@@ -207,6 +212,7 @@ private:
 
     std::wstring m_text;           ///< Shown text, to skip identical updates.
     Language     m_language = Language::None;
+    std::vector<SyntaxRun> m_runs; ///< CSV only: the scanner's runs, to style again after a theme switch.
     unsigned     m_foldedLevels = 0;     ///< See SetFoldedLevels.
     unsigned     m_foldableLevels = 0;   ///< See FoldableLevels.
     sptr_t       m_viewFirst = -1; ///< Editor lines shaded on the minimap.
