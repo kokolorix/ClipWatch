@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "GlobalHotkey.h"
 #include "Theme.h"
 #include <windows.h>
 #include <filesystem>
@@ -50,7 +51,11 @@ struct WindowState
  * @code
  * "view": { "formatting": true, "wordWrap": true, "miniMap": true,
  *           "foldedLevels": [ 2, 3 ], "toolbarLabels": true, "zoom": 2,
- *           "theme": "system" }
+ *           "theme": "system", "singleInstance": false,
+ *           "startInTray": false, "hotkey": "Win+Shift+V", "hotkeyEnabled": true,
+ *           "trayNotifications": true,
+ *           "closeToTray": false,
+ *           "minimizeToTray": false }
  * @endcode
  */
 struct ViewSettings
@@ -62,6 +67,12 @@ struct ViewSettings
     bool toolbarLabels = true;  ///< The toolbar buttons show their text.
     int zoom = 0;               ///< Points added to the CodeWindow's font size; see CodeWindow::SetZoom.
     ThemeMode theme = ThemeMode::System;  ///< Light, dark or as Windows; stored as "system", "light", "dark".
+    bool singleInstance = false;  ///< A second start shows the running instance's windows instead; see SingleInstance.h.
+    bool startInTray = false;     ///< The first window starts hidden, only the tray icon is shown.
+    Hotkey hotkey;                ///< Global hotkey; stored as text (GlobalHotkey::Format) and "hotkeyEnabled".
+    bool trayNotifications = true;  ///< A balloon at the tray icon reports clipboard changes while hidden.
+    bool closeToTray = false;     ///< Closing the last window hides it; only Exit ends ClipWatch.
+    bool minimizeToTray = false;  ///< A minimized window goes to the tray instead of the taskbar.
 };
 
 /**

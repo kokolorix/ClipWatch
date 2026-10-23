@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <string>
 #include <utility>
 
 #pragma comment(lib, "Shell32.lib")
@@ -31,6 +32,29 @@ namespace
 
     /// Sentinel for "no value in the settings file".
     constexpr int kMissing = std::numeric_limits<int>::min();
+
+    /// The hotkey text is ASCII (GlobalHotkey::Format); the JSON strings are UTF-8.
+    std::string ToAscii(const std::wstring& text)
+    {
+        std::string result;
+        result.reserve(text.size());
+        for (const wchar_t c : text)
+        {
+            result += c < 0x80 ? static_cast<char>(c) : '?';
+        }
+        return result;
+    }
+
+    std::wstring FromAscii(const std::string& text)
+    {
+        std::wstring result;
+        result.reserve(text.size());
+        for (const char c : text)
+        {
+            result += static_cast<wchar_t>(static_cast<unsigned char>(c));
+        }
+        return result;
+    }
 }
 
 std::filesystem::path GetSettingsFilePath()
@@ -136,6 +160,15 @@ ViewSettings LoadViewSettings()
         settings.miniMap    = document.value.GetBoolean("view.miniMap", settings.miniMap);
         settings.toolbarLabels = document.value.GetBoolean("view.toolbarLabels", settings.toolbarLabels);
         settings.zoom       = document.value.GetInt("view.zoom", settings.zoom);
+        settings.singleInstance = document.value.GetBoolean("view.singleInstance", settings.singleInstance);
+        settings.startInTray = document.value.GetBoolean("view.startInTray", settings.startInTray);
+        settings.trayNotifications = document.value.GetBoolean("view.trayNotifications", settings.trayNotifications);
+        settings.closeToTray = document.value.GetBoolean("view.closeToTray", settings.closeToTray);
+        settings.minimizeToTray = document.value.GetBoolean("view.minimizeToTray", settings.minimizeToTray);
+        settings.hotkey.enabled = document.value.GetBoolean("view.hotkeyEnabled", settings.hotkey.enabled);
+        // Unreadable text (edited by hand) keeps the default combination.
+        GlobalHotkey::Parse(FromAscii(document.value.GetString("view.hotkey", ToAscii(GlobalHotkey::Format(settings.hotkey)))),
+                            settings.hotkey);
         settings.theme      = Theme::ModeFromName(document.value.GetString("view.theme", Theme::ModeName(settings.theme)),
                                                   settings.theme);
 
@@ -187,6 +220,13 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("toolbarLabels", settings.toolbarLabels);
     view->Set("zoom", settings.zoom);
     view->Set("theme", Theme::ModeName(settings.theme));
+    view->Set("singleInstance", settings.singleInstance);
+    view->Set("startInTray", settings.startInTray);
+    view->Set("trayNotifications", settings.trayNotifications);
+    view->Set("closeToTray", settings.closeToTray);
+    view->Set("minimizeToTray", settings.minimizeToTray);
+    view->Set("hotkey", ToAscii(GlobalHotkey::Format(settings.hotkey)));
+    view->Set("hotkeyEnabled", settings.hotkey.enabled);
 
     Json::Value::Array levels;
     for (int level = 1; level <= 31; ++level)
