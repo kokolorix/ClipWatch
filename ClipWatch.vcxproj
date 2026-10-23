@@ -245,6 +245,8 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="CodeStyles.h" />
     <ClInclude Include="DfmLexer.h" />
     <ClInclude Include="Theme.h" />
+    <ClInclude Include="GlobalHotkey.h" />
+    <ClInclude Include="SingleInstance.h" />
     <ClInclude Include="TrayIcon.h" />
     <ClInclude Include="CodeWindow.h" />
     <ClInclude Include="ContentView.h" />
@@ -269,6 +271,8 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="CodeStyles.cpp" />
     <ClCompile Include="DfmLexer.cpp" />
     <ClCompile Include="Theme.cpp" />
+    <ClCompile Include="GlobalHotkey.cpp" />
+    <ClCompile Include="SingleInstance.cpp" />
     <ClCompile Include="TrayIcon.cpp" />
     <ClCompile Include="CodeWindow.cpp" />
     <ClCompile Include="ContentView.cpp" />

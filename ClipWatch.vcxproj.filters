@@ -84,6 +84,12 @@
     <ClInclude Include="TrayIcon.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="SingleInstance.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GlobalHotkey.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="CodeWindow.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -102,6 +108,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="TrayIcon.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="SingleInstance.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="GlobalHotkey.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="CodeWindow.cpp">
