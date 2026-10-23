@@ -1,0 +1,191 @@
+<p align="center">
+  <img src="ClipWatch.png" alt="ClipWatch" width="96">
+</p>
+
+<h1 align="center">ClipWatch</h1>
+
+<p align="center">
+  Ein kleiner, schneller Zwischenablage-Viewer für Windows: Text, Code, Bilder und kopierte Dateien auf einen Blick.
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>Deutsch</b>
+</p>
+
+---
+
+ClipWatch überwacht die Windows-Zwischenablage und zeigt an, was gerade
+darin liegt. Text erscheint als Text, Quellcode mit Syntax-Highlighting und
+Falten, Bilder in Originalauflösung. Bei kopierten Dateien zeigen Text- und
+Bilddateien ihren Inhalt, alle anderen ihr Format und ihre Eigenschaften.
+ClipWatch ist eine native Win32-Anwendung in C++20, ohne
+Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
+
+## Funktionen
+
+### Inhalt der Zwischenablage
+- **Text und Code:** schreibgeschützte
+  [Scintilla](https://www.scintilla.org)-Ansicht mit Zeilennummern, Falten,
+  Minimap, Klammer-Markierung, Hervorhebung des markierten Worts, Zoom und
+  Suchleiste, auch mit regulären Ausdrücken.
+- **Syntax-Highlighting mit automatischer Spracherkennung:** JSON/JSONC, XML,
+  HTML, C/C++, C#, JavaScript/TypeScript, SQL (T-SQL und ANSI), PowerShell,
+  Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS und
+  Delphi-Formulare (DFM/LFM/FMX, mit eigenem Lexer). Über das Menü
+  **Language** lässt sich eine Sprache erzwingen.
+- **Format:** JSON und XML werden eingerückt, CSV/TSV erscheint als Tabelle.
+  Kommentare, Reihenfolge der Keys und Zahlenschreibweise bleiben erhalten.
+  Nicht wohlgeformter Text wird unverändert gezeigt.
+- **Ebenen falten:** Die Toolbar-Knöpfe 1–5 (Alt+1 … Alt+5) klappen alle
+  Blöcke einer Verschachtelungstiefe zu. Die Auswahl bleibt gespeichert.
+- **Bilder:** PNG mit echter Transparenz (per WIC), DIB/DIBV5 und Bitmap.
+  Wer ein Rechteck aufzieht, kopiert diesen Ausschnitt in voller Auflösung.
+- **Kopierte Dateien**, aus dem Explorer, aus dem Projektmappen-Explorer von
+  Visual Studio oder aus VS Code:
+  - Bilddateien werden angezeigt, mit Abmessungen, Pixelformat, Codec und
+    EXIF-Orientierung.
+  - Textdateien werden am Inhalt erkannt (BOM, UTF-16- und UTF-8-Heuristik)
+    und mit Encoding und Zeilenenden angezeigt.
+  - Andere Dateien zeigen Typ, zugeordnetes Programm, MIME-Typ,
+    Versionsressource und Shell-Eigenschaften. Das Format wird an der Signatur
+    erkannt (PE, ELF, ZIP-basierte Formate, WAV, MP4/HEIF …), dazu kommt ein
+    Hexdump der ersten Bytes.
+  - Ordner zeigen, wie viele Dateien und Unterordner sie enthalten und wie
+    groß diese zusammen sind.
+- **Zwischenablage in Datei speichern** (Ctrl+S) und **Ordner der kopierten
+  Dateien öffnen** (Ctrl+E).
+
+### Fenster
+- **Beliebig viele Fenster.** Jedes kann die Überwachung pausieren und
+  behält dann seinen Inhalt. Beim Kopieren einer Auswahl pausiert das
+  Quellfenster, und die Kopie erscheint in einem anderen Fenster.
+- **Helles und dunkles Design:** folgt der Windows-Einstellung oder lässt sich
+  unter **View → Theme** wählen.
+- Fenstergeometrie und alle Ansichtsoptionen bleiben zwischen den Sitzungen
+  erhalten.
+
+### Tray, Hotkey und Einzelinstanz
+- **Tray-Icon:** Ein Klick blendet alle Fenster aus oder wieder ein.
+  Ausgeblendete Fenster überwachen die Zwischenablage weiter.
+- **Globaler Hotkey** (Standard **Win+Shift+V**, einstellbar): holt ClipWatch
+  aus jeder Anwendung nach vorne. Liegt ClipWatch schon vorne, blendet er es
+  aus. Ist die Kombination bereits vergeben, sagt der Dialog das, und die
+  alte bleibt aktiv.
+- **Tray-Balloon:** Liegt ClipWatch im Tray, meldet eine Benachrichtigung jede
+  Änderung der Zwischenablage (*Text*, *Image*, *1 file* …) und erinnert an
+  den Hotkey. Ein Klick darauf öffnet das Fenster. Die Benachrichtigung ist
+  stumm und enthält nie den Inhalt der Zwischenablage selbst.
+- **Optionen im Menü File:**
+
+  | Option | Wirkung |
+  |---|---|
+  | Hide to tray (Ctrl+H) | Blendet alle Fenster in den Tray aus. |
+  | Allow only one instance | Ein zweiter Start holt stattdessen die laufende Instanz nach vorne. |
+  | Start in tray | Startet nur mit dem Tray-Icon. |
+  | Minimize to tray | Ein minimiertes Fenster wandert in den Tray statt in die Taskleiste. |
+  | Close to tray | Schließen des letzten Fensters (×, Alt+F4, Ctrl+W …) blendet es aus. Beendet wird nur über **Exit**. |
+  | Tray balloon on clipboard change | Schaltet die Benachrichtigung ein oder aus. |
+  | Global hotkey… | Ändert den Hotkey oder schaltet ihn ab. |
+
+## Tastenkürzel
+
+| Tasten | Befehl |
+|---|---|
+| Win+Shift+V *(einstellbar)* | ClipWatch von überall zeigen / ausblenden |
+| Ctrl+M | Überwachung an/aus (dieses Fenster) |
+| Ctrl+N / Ctrl+W | Neues Fenster / Fenster schließen |
+| Ctrl+H | In den Tray ausblenden |
+| Ctrl+C, Ctrl+Ins | Auswahl kopieren |
+| Ctrl+A | Alles markieren |
+| Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
+| Ctrl+Shift+F | JSON, XML und CSV formatieren |
+| Alt+Z | Zeilenumbruch |
+| Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
+| Alt+0 / Alt+Shift+0 | Alles zuklappen / aufklappen |
+| Alt+1 … Alt+5 | Ebene 1 … 5 zuklappen |
+| Ctrl++ / Ctrl+- / Ctrl+0, Ctrl+Mausrad | Zoom vergrößern / verkleinern / zurücksetzen |
+
+**Help → About** listet alle Kürzel. Die Liste wird aus der
+Accelerator-Tabelle erzeugt und ist deshalb immer vollständig.
+
+## Voraussetzungen
+
+- Windows 10 (1607) oder neuer, x64, ARM64 oder x86.
+- Zum Bauen: Visual Studio 2026 (Toolset v145) mit der Workload
+  *Desktopentwicklung mit C++*.
+
+## Bauen
+
+```text
+git clone https://github.com/kokolorix/ClipWatch.git
+```
+
+1. `ClipWatch.slnx` in Visual Studio öffnen.
+2. Konfiguration (Debug/Release) und Plattform (x64, ARM64 oder Win32)
+   wählen.
+3. Bauen. Zuerst entstehen Scintilla und Lexilla als statische Bibliotheken
+   aus den Quellen in `ThirdParty/`. Sie werden in `ClipWatch.exe` gelinkt.
+
+Das Ergebnis ist eine einzige, eigenständige `ClipWatch.exe`.
+
+### Dokumentation (optional)
+Ein Custom-Build-Schritt erzeugt die Entwicklerdoku mit
+[Doxygen](https://www.doxygen.nl) aus `ClipWatch.dox`. Die Hauptseite ist
+`mainpage.md`. Die Diagramme stehen als PlantUML-Blöcke im Markdown. Dafür
+braucht es Java, und `PLANTUML_JAR_PATH` muss auf
+`Tools/plantuml-java8-SNAPSHOT.jar` zeigen.
+
+## Einstellungen und Logs
+
+| Was | Wo |
+|---|---|
+| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Logs (tab-getrennt, die letzten zehn Läufe) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
+
+Jede Option wird beim Umschalten sofort gespeichert. `window.json` ist
+normales JSON und lässt sich auch von Hand bearbeiten. Der Hotkey steht dort
+zum Beispiel als lesbarer Text:
+
+```json
+"view": {
+  "theme": "system",
+  "singleInstance": true,
+  "startInTray": false,
+  "minimizeToTray": false,
+  "closeToTray": false,
+  "trayNotifications": true,
+  "hotkey": "Win+Shift+V",
+  "hotkeyEnabled": true
+}
+```
+
+**Help → Open log** und **Help → HTML view** öffnen das aktuelle Log.
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `ClipWatch.cpp` | Einstiegspunkt, Nachrichtenschleife, About-Dialog |
+| `MainWindow.*` | Hauptfenster: Toolbar, Menüs, Überwachung, Kopier-Ablauf |
+| `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
+| `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
+| `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse |
+| `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
+| `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
+| `ThirdParty/` | Scintilla 5.5.2 und Lexilla 5.5.4 (Quellen, Lizenzen, Projekte) |
+
+## Fremdbibliotheken
+
+| Bibliothek | Version | Lizenz |
+|---|---|---|
+| [Scintilla](https://www.scintilla.org) | 5.5.2 | HPND, siehe `ThirdParty/scintilla/License.txt` |
+| [Lexilla](https://github.com/ScintillaOrg/lexilla) | 5.5.4 | HPND, siehe `ThirdParty/lexilla/License.txt` |
+
+Beide sind unverändert enthalten. Von Lexilla werden nur die Lexer gebaut,
+die ClipWatch nutzt. Wie man sie aktualisiert oder einen Lexer hinzufügt,
+steht in `ThirdParty/README.md`.
+
+## Lizenz
+
+ClipWatch steht unter der [MIT-Lizenz](LICENSE). Scintilla und Lexilla behalten ihre eigenen Lizenzen (siehe oben).

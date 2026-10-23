@@ -1,0 +1,186 @@
+<p align="center">
+  <img src="ClipWatch.png" alt="ClipWatch" width="96">
+</p>
+
+<h1 align="center">ClipWatch</h1>
+
+<p align="center">
+  A small, fast Windows clipboard viewer: text, code, images and copied files at a glance.
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.de.md">Deutsch</a>
+</p>
+
+---
+
+ClipWatch watches the Windows clipboard and shows whatever is on it right now.
+You see plain text, source code with syntax highlighting and folding, and images
+in their original resolution. For copied files it shows a description: text and
+image files show their content, other files their format and properties. It is a
+native Win32 application in C++20, with no runtime dependencies and no
+installer. You run one EXE.
+
+## Features
+
+### Clipboard content
+- **Text and code:** shown in a read-only [Scintilla](https://www.scintilla.org)
+  view with line numbers, folding, a minimap, bracket matching, highlighting of
+  the selected word, zoom, and a search bar that supports regular expressions.
+- **Syntax highlighting with automatic language detection:** JSON/JSONC, XML,
+  HTML, C/C++, C#, JavaScript/TypeScript, SQL (T-SQL and ANSI), PowerShell,
+  Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS and Delphi
+  forms (DFM/LFM/FMX, with a lexer of its own). The **Language** menu lets you
+  override the detected language.
+- **Format:** JSON and XML are re-indented and CSV/TSV is shown as a table.
+  Comments, key order and number formatting stay as they were. Text that is not
+  well-formed is shown unchanged.
+- **Fold levels:** toolbar buttons 1–5 (Alt+1 … Alt+5) fold every block at one
+  nesting depth. The choice is remembered.
+- **Images:** PNG with real transparency (decoded with WIC), DIB/DIBV5 and
+  bitmap. Drag a rectangle to copy a part of the image in full resolution.
+- **Copied files**, from Explorer, Visual Studio's Solution Explorer or VS Code:
+  - Image files are shown, with their dimensions, pixel format, codec and EXIF
+    orientation.
+  - Text files are detected by their content (BOM, UTF-16 and UTF-8 heuristics)
+    and shown with their encoding and line endings.
+  - Other files show their type, associated program, MIME type, version
+    resource and shell properties. The format is recognized by its signature
+    (PE, ELF, ZIP-based formats, WAV, MP4/HEIF…), and the first bytes are shown
+    as a hex dump.
+  - Folders show how many files and subfolders they contain and their total
+    size.
+- **Save clipboard to file** (Ctrl+S) and **Open folder of clipboard files**
+  (Ctrl+E).
+
+### Windows
+- **Any number of windows.** Every window can pause monitoring and keep its
+  content. Copying a selection switches the source window to paused and shows
+  the copy in another window.
+- **Light and dark theme:** follows the Windows setting, or can be chosen in
+  **View → Theme**.
+- Window geometry and all view options are remembered between sessions.
+
+### Tray, hotkey and single instance
+- **Tray icon:** click to hide or show all windows. Hidden windows keep
+  following the clipboard.
+- **Global hotkey** (default **Win+Shift+V**, configurable): brings ClipWatch to
+  the front from any application, and hides it again if it is already in front.
+  If another program already uses the combination, the dialog tells you and
+  keeps the old one.
+- **Tray balloon:** while ClipWatch is in the tray, a notification reports each
+  clipboard change (*Text*, *Image*, *1 file*, …) and reminds you of the hotkey.
+  Click it to open the window. The notification is silent and never contains
+  the clipboard content itself.
+- **Options in the File menu:**
+
+  | Option | Effect |
+  |---|---|
+  | Hide to tray (Ctrl+H) | Hides all windows to the tray. |
+  | Allow only one instance | A second start brings the running instance to the front instead. |
+  | Start in tray | Starts with only the tray icon visible. |
+  | Minimize to tray | A minimized window goes to the tray instead of the taskbar. |
+  | Close to tray | Closing the last window (×, Alt+F4, Ctrl+W, …) hides it. Only **Exit** ends ClipWatch. |
+  | Tray balloon on clipboard change | Switches the notification on or off. |
+  | Global hotkey… | Changes or disables the hotkey. |
+
+## Keyboard shortcuts
+
+| Keys | Command |
+|---|---|
+| Win+Shift+V *(configurable)* | Show / hide ClipWatch from anywhere |
+| Ctrl+M | Monitor clipboard on/off (this window) |
+| Ctrl+N / Ctrl+W | New window / close window |
+| Ctrl+H | Hide to tray |
+| Ctrl+C, Ctrl+Ins | Copy selection |
+| Ctrl+A | Select all |
+| Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
+| Ctrl+Shift+F | Format JSON, XML and CSV |
+| Alt+Z | Word wrap |
+| Ctrl+F, F3, Shift+F3 | Find, next, previous |
+| Alt+0 / Alt+Shift+0 | Fold all / unfold all |
+| Alt+1 … Alt+5 | Fold level 1 … 5 |
+| Ctrl++ / Ctrl+- / Ctrl+0, Ctrl+Wheel | Zoom in / out / reset |
+
+**Help → About** lists all shortcuts. The list is built from the accelerator
+table, so it is always complete.
+
+## Requirements
+
+- Windows 10 (1607) or later, x64, ARM64 or x86.
+- To build: Visual Studio 2026 (toolset v145) with the *Desktop development
+  with C++* workload.
+
+## Building
+
+```text
+git clone https://github.com/kokolorix/ClipWatch.git
+```
+
+1. Open `ClipWatch.slnx` in Visual Studio.
+2. Choose the configuration (Debug/Release) and the platform (x64, ARM64 or
+   Win32).
+3. Build. Scintilla and Lexilla are built first as static libraries, from the
+   sources in `ThirdParty/`, and linked into `ClipWatch.exe`.
+
+The output is a single, self-contained `ClipWatch.exe`.
+
+### Documentation (optional)
+A custom build step generates the developer documentation with
+[Doxygen](https://www.doxygen.nl) from `ClipWatch.dox`, with `mainpage.md`
+(German) as the main page. The diagrams are PlantUML blocks in Markdown. They
+need Java, and `PLANTUML_JAR_PATH` must point to
+`Tools/plantuml-java8-SNAPSHOT.jar`.
+
+## Settings and logs
+
+| What | Where |
+|---|---|
+| Settings (window geometry, view options, tray options, hotkey) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Logs (tab-separated, the last ten runs) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
+
+Every option is saved as soon as you change it. `window.json` is plain JSON and
+can be edited by hand. For example, the hotkey is stored as readable text:
+
+```json
+"view": {
+  "theme": "system",
+  "singleInstance": true,
+  "startInTray": false,
+  "minimizeToTray": false,
+  "closeToTray": false,
+  "trayNotifications": true,
+  "hotkey": "Win+Shift+V",
+  "hotkeyEnabled": true
+}
+```
+
+**Help → Open log** and **Help → HTML view** open the current log.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `ClipWatch.cpp` | Entry point, message loop, About dialog |
+| `MainWindow.*` | Top-level window: toolbar, menus, clipboard monitoring, copy workflow |
+| `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
+| `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
+| `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*` | Reading and writing the clipboard, images, file inspection |
+| `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
+| `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
+| `ThirdParty/` | Scintilla 5.5.2 and Lexilla 5.5.4 (sources, licenses, projects) |
+
+## Third-party software
+
+| Library | Version | License |
+|---|---|---|
+| [Scintilla](https://www.scintilla.org) | 5.5.2 | HPND, see `ThirdParty/scintilla/License.txt` |
+| [Lexilla](https://github.com/ScintillaOrg/lexilla) | 5.5.4 | HPND, see `ThirdParty/lexilla/License.txt` |
+
+Both are included unchanged. Only the lexers ClipWatch uses are compiled. See
+`ThirdParty/README.md` for how to update them or add a lexer.
+
+## License
+
+ClipWatch is released under the [MIT License](LICENSE). Scintilla and Lexilla keep their own licenses (see above).
