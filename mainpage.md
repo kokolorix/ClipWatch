@@ -51,9 +51,49 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   Message-Only-Fenster, das bekäme `TaskbarCreated` nicht): nach einem
   Neustart des Explorers wird es neu angelegt. Ein maximiertes Fenster, das
   beim Beenden ausgeblendet ist, wird weiterhin als maximiert gespeichert.
+- **Hide to tray** (Menü *File*, Ctrl+H) blendet alle Fenster aus wie ein
+  Klick aufs Icon; ohne Tray-Icon ausgegraut. **Start in tray** (Menü
+  *File*) startet die nächste Sitzung mit ausgeblendetem Fenster, nur das
+  Icon ist zu sehen; es überschreibt den Show-Befehl einer Verknüpfung.
+  Konnte das Icon-Fenster nicht angelegt werden, wird das Fenster doch
+  gezeigt. Ein so gestartetes, zuletzt maximiertes Fenster erscheint beim
+  ersten Zeigen maximiert.
+- **Minimize to tray** (Menü *File*): ein minimiertes Fenster (Knopf,
+  Systemmenü, Win+↓, Taskleiste) wird ausgeblendet und verschwindet aus der
+  Taskleiste; Tray-Icon, Hotkey oder Balloon holen es wieder, im alten
+  Zustand (auch maximiert). Betrifft nur dieses Fenster. Erkannt an
+  `WM_SIZE`/`SIZE_MINIMIZED`, ausgeblendet per gepostetem `WM_APP + 2`.
+- **Close to tray** (Menü *File*): Schließen des letzten Fensters
+  (Kreuz, Alt+F4, Systemmenü bzw. Doppelklick aufs Fenstericon, Ctrl+W,
+  Taskleiste) blendet es in den Tray aus, statt ClipWatch zu beenden; alle
+  Wege enden in `WM_CLOSE`. Beenden nur über *File → Exit* oder *Exit* im
+  Tray-Menü (beide zerstören die Fenster direkt) sowie beim Abmelden
+  (`WM_ENDSESSION`). Weitere Fenster schließen wie gewohnt. Ohne Tray-Icon
+  wirkungslos und ausgegraut.
+- **Tray-Balloon**: Sind alle Fenster ausgeblendet und überwacht eines die
+  Zwischenablage, meldet ein Balloon am Icon jede Änderung mit der Art des
+  Inhalts (*Text*, *Image*, *Text and image*, *1 file*, *1 folder*,
+  *n files and folders*, *Other content*) und erinnert an den Hotkey; ein
+  Klick darauf zeigt die Fenster. Das Tray-Fenster hat einen eigenen
+  Clipboard-Listener, so gibt es auch bei mehreren Fenstern nur einen
+  Balloon; schnell aufeinanderfolgende Updates werden über einen Timer
+  (300 ms) zusammengefasst, eigene Kopien von ClipWatch ausgelassen. Der
+  Balloon ist stumm, beachtet die Ruhezeiten und enthält nie den Inhalt
+  selbst (er landet sonst im Benachrichtigungsverlauf). Schalter:
+  *File → Tray balloon on clipboard change*.
+- **Globaler Hotkey** (`GlobalHotkey`, Standard *Win+Shift+V*): zeigt die
+  Fenster aus jeder Anwendung heraus und holt sie nach vorne; liegt bereits
+  ein ClipWatch-Fenster vorne, blendet er sie aus. Registriert für das
+  Tray-Fenster, also nur mit Tray-Icon. *File → Global hotkey…* (der
+  Menüpunkt nennt die aktive Kombination) öffnet einen Dialog mit
+  Hotkey-Feld, Kästchen *Win +* und *Enabled*. Ist die Kombination schon
+  vergeben (`ERROR_HOTKEY_ALREADY_REGISTERED`), sagt der Dialog das und die
+  alte bleibt aktiv; beim Start wird ein Konflikt nur geloggt.
 - Toolbar und Menü:
   | Befehl | Kürzel | Wirkung |
   |---|---|---|
+  | Global hotkey (Menü *File*) | Win+Shift+V (einstellbar) | Fenster zeigen bzw. ausblenden, systemweit. |
+  | Hide to tray (Menü *File*) | Ctrl+H | Blendet alle Fenster aus; Klick aufs Tray-Icon zeigt sie wieder. |
   | Monitor clipboard | Ctrl+M | Überwachung dieses Fensters an/aus; beim Einschalten wird der aktuelle Inhalt geholt. Pausierte Fenster tragen „– paused“ im Titel. |
   | New window | Ctrl+N | Öffnet ein weiteres, um eine Titelleiste versetztes Fenster. |
   | Copy | Ctrl+C, Ctrl+Ins | Kopiert die Selektion. |
@@ -254,6 +294,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 |---|---|
 | [ClipWatch.cpp](@ref ClipWatch.cpp) | Einstiegspunkt `wWinMain` mit Nachrichtenschleife und der About-Dialog. |
 | TrayIcon.h / .cpp | Klasse `TrayIcon`: Icon im Infobereich; Klick zeigt bzw. verbirgt alle Fenster, Menü mit *Exit*. |
+| SingleInstance.h / .cpp | Namespace `SingleInstance`: benannter Mutex pro Sitzung; ein zweiter Start bittet bei *Allow only one instance* die laufende Instanz, ihre Fenster zu zeigen, und endet. |
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
 | ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
 | CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
@@ -521,7 +562,11 @@ WindowState ..> Json.Value : GetInt/GetBoolean/Set
 Unter `%LOCALAPPDATA%\ClipWatch\window.json` liegen zwei Objekte:
 `window` (`WindowState`, Geometrie des zuletzt geschlossenen Fensters) und
 `view` (`ViewSettings`, die Schalter *Format*, *Wrap*, *Minimap*,
-*Toolbar labels*, die zugeklappten Ebenen als Liste und der Zoom in Punkten). Die Schalter
+*Toolbar labels*, die zugeklappten Ebenen als Liste, der Zoom in Punkten und
+*Allow only one instance* als `singleInstance`, *Start in tray* als
+`startInTray`, der globale Hotkey als Text `hotkey` wie „Win+Shift+V“ und
+`hotkeyEnabled`, der Balloon als `trayNotifications`, *Close to tray* als `closeToTray`, *Minimize to tray* als
+`minimizeToTray`). Die Schalter
 werden beim Umschalten sofort gespeichert und gelten für neue Fenster und den
 nächsten Start; bereits offene Fenster behalten ihren Zustand. Beim Schreiben
 bleibt das jeweils andere Objekt erhalten.
@@ -536,7 +581,14 @@ bleibt das jeweils andere Objekt erhalten.
     "miniMap": true,
     "toolbarLabels": true,
     "foldedLevels": [2],
-    "zoom": 2
+    "zoom": 2,
+    "singleInstance": false,
+    "startInTray": false,
+    "hotkey": "Win+Shift+V",
+    "hotkeyEnabled": true,
+    "trayNotifications": true,
+    "closeToTray": false,
+    "minimizeToTray": false
   },
   "window": {
     "x": 100,
