@@ -8,6 +8,13 @@
  * of their format. Any number of windows can be open; each can stop
  * following the clipboard, and copying a selection opens a new window that
  * shows the copied part, see MainWindow.
+ *
+ * With "Allow only one instance" on, a second start shows the windows of
+ * the running instance and ends, see SingleInstance.h. With "Start in
+ * tray" on, the first window starts hidden and only the tray icon shows.
+ * A global hotkey (Win+Shift+V by default, see GlobalHotkey.h) shows or
+ * hides the windows from anywhere. While all windows are in the tray, a
+ * balloon reports clipboard changes; a click on it shows them.
  */
 
 #include "pch.h"
@@ -16,8 +23,10 @@
 #include "Clipboard.h"
 #include "CodeWindow.h"
 #include "ContentWindow.h"
+#include "GlobalHotkey.h"
 #include "Log.h"
 #include "MainWindow.h"
+#include "SingleInstance.h"
 #include "Theme.h"
 #include "TrayIcon.h"
 #include "WindowState.h"
@@ -90,10 +99,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
     hInst = hInstance;
 
-    // Toolbar and the tooltip window class used by the about dialog.
+    // Toolbar, the tooltip window class used by the about dialog, the hotkey dialog's field.
     INITCOMMONCONTROLSEX controls{};
     controls.dwSize = sizeof(controls);
-    controls.dwICC  = ICC_BAR_CLASSES;
+    controls.dwICC  = ICC_BAR_CLASSES | ICC_HOTKEY_CLASS;
     InitCommonControlsEx(&controls);
 
     // WIC decodes the clipboard's PNG format on this thread.
@@ -103,10 +112,32 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     Log::Start();
     LOG_DETAILED_MESSAGE(Info, L"ClipWatch started", VER_WIDEN(VER_FILEVERSION_STR));
 
+    // Registered in any case, so a later start with the option on finds this one.
+    const bool firstInstance = SingleInstance::Register();
+
+    // Read early: they decide whether this start goes on at all.
+    const ViewSettings viewSettings = LoadViewSettings();
+    if (!firstInstance && viewSettings.singleInstance)
+    {
+        if (SingleInstance::ActivateRunning())
+        {
+            LOG_MESSAGE(Info, L"ClipWatch is already running, its windows are shown instead");
+            SingleInstance::Unregister();
+            Log::Stop();
+            if (SUCCEEDED(comResult))
+            {
+                CoUninitialize();
+            }
+            return 0;
+        }
+        LOG_MESSAGE(Warning, L"ClipWatch is already running but does not answer, starting anyway");
+    }
+
     auto shutDown = [&]
     {
         TrayIcon::Destroy();
         CodeWindow::Unregister();
+        SingleInstance::Unregister();
         Log::Stop();
         if (SUCCEEDED(comResult))
         {
@@ -148,11 +179,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     }
 
     // The theme first: windows and menus take their colours from it.
-    const ViewSettings viewSettings = LoadViewSettings();
     Theme::Initialize(viewSettings.theme);
     MainWindow::SetViewSettings(viewSettings);
 
-    if (MainWindow::Create(haveState ? &state : nullptr, nCmdShow) == nullptr)
+    // Start in tray: hidden until the icon is clicked; overrides a shortcut's show command.
+    const bool startInTray = viewSettings.startInTray;
+    if (MainWindow::Create(haveState ? &state : nullptr, startInTray ? SW_HIDE : nCmdShow) == nullptr)
     {
         LOG_MESSAGE(Error, L"Initialization failed");
         shutDown();
@@ -160,10 +192,39 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     }
 
     // A click on the icon shows or hides the windows; without it they work as before.
+    TrayIcon::SetNotifications(viewSettings.trayNotifications);
     if (!TrayIcon::Create(hInstance))
     {
         LOG_DETAILED_MESSAGE(Warning, L"Tray icon window could not be created",
                              L"GetLastError: " + std::to_wstring(GetLastError()));
+
+        // No icon to click: a hidden window would be lost.
+        if (startInTray)
+        {
+            MainWindow::ShowAll();
+        }
+    }
+    else
+    {
+        if (startInTray)
+        {
+            LOG_MESSAGE(Info, L"Started in the tray");
+        }
+
+        // A conflict is no reason not to start: the menu then says "not available".
+        if (const Hotkey& hotkey = viewSettings.hotkey; hotkey.enabled && hotkey.HasKey())
+        {
+            if (GlobalHotkey::Apply(TrayIcon::Window(), hotkey))
+            {
+                LOG_DETAILED_MESSAGE(Info, L"Global hotkey registered", GlobalHotkey::Format(hotkey));
+            }
+            else
+            {
+                LOG_DETAILED_MESSAGE(Warning, L"Global hotkey could not be registered",
+                                     GlobalHotkey::Format(hotkey) + L", GetLastError: " +
+                                         std::to_wstring(GetLastError()));
+            }
+        }
     }
 
     HACCEL hAccelTable = LoadAccelerators(hInstance, MAKEINTRESOURCE(IDC_CLIPWATCH));
