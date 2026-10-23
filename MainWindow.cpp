@@ -9,9 +9,11 @@
 #include "Clipboard.h"
 #include "CodeWindow.h"
 #include "ContentWindow.h"
+#include "GlobalHotkey.h"
 #include "Log.h"
 #include "SyntaxHighlighter.h"
 #include "Theme.h"
+#include "TrayIcon.h"
 #include <objbase.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -55,6 +57,9 @@ namespace
 
     /// Posted by the file inspection thread; @c lParam owns an InspectionResult.
     constexpr UINT WM_APP_FILES_INSPECTED = WM_APP + 1;
+
+    /// Posted on minimizing with "Minimize to tray": hidden once WM_SIZE is through.
+    constexpr UINT WM_APP_MINIMIZED_TO_TRAY = WM_APP + 2;
 
     /// Commands of the Language menu, in the order of the Language enumeration.
     constexpr UINT kLanguageCommands[] = {
@@ -553,6 +558,15 @@ HWND MainWindow::Create(const WindowState* state, int showCommand)
         showCommand = SW_SHOWMAXIMIZED;
     }
 
+    // Hidden (Start in tray): a hidden window cannot be maximized yet, ShowAll does it.
+    if (haveGeometry && state->maximized && showCommand == SW_HIDE)
+    {
+        if (auto* window = reinterpret_cast<MainWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA)))
+        {
+            window->m_maximizeOnShow = true;
+        }
+    }
+
     ShowWindow(hwnd, showCommand);
     UpdateWindow(hwnd);
     return hwnd;
@@ -591,6 +605,25 @@ bool MainWindow::AnyWindowShown() noexcept
 {
     return std::any_of(s_windows.begin(), s_windows.end(), [](const MainWindow* window)
                        { return IsWindowVisible(window->m_hwnd) && !IsIconic(window->m_hwnd); });
+}
+
+bool MainWindow::AnyWindowVisible() noexcept
+{
+    return std::any_of(s_windows.begin(), s_windows.end(),
+                       [](const MainWindow* window) { return IsWindowVisible(window->m_hwnd) != FALSE; });
+}
+
+bool MainWindow::AnyWindowMonitoring() noexcept
+{
+    return std::any_of(s_windows.begin(), s_windows.end(),
+                       [](const MainWindow* window) { return window->m_monitoring; });
+}
+
+bool MainWindow::IsOwnWindow(HWND hwnd) noexcept
+{
+    const HWND root = hwnd != nullptr ? GetAncestor(hwnd, GA_ROOT) : nullptr;
+    return root != nullptr &&
+           std::any_of(s_windows.begin(), s_windows.end(), [root](const MainWindow* w) { return w->m_hwnd == root; });
 }
 
 HWND MainWindow::TopWindow() noexcept
@@ -652,16 +685,33 @@ void MainWindow::ShowAll()
     }
     s_topBeforeHiding = nullptr;
 
+    // The windows are back: a balloon about the clipboard is no longer needed.
+    TrayIcon::DismissBalloon();
+
     // The top one last, so it ends up in front.
-    auto show = [](HWND hwnd) { ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW); };
-    for (const MainWindow* window : s_windows)
+    auto show = [](MainWindow* window)
+    {
+        const HWND hwnd = window->m_hwnd;
+        const int command = window->m_maximizeOnShow ? SW_SHOWMAXIMIZED : IsIconic(hwnd) ? SW_RESTORE : SW_SHOW;
+        window->m_maximizeOnShow = false;
+        ShowWindow(hwnd, command);
+    };
+    MainWindow* topWindow = nullptr;
+    for (MainWindow* window : s_windows)
     {
         if (window->m_hwnd != top)
         {
-            show(window->m_hwnd);
+            show(window);
+        }
+        else
+        {
+            topWindow = window;
         }
     }
-    show(top);
+    if (topWindow != nullptr)
+    {
+        show(topWindow);
+    }
     SetForegroundWindow(top);
 }
 
@@ -757,7 +807,9 @@ void MainWindow::OnDestroy()
         LOG_DURATION(Debug, L"SaveWindowState");
 
         WindowState state;
-        if (CaptureWindowState(m_hwnd, state) && !SaveWindowState(state))
+        const bool captured = CaptureWindowState(m_hwnd, state);
+        state.maximized = state.maximized || m_maximizeOnShow;  // never shown since Start in tray
+        if (captured && !SaveWindowState(state))
         {
             LOG_DETAILED_MESSAGE(Warning, L"Window state could not be saved",
                                  GetSettingsFilePath().wstring());
@@ -1133,6 +1185,7 @@ void MainWindow::SyncCommandState()
         resetItem.dwTypeData = reset.data();
         SetMenuItemInfoW(menu, IDM_ZOOM_RESET, FALSE, &resetItem);
         CheckMenuItem(menu, IDM_TOOLBAR_LABELS, MF_BYCOMMAND | (m_toolbarLabels || m_images == nullptr ? MF_CHECKED : MF_UNCHECKED));
+        UpdateApplicationMenuItems(menu);
         EnableMenuItem(menu, IDM_TOOLBAR_LABELS, MF_BYCOMMAND | (m_images != nullptr ? MF_ENABLED : MF_GRAYED));
         const ThemeMode theme = Theme::Mode();
         CheckMenuRadioItem(menu, IDM_THEME_SYSTEM, IDM_THEME_DARK,
@@ -1168,6 +1221,39 @@ void MainWindow::SyncCommandState()
         item.dwTypeData = automatic.data();
         SetMenuItemInfoW(menu, IDM_LANGUAGE_AUTO, FALSE, &item);
     }
+}
+
+void MainWindow::UpdateApplicationMenuItems(HMENU menu)
+{
+    if (menu == nullptr)
+    {
+        return;
+    }
+
+    CheckMenuItem(menu, IDM_SINGLE_INSTANCE, MF_BYCOMMAND | (s_settings.singleInstance ? MF_CHECKED : MF_UNCHECKED));
+    CheckMenuItem(menu, IDM_START_IN_TRAY, MF_BYCOMMAND | (s_settings.startInTray ? MF_CHECKED : MF_UNCHECKED));
+    CheckMenuItem(menu, IDM_TRAY_NOTIFICATIONS,
+                  MF_BYCOMMAND | (s_settings.trayNotifications ? MF_CHECKED : MF_UNCHECKED));
+    EnableMenuItem(menu, IDM_TRAY_NOTIFICATIONS, MF_BYCOMMAND | (TrayIcon::IsAvailable() ? MF_ENABLED : MF_GRAYED));
+    // Without an icon, hidden windows could not be brought back.
+    EnableMenuItem(menu, IDM_HIDE_TO_TRAY, MF_BYCOMMAND | (TrayIcon::IsAvailable() ? MF_ENABLED : MF_GRAYED));
+    CheckMenuItem(menu, IDM_CLOSE_TO_TRAY, MF_BYCOMMAND | (s_settings.closeToTray ? MF_CHECKED : MF_UNCHECKED));
+    EnableMenuItem(menu, IDM_CLOSE_TO_TRAY, MF_BYCOMMAND | (TrayIcon::IsAvailable() ? MF_ENABLED : MF_GRAYED));
+    CheckMenuItem(menu, IDM_MINIMIZE_TO_TRAY, MF_BYCOMMAND | (s_settings.minimizeToTray ? MF_CHECKED : MF_UNCHECKED));
+    EnableMenuItem(menu, IDM_MINIMIZE_TO_TRAY, MF_BYCOMMAND | (TrayIcon::IsAvailable() ? MF_ENABLED : MF_GRAYED));
+
+    // The hotkey belongs to the tray window; the item names what is in effect.
+    EnableMenuItem(menu, IDM_GLOBAL_HOTKEY, MF_BYCOMMAND | (TrayIcon::IsAvailable() ? MF_ENABLED : MF_GRAYED));
+    std::wstring hotkeyText = L"Global hot&key (";
+    hotkeyText += !s_settings.hotkey.enabled       ? L"off"
+                  : GlobalHotkey::IsRegistered() ? GlobalHotkey::Format(s_settings.hotkey)
+                                                 : L"not available";
+    hotkeyText += L")...";
+    MENUITEMINFOW hotkeyItem{};
+    hotkeyItem.cbSize = sizeof(hotkeyItem);
+    hotkeyItem.fMask = MIIM_STRING;
+    hotkeyItem.dwTypeData = hotkeyText.data();
+    SetMenuItemInfoW(menu, IDM_GLOBAL_HOTKEY, FALSE, &hotkeyItem);
 }
 
 void MainWindow::SetMonitoring(bool monitoring)
@@ -1849,6 +1935,78 @@ void MainWindow::OnCommand(int id)
         }
         break;
     }
+    case IDM_SINGLE_INSTANCE:
+        // Application wide: all menus show it.
+        s_settings.singleInstance = !s_settings.singleInstance;
+        LOG_MESSAGE(Debug, s_settings.singleInstance ? L"Single instance on" : L"Single instance off");
+        RememberViewSettings();
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
+        break;
+    case IDM_GLOBAL_HOTKEY:
+        if (TrayIcon::IsAvailable())
+        {
+            Hotkey hotkey = s_settings.hotkey;
+            if (GlobalHotkey::ShowDialog(m_hwnd, TrayIcon::Window(), hotkey))
+            {
+                s_settings.hotkey = hotkey;
+                LOG_DETAILED_MESSAGE(Info, L"Global hotkey changed",
+                                     hotkey.enabled ? GlobalHotkey::Format(hotkey) : L"off");
+                RememberViewSettings();
+            }
+            for (MainWindow* window : s_windows)
+            {
+                window->SyncCommandState();
+            }
+        }
+        break;
+    case IDM_TRAY_NOTIFICATIONS:
+        s_settings.trayNotifications = !s_settings.trayNotifications;
+        TrayIcon::SetNotifications(s_settings.trayNotifications);
+        LOG_MESSAGE(Debug, s_settings.trayNotifications ? L"Tray balloons on" : L"Tray balloons off");
+        RememberViewSettings();
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
+        break;
+    case IDM_START_IN_TRAY:
+        s_settings.startInTray = !s_settings.startInTray;
+        LOG_MESSAGE(Debug, s_settings.startInTray ? L"Start in tray on" : L"Start in tray off");
+        RememberViewSettings();
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
+        break;
+    case IDM_MINIMIZE_TO_TRAY:
+        s_settings.minimizeToTray = !s_settings.minimizeToTray;
+        LOG_MESSAGE(Debug, s_settings.minimizeToTray ? L"Minimize to tray on" : L"Minimize to tray off");
+        RememberViewSettings();
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
+        break;
+    case IDM_CLOSE_TO_TRAY:
+        s_settings.closeToTray = !s_settings.closeToTray;
+        LOG_MESSAGE(Debug, s_settings.closeToTray ? L"Close to tray on" : L"Close to tray off");
+        RememberViewSettings();
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
+        break;
+    case IDM_HIDE_TO_TRAY:
+        // Also via the accelerator, which ignores the greyed menu item.
+        if (TrayIcon::IsAvailable())
+        {
+            HideAll();
+            LOG_MESSAGE(Debug, L"Windows hidden to the tray");
+        }
+        break;
     case IDM_TOOLBAR_LABELS:
         m_toolbarLabels = !m_toolbarLabels;
         ApplyToolbarLabels();
@@ -1926,12 +2084,52 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_CREATE:
         return OnCreate() ? 0 : -1;
 
+    case WM_CLOSE:
+        // Every way of closing ends up here; Exit destroys the windows directly.
+        if (s_settings.closeToTray && s_windows.size() == 1 && TrayIcon::IsAvailable())
+        {
+            HideAll();
+            LOG_MESSAGE(Debug, L"Last window closed to the tray");
+            return 0;
+        }
+        break;
+
+    case WM_ENDSESSION:
+        // Logging off or a restart for an update: end properly, the settings are saved.
+        if (wParam != FALSE)
+        {
+            LOG_MESSAGE(Info, L"Session ends, closing");
+            CloseAll();
+        }
+        return 0;
+
     case WM_DESTROY:
         OnDestroy();
         return 0;
 
     case WM_SIZE:
+        // Every way of minimizing ends up here, also Win+Down and the taskbar.
+        if (wParam == SIZE_MINIMIZED && s_settings.minimizeToTray && TrayIcon::IsAvailable())
+        {
+            PostMessageW(m_hwnd, WM_APP_MINIMIZED_TO_TRAY, 0, 0);
+        }
         LayoutChildren();
+        return 0;
+
+    case WM_APP_MINIMIZED_TO_TRAY:
+        // Still minimized (not restored meanwhile): hide it. Stays iconic, so
+        // ShowAll restores it, maximized again if it was.
+        if (IsIconic(m_hwnd) && IsWindowVisible(m_hwnd))
+        {
+            // The last one on the screen: ShowAll brings it to the front again.
+            if (!std::any_of(s_windows.begin(), s_windows.end(), [this](const MainWindow* w)
+                             { return w != this && IsWindowVisible(w->m_hwnd); }))
+            {
+                s_topBeforeHiding = m_hwnd;
+            }
+            ShowWindow(m_hwnd, SW_HIDE);
+            LOG_DETAILED_MESSAGE(Debug, L"Window minimized to the tray", L"#" + std::to_wstring(m_number));
+        }
         return 0;
 
     case WM_ERASEBKGND:
@@ -2071,6 +2269,9 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     {
         const bool files = ClipboardHasFiles();
         HMENU menu = GetMenu(m_hwnd);
+
+        // The tray icon and the hotkey come after the first window: as they are now.
+        UpdateApplicationMenuItems(menu);
         EnableMenuItem(menu, IDM_OPEN_FOLDER, MF_BYCOMMAND | (files ? MF_ENABLED : MF_GRAYED));
 
         // With files on the clipboard, Save makes copies of them.

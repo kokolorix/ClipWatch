@@ -41,6 +41,31 @@
  * View > Theme switches between light and dark, or follows the Windows app
  * mode, also while running (Theme.h).
  *
+ * File > Allow only one instance: a second start of ClipWatch then shows the
+ * windows of the running one instead of opening its own (SingleInstance.h).
+ * The option takes effect at the next start and is saved at once.
+ *
+ * File > Hide to tray (Ctrl+H) hides all windows, as a click on the tray
+ * icon does; greyed without a tray icon. File > Start in tray starts the
+ * next session with the first window hidden (only the icon), also saved at
+ * once. A window started hidden from a maximized state comes up maximized.
+ *
+ * File > Global hotkey opens GlobalHotkey::ShowDialog; the menu item names
+ * the combination in effect, e.g. "Global hotkey (Win+Shift+V)...".
+ * File > Tray balloon on clipboard change switches the balloon that
+ * reports clipboard changes while all windows are hidden (TrayIcon.h).
+ *
+ * File > Close to tray: closing the last window (close button, Alt+F4, the
+ * system menu, Ctrl+W, the taskbar) hides it to the tray instead of ending
+ * ClipWatch; File > Exit and Exit in the tray menu still end it, and so
+ * does logging off. Other windows close as usual. Without a tray icon the
+ * option has no effect, so the windows cannot get lost.
+ *
+ * File > Minimize to tray: a minimized window (button, system menu,
+ * Win+Down, the taskbar) is hidden, so it leaves the taskbar and comes back
+ * with the tray icon, the hotkey or the balloon, restored as it was.
+ * Only this window: others stay as they are.
+ *
  * Format, Word wrap, Minimap, the folded levels, the toolbar labels, the theme and the
  * zoom (also when changed with Ctrl+wheel) are remembered: each change is saved to the settings file at once, and new
  * windows start with the last choice.
@@ -74,7 +99,8 @@ public:
      * @brief Creates and shows a window.
      *
      * @param state       Geometry to use; @c nullptr for the system default.
-     * @param showCommand Show command, e.g. the one passed to @c wWinMain.
+     * @param showCommand Show command, e.g. the one passed to @c wWinMain;
+     *                    @c SW_HIDE creates it hidden (Start in tray).
      * @return The window, or @c nullptr on failure.
      */
     static HWND Create(const WindowState* state, int showCommand);
@@ -93,6 +119,12 @@ public:
     /// @brief @c true if a window is on the screen: visible and not minimized.
     [[nodiscard]] static bool AnyWindowShown() noexcept;
 
+    /// @brief @c true if a window is visible, minimized ones included: not everything is in the tray.
+    [[nodiscard]] static bool AnyWindowVisible() noexcept;
+
+    /// @brief @c true if a window follows the clipboard ("Monitor clipboard" on).
+    [[nodiscard]] static bool AnyWindowMonitoring() noexcept;
+
     /// @brief Hides all windows (taskbar buttons too); they keep following the clipboard.
     static void HideAll();
 
@@ -101,6 +133,9 @@ public:
      *        the one that was on top when they were hidden.
      */
     static void ShowAll();
+
+    /// @brief @c true if @p hwnd is one of the windows or belongs to one (a child).
+    [[nodiscard]] static bool IsOwnWindow(HWND hwnd) noexcept;
 
     /// @brief View settings new windows start with, e.g. as loaded at startup.
     static void SetViewSettings(const ViewSettings& settings) noexcept { s_settings = settings; }
@@ -137,6 +172,14 @@ private:
     void SetMonitoring(bool monitoring);
     void RememberViewSettings();
     void SyncCommandState();
+
+    /**
+     * @brief Application wide items: the options, Hide to tray, the hotkey.
+     *
+     * Their state depends on the tray icon and the hotkey, which are set up
+     * after the first window, so they are also updated whenever a menu opens.
+     */
+    static void UpdateApplicationMenuItems(HMENU menu);
     void CopySelection();
     void SaveClipboardToFile();
     void SaveClipboardFilesAs(const ClipboardFiles& files);
@@ -175,6 +218,7 @@ private:
     bool            m_toolbarLabels = true;      ///< The toolbar buttons show their text.
     unsigned        m_foldedLevels = 0;          ///< Folded nesting levels, see CodeWindow::SetFoldedLevels.
     int             m_zoom = 0;                  ///< Zoom of the CodeWindow in points, see CodeWindow::SetZoom.
+    bool            m_maximizeOnShow = false;    ///< Created hidden from a maximized state; ShowAll maximizes it.
     bool            m_hasSelection = false;      ///< Mirrors the content's selection state.
     bool            m_codeHasSelection = false;  ///< Mirrors the CodeWindow's selection state.
     std::wstring    m_clipboardText;             ///< Text read last, for the log.
