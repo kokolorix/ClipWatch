@@ -89,6 +89,24 @@
 #define IDM_THEME_LIGHT			32818
 #define IDM_THEME_DARK			32819
 
+// File: a second start activates the running instance
+#define IDM_SINGLE_INSTANCE		32820
+
+// File: tray
+#define IDM_HIDE_TO_TRAY		32821
+#define IDM_START_IN_TRAY		32822
+#define IDM_GLOBAL_HOTKEY		32823
+#define IDM_TRAY_NOTIFICATIONS	32824
+#define IDM_CLOSE_TO_TRAY		32825
+#define IDM_MINIMIZE_TO_TRAY	32826
+
+// Global hotkey dialog
+#define IDD_HOTKEY				129
+#define IDC_HOTKEY_ENABLED		1008
+#define IDC_HOTKEY_WIN			1009
+#define IDC_HOTKEY_KEY			1010
+#define IDC_HOTKEY_STATUS		1011
+
 // About dialog controls
 #define IDC_ABOUT_VERSION		1000
 #define IDC_ABOUT_COMMIT		1001
@@ -110,9 +128,9 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 
 #define _APS_NO_MFC					130
-#define _APS_NEXT_RESOURCE_VALUE	129
-#define _APS_NEXT_COMMAND_VALUE		32820
-#define _APS_NEXT_CONTROL_VALUE		1008
+#define _APS_NEXT_RESOURCE_VALUE	130
+#define _APS_NEXT_COMMAND_VALUE		32827
+#define _APS_NEXT_CONTROL_VALUE		1012
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
 #endif
