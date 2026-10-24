@@ -12,8 +12,10 @@
  * - Everything else: path, shell type, timestamps, attributes, the format
  *   recognized from the file signature (with details for executables,
  *   ELF, ZIP based formats, WAV and MP4/HEIF containers), version resources,
+ *   for ZIP archives (also docx, xlsx, jar, ...) the tree of folders and files,
  *   all viewable shell properties and a hex dump of the first bytes.
- * - Folders: path, timestamps, attributes and the number of entries.
+ * - Folders: path, timestamps, attributes, the number of entries, the total
+ *   size and the tree of subfolders and files (links are not followed).
  */
 
 #pragma once

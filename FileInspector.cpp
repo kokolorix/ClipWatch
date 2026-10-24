@@ -15,9 +15,12 @@
 #include <winver.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <format>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -54,8 +57,11 @@ namespace
     /// Shell property values are cut off after this many characters.
     constexpr std::size_t kMaxPropertyLength = 512;
 
-    /// Folder entries counted before giving up.
+    /// Entries of a folder and its subfolders read for the folder tree before giving up.
     constexpr std::size_t kMaxDirectoryEntries = 100000;
+
+    /// Time the folder tree may take to read, e.g. on a slow network share.
+    constexpr auto kMaxDirectoryScanTime = std::chrono::seconds(5);
 
     using Bytes = std::vector<std::uint8_t>;
     using Properties = std::vector<ContentBlock::Property>;
@@ -1329,59 +1335,627 @@ namespace
         }
     }
 
-    /// @brief Describes a folder: entry counts and the size of its files.
-    void DescribeDirectory(const fs::path& path, const WIN32_FILE_ATTRIBUTE_DATA& data,
-                           const std::stop_token& stop, std::vector<ContentBlock>& blocks)
+    /// @brief Describes one file or folder in full.
+    // ------------------------------------------------------------------
+    // ZIP contents
+    // ------------------------------------------------------------------
+
+    /// Bytes of a ZIP central directory read at most (about 200'000 entries).
+    constexpr std::size_t kMaxZipDirectoryBytes = 16 * 1024 * 1024;
+
+    /// Files listed per folder of a tree (ZIP or folder); the rest of a folder is
+    /// summarized in one line, so the folder structure stays complete.
+    constexpr std::size_t kMaxTreeFilesPerFolder = 100;
+
+    /// Lines of a tree in total, a safety limit for huge folder structures.
+    constexpr std::size_t kMaxTreeLines = 5000;
+
+    /// @brief One file or folder entry of a ZIP central directory.
+    struct ZipEntry
     {
-        Properties properties;
-        AddShellType(path, data.dwFileAttributes, properties);
+        std::wstring  name;       ///< Path inside the archive, '/' separated.
+        std::uint64_t size = 0;   ///< Uncompressed size.
+        std::uint64_t packed = 0; ///< Compressed size.
+        bool          encrypted = false;
+    };
 
-        std::size_t files = 0;
-        std::size_t folders = 0;
-        std::uint64_t bytes = 0;
-        bool complete = true;
-
-        WIN32_FIND_DATAW entry{};
-        HANDLE find = FindFirstFileExW((path / L"*").c_str(), FindExInfoBasic, &entry,
-                                       FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
-        if (find != INVALID_HANDLE_VALUE)
+    /// @brief "12.3 KB", without the exact byte count.
+    std::wstring ShortSize(std::uint64_t bytes)
+    {
+        wchar_t text[64]{};
+        if (SUCCEEDED(StrFormatByteSizeEx(bytes, SFBS_FLAGS_ROUND_TO_NEAREST_DISPLAYED_DIGIT, text, ARRAYSIZE(text))))
         {
+            return text;
+        }
+        return GroupDigits(bytes) + L" bytes";
+    }
+
+    /// @brief Entry names: UTF-8 if flagged (bit 11), otherwise code page 437 as PKZIP wrote them.
+    std::wstring DecodeZipName(const std::uint8_t* bytes, std::size_t length, bool utf8)
+    {
+        if (length == 0)
+        {
+            return {};
+        }
+        const UINT codePage = utf8 ? CP_UTF8 : 437;
+        const auto* text = reinterpret_cast<const char*>(bytes);
+        const int count = MultiByteToWideChar(codePage, 0, text, static_cast<int>(length), nullptr, 0);
+        std::wstring name(static_cast<std::size_t>(std::max(count, 0)), L'\0');
+        MultiByteToWideChar(codePage, 0, text, static_cast<int>(length), name.data(), count);
+        return name;
+    }
+
+    /**
+     * @brief Reads the central directory of a ZIP archive.
+     *
+     * Finds the end record in @p tail, follows a ZIP64 locator if the counts
+     * or offsets overflow 32 bits, and tolerates data in front of the archive
+     * (self-extracting stubs) by locating the directory relative to the end
+     * record. Nothing is decompressed.
+     *
+     * @param file       Open file.
+     * @param fileSize   Size of the file.
+     * @param tail       The last bytes of the file.
+     * @param tailOffset File offset of @p tail.
+     * @param stop       Aborts the parsing.
+     * @param[out] entries Receives the entries.
+     * @param[out] total   Number of entries the archive declares.
+     * @return Empty on success, otherwise why the directory could not be read.
+     */
+    std::wstring ReadZipDirectory(HANDLE file, std::uint64_t fileSize, const Bytes& tail, std::uint64_t tailOffset,
+                                  const std::stop_token& stop, std::vector<ZipEntry>& entries, std::uint64_t& total)
+    {
+        // The end record sits in front of an optional comment of up to 64 KB.
+        std::size_t end = static_cast<std::size_t>(-1);
+        for (std::size_t i = tail.size() >= 22 ? tail.size() - 21 : 0; i-- > 0;)
+        {
+            if (Matches(tail, i, "PK\x05\x06"sv))
+            {
+                end = i;
+                break;
+            }
+        }
+        if (end == static_cast<std::size_t>(-1))
+        {
+            return L"No end of central directory record found; the archive may be damaged or cut off.";
+        }
+
+        std::uint16_t count16 = 0;
+        std::uint32_t size32 = 0;
+        std::uint32_t offset32 = 0;
+        ReadValue(tail, end + 10, count16);
+        ReadValue(tail, end + 12, size32);
+        ReadValue(tail, end + 16, offset32);
+        total = count16;
+        std::uint64_t directorySize = size32;
+        std::uint64_t directoryOffset = offset32;
+        const std::uint64_t endPosition = tailOffset + end;
+        std::uint64_t directoryEnd = endPosition;
+
+        if (count16 == 0xFFFF || size32 == 0xFFFFFFFF || offset32 == 0xFFFFFFFF)
+        {
+            // ZIP64: the locator right in front of the end record points to
+            // the ZIP64 end record with the real values.
+            std::uint64_t zip64End = 0;
+            if (end < 20 || !Matches(tail, end - 20, "PK\x06\x07"sv) || !ReadValue(tail, end - 20 + 8, zip64End))
+            {
+                return L"The ZIP64 end record could not be found.";
+            }
+            Bytes record;
+            DWORD error = NO_ERROR;
+            if (!ReadBytes(file, zip64End, 56, record, error) || !Matches(record, 0, "PK\x06\x06"sv))
+            {
+                return L"The ZIP64 end record could not be read.";
+            }
+            ReadValue(record, 32, total);
+            ReadValue(record, 40, directorySize);
+            ReadValue(record, 48, directoryOffset);
+            directoryEnd = zip64End;
+        }
+        else if (directorySize <= directoryEnd && directoryOffset != directoryEnd - directorySize)
+        {
+            // Data in front of the archive shifts all offsets.
+            directoryOffset = directoryEnd - directorySize;
+        }
+
+        if (directoryOffset >= fileSize || directorySize > fileSize - directoryOffset)
+        {
+            return L"The central directory lies outside the file.";
+        }
+
+        Bytes directory;
+        DWORD error = NO_ERROR;
+        if (!ReadBytes(file, directoryOffset,
+                       static_cast<std::size_t>(std::min<std::uint64_t>(directorySize, kMaxZipDirectoryBytes)),
+                       directory, error))
+        {
+            return L"The central directory could not be read: " + ErrorText(error);
+        }
+
+        std::size_t position = 0;
+        while (position + 46 <= directory.size() && Matches(directory, position, "PK\x01\x02"sv))
+        {
+            if ((entries.size() & 0x3FF) == 0 && stop.stop_requested())
+            {
+                break;
+            }
+
+            std::uint16_t flags = 0, nameLength = 0, extraLength = 0, commentLength = 0;
+            std::uint32_t packed32 = 0, size32Entry = 0;
+            ReadValue(directory, position + 8, flags);
+            ReadValue(directory, position + 20, packed32);
+            ReadValue(directory, position + 24, size32Entry);
+            ReadValue(directory, position + 28, nameLength);
+            ReadValue(directory, position + 30, extraLength);
+            ReadValue(directory, position + 32, commentLength);
+
+            const std::size_t nameStart = position + 46;
+            const std::size_t extraStart = nameStart + nameLength;
+            const std::size_t next = extraStart + extraLength + commentLength;
+            if (next > directory.size())
+            {
+                break;  // cut off by the read limit
+            }
+
+            ZipEntry entry;
+            entry.name = DecodeZipName(directory.data() + nameStart, nameLength, (flags & 0x0800) != 0);
+            entry.size = size32Entry;
+            entry.packed = packed32;
+            entry.encrypted = (flags & 0x0001) != 0;
+
+            // ZIP64 extended information: the 64-bit sizes of the fields that overflowed, in this order.
+            for (std::size_t extra = extraStart; extra + 4 <= extraStart + extraLength;)
+            {
+                std::uint16_t id = 0, length = 0;
+                ReadValue(directory, extra, id);
+                ReadValue(directory, extra + 2, length);
+                if (id == 0x0001)
+                {
+                    std::size_t field = extra + 4;
+                    if (size32Entry == 0xFFFFFFFF && ReadValue(directory, field, entry.size))
+                    {
+                        field += 8;
+                    }
+                    if (packed32 == 0xFFFFFFFF)
+                    {
+                        ReadValue(directory, field, entry.packed);
+                    }
+                    break;
+                }
+                extra += 4 + static_cast<std::size_t>(length);
+            }
+
+            entries.push_back(std::move(entry));
+            position = next;
+        }
+        return {};
+    }
+
+    /// @brief A file of a tree: a leaf of its folder.
+    struct TreeFile
+    {
+        std::uint64_t size = 0;  ///< Uncompressed size for ZIP entries.
+        std::wstring  note;      ///< Shown after the size, e.g. "encrypted".
+    };
+
+    /// @brief A folder of a tree (ZIP archive or folder on disk).
+    struct TreeFolder
+    {
+        /// Sorted as Explorer does: case-insensitive, numbers by value.
+        struct NameLess
+        {
+            bool operator()(const std::wstring& a, const std::wstring& b) const noexcept
+            {
+                return StrCmpLogicalW(a.c_str(), b.c_str()) < 0;
+            }
+        };
+
+        std::map<std::wstring, TreeFolder, NameLess> folders;
+        std::map<std::wstring, TreeFile, NameLess> files;
+        std::uint64_t fileCount = 0;  ///< Files in this folder and below.
+        std::uint64_t size = 0;       ///< Their (uncompressed) size.
+        std::wstring  note;           ///< Why the folder is not listed in full, e.g. "access denied".
+    };
+
+    /// @brief Builds the folder tree from the entry paths; folders without an entry of their own are added.
+    void AddToTree(TreeFolder& root, const ZipEntry& entry)
+    {
+        std::vector<std::wstring> parts;
+        std::wstring part;
+        for (const wchar_t c : entry.name)
+        {
+            if (c == L'/' || c == L'\\')
+            {
+                if (!part.empty())
+                {
+                    parts.push_back(std::move(part));
+                    part.clear();
+                }
+            }
+            else
+            {
+                part += c;
+            }
+        }
+        const bool isFolder = part.empty();  // folder entries end with '/'
+        if (!isFolder)
+        {
+            parts.push_back(std::move(part));
+        }
+        if (parts.empty())
+        {
+            return;
+        }
+
+        TreeFolder* folder = &root;
+        const std::size_t folderParts = isFolder ? parts.size() : parts.size() - 1;
+        for (std::size_t i = 0; i < folderParts; ++i)
+        {
+            if (!isFolder)
+            {
+                folder->fileCount += 1;
+                folder->size += entry.size;
+            }
+            folder = &folder->folders[parts[i]];
+        }
+        if (!isFolder)
+        {
+            folder->fileCount += 1;
+            folder->size += entry.size;
+            folder->files[parts.back()] = TreeFile{ entry.size, entry.encrypted ? L"encrypted" : L"" };
+        }
+    }
+
+    /// @brief One line of the tree: indentation with box drawing characters, name, size column.
+    struct TreeLine
+    {
+        std::wstring prefix;  ///< e.g. "│   ├── "
+        std::wstring name;
+        std::wstring size;
+    };
+
+    void CollectTreeLines(const TreeFolder& folder, const std::wstring& indent, std::vector<TreeLine>& lines,
+                          std::size_t& omitted)
+    {
+        const std::size_t count = folder.folders.size() + folder.files.size();
+        std::size_t index = 0;
+        auto prefixFor = [&](bool last) { return indent + (last ? L"└── " : L"├── "); };
+        auto childIndent = [&](bool last) { return indent + (last ? L"    " : L"│   "); };
+
+        for (const auto& [name, child] : folder.folders)
+        {
+            const bool last = ++index == count;
+            if (lines.size() >= kMaxTreeLines)
+            {
+                omitted += 1 + child.fileCount;
+                continue;
+            }
+            std::wstring size = child.fileCount == 0 ? std::wstring()
+                                                     : std::format(L"{} ({} {})", ShortSize(child.size),
+                                                                   GroupDigits(child.fileCount),
+                                                                   child.fileCount == 1 ? L"file" : L"files");
+            if (!child.note.empty())
+            {
+                size += (size.empty() ? L"" : L", ") + child.note;
+            }
+            lines.push_back({ prefixFor(last), name + L"/", std::move(size) });
+            CollectTreeLines(child, childIndent(last), lines, omitted);
+        }
+        std::size_t listed = 0;
+        for (auto file = folder.files.begin(); file != folder.files.end(); ++file)
+        {
+            const bool last = ++index == count;
+            if (lines.size() >= kMaxTreeLines)
+            {
+                ++omitted;
+                continue;
+            }
+            if (listed == kMaxTreeFilesPerFolder)
+            {
+                // One line for the rest of this folder.
+                std::uint64_t rest = 0;
+                std::uint64_t restSize = 0;
+                for (auto other = file; other != folder.files.end(); ++other)
+                {
+                    ++rest;
+                    restSize += other->second.size;
+                }
+                lines.push_back({ prefixFor(true), std::format(L"... {} more files", GroupDigits(rest)),
+                                  ShortSize(restSize) });
+                break;
+            }
+            ++listed;
+            const TreeFile& leaf = file->second;
+            lines.push_back({ prefixFor(last), file->first,
+                              ShortSize(leaf.size) + (leaf.note.empty() ? L"" : L", " + leaf.note) });
+        }
+    }
+
+    /// @brief Number of folders below @p folder, at any depth.
+    std::uint64_t CountFolders(const TreeFolder& folder)
+    {
+        std::uint64_t count = folder.folders.size();
+        for (const auto& [name, child] : folder.folders)
+        {
+            count += CountFolders(child);
+        }
+        return count;
+    }
+
+    /// @brief The tree as text, one line per entry, sizes in a column.
+    std::wstring RenderTree(const TreeFolder& root)
+    {
+        std::vector<TreeLine> lines;
+        std::size_t omitted = 0;
+        CollectTreeLines(root, L"", lines, omitted);
+
+        // Sizes in a column after the longest name, up to a sensible width.
+        std::size_t width = 0;
+        for (const TreeLine& line : lines)
+        {
+            width = std::max(width, line.prefix.size() + line.name.size());
+        }
+        width = std::min<std::size_t>(width, 72);
+
+        std::wstring tree;
+        for (const TreeLine& line : lines)
+        {
+            std::wstring text = line.prefix + line.name;
+            if (!line.size.empty())
+            {
+                text.append(text.size() < width ? width - text.size() : 0, L' ');
+                text += L"   " + line.size;
+            }
+            tree += text + L'\n';
+        }
+        if (omitted > 0)
+        {
+            tree += std::format(L"... and {} more entries\n", GroupDigits(omitted));
+        }
+        if (!tree.empty())
+        {
+            tree.pop_back();
+        }
+        return tree;
+    }
+
+    /**
+     * @brief Adds the folders and files of a ZIP archive as a tree, with a
+     *        summary: counts, unpacked size, compression ratio.
+     */
+    void DescribeZipContents(HANDLE file, std::uint64_t fileSize, const Bytes& tail, std::uint64_t tailOffset,
+                             const std::stop_token& stop, std::vector<ContentBlock>& blocks)
+    {
+        std::vector<ZipEntry> entries;
+        std::uint64_t declared = 0;
+        const std::wstring problem = ReadZipDirectory(file, fileSize, tail, tailOffset, stop, entries, declared);
+        if (!problem.empty())
+        {
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Contents: " + problem));
+            return;
+        }
+        if (entries.empty())
+        {
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Contents: the archive is empty."));
+            return;
+        }
+
+        TreeFolder root;
+        std::uint64_t packed = 0;
+        std::uint64_t encrypted = 0;
+        for (const ZipEntry& entry : entries)
+        {
+            AddToTree(root, entry);
+            packed += entry.packed;
+            encrypted += entry.encrypted ? 1 : 0;
+        }
+
+        const std::uint64_t folders = CountFolders(root);
+
+        std::wstring summary = std::format(L"Contents: {} {} in {} {}, {} unpacked", GroupDigits(root.fileCount),
+                                           root.fileCount == 1 ? L"file" : L"files", GroupDigits(folders),
+                                           folders == 1 ? L"folder" : L"folders", ShortSize(root.size));
+        if (root.size > 0)
+        {
+            summary += std::format(L", packed to {}%", packed * 100 / root.size);
+        }
+        if (encrypted > 0)
+        {
+            summary += std::format(L", {} encrypted", GroupDigits(encrypted));
+        }
+        if (entries.size() < declared)
+        {
+            summary += std::format(L" (only the first {} of {} entries were read)", GroupDigits(entries.size()),
+                                   GroupDigits(declared));
+        }
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, summary));
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Monospace, RenderTree(root)));
+    }
+
+    // ------------------------------------------------------------------
+    // Folder contents
+    // ------------------------------------------------------------------
+
+    /// @brief Outcome of reading a folder tree from disk.
+    struct DirectoryScan
+    {
+        DWORD         rootError = NO_ERROR;  ///< The folder itself could not be read.
+        std::uint64_t entries = 0;           ///< Files and folders read.
+        std::uint64_t unreadable = 0;        ///< Subfolders that could not be read.
+        const wchar_t* limit = nullptr;      ///< Limit that ended the scan early, @c nullptr if complete.
+    };
+
+    /// @brief Fills in the file counts and sizes of each folder from its files and subfolders.
+    void SumTree(TreeFolder& folder)
+    {
+        folder.fileCount = folder.files.size();
+        folder.size = 0;
+        for (const auto& [name, file] : folder.files)
+        {
+            folder.size += file.size;
+        }
+        for (auto& [name, child] : folder.folders)
+        {
+            SumTree(child);
+            folder.fileCount += child.fileCount;
+            folder.size += child.size;
+        }
+    }
+
+    /**
+     * @brief Reads a folder and its subfolders into a tree.
+     *
+     * Breadth first, so when a limit is hit the upper levels are complete and
+     * only deeper ones are missing. Symbolic links and junctions are listed
+     * but not followed (no cycles, no detours to other drives); cloud
+     * placeholders (OneDrive) are reparse points too, but no name surrogates,
+     * so they are read like normal folders without downloading anything.
+     */
+    TreeFolder ScanDirectory(const fs::path& path, const std::stop_token& stop, DirectoryScan& scan)
+    {
+        TreeFolder root;
+        const auto deadline = std::chrono::steady_clock::now() + kMaxDirectoryScanTime;
+        std::deque<std::pair<TreeFolder*, fs::path>> pending;  // map nodes do not move
+        pending.emplace_back(&root, path);
+
+        while (!pending.empty())
+        {
+            auto [folder, folderPath] = std::move(pending.front());
+            pending.pop_front();
+            if (scan.limit != nullptr)
+            {
+                folder->note = L"not read";
+                continue;
+            }
+
+            WIN32_FIND_DATAW entry{};
+            HANDLE find = FindFirstFileExW((folderPath / L"*").c_str(), FindExInfoBasic, &entry,
+                                           FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+            if (find == INVALID_HANDLE_VALUE)
+            {
+                const DWORD error = GetLastError();
+                if (error == ERROR_FILE_NOT_FOUND)
+                {
+                    continue;  // nothing at all, not even "." (root of an empty drive)
+                }
+                if (folder == &root)
+                {
+                    scan.rootError = error;
+                    break;
+                }
+                folder->note = error == ERROR_ACCESS_DENIED ? L"access denied" : ErrorText(error);
+                ++scan.unreadable;
+                continue;
+            }
+
             do
             {
                 if (wcscmp(entry.cFileName, L".") == 0 || wcscmp(entry.cFileName, L"..") == 0)
                 {
                     continue;
                 }
+                const bool link = (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                                  IsReparseTagNameSurrogate(entry.dwReserved0);
                 if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
                 {
-                    ++folders;
+                    TreeFolder& child = folder->folders[entry.cFileName];
+                    if (link)
+                    {
+                        child.note = L"link, not followed";
+                    }
+                    else
+                    {
+                        pending.emplace_back(&child, folderPath / entry.cFileName);
+                    }
                 }
                 else
                 {
-                    ++files;
-                    bytes += (static_cast<std::uint64_t>(entry.nFileSizeHigh) << 32) | entry.nFileSizeLow;
+                    const std::uint64_t size =
+                        (static_cast<std::uint64_t>(entry.nFileSizeHigh) << 32) | entry.nFileSizeLow;
+                    folder->files[entry.cFileName] = TreeFile{ size, link ? L"link" : L"" };
                 }
-                if (files + folders >= kMaxDirectoryEntries || stop.stop_requested())
+
+                ++scan.entries;
+                if (scan.entries >= kMaxDirectoryEntries)
                 {
-                    complete = false;
+                    scan.limit = L"entry limit";
+                }
+                else if (stop.stop_requested())
+                {
+                    scan.limit = L"cancelled";
+                }
+                else if (scan.entries % 256 == 0 && std::chrono::steady_clock::now() > deadline)
+                {
+                    scan.limit = L"time limit";
+                }
+                if (scan.limit != nullptr)
+                {
+                    folder->note = L"partly read";
                     break;
                 }
             } while (FindNextFileW(find, &entry));
             FindClose(find);
+        }
 
-            const std::wstring more = complete ? L"" : L" or more";
-            Add(properties, L"Contains", std::format(L"{}{} {}, {}{} {}",
-                                                     GroupDigits(files), more, files == 1 ? L"file" : L"files",
-                                                     GroupDigits(folders), more, folders == 1 ? L"folder" : L"folders"));
-            Add(properties, L"Size of the files", FormatSize(bytes) + L" (without subfolders)");
+        SumTree(root);
+        return root;
+    }
+
+    /// @brief Describes a folder: entry counts, total size and the tree of its folders and files.
+    void DescribeDirectory(const fs::path& path, const WIN32_FILE_ATTRIBUTE_DATA& data,
+                           const std::stop_token& stop, std::vector<ContentBlock>& blocks)
+    {
+        Properties properties;
+        AddShellType(path, data.dwFileAttributes, properties);
+
+        DirectoryScan scan;
+        const TreeFolder root = ScanDirectory(path, stop, scan);
+        const std::uint64_t folders = CountFolders(root);
+
+        if (scan.rootError != NO_ERROR)
+        {
+            Add(properties, L"Contents", ErrorText(scan.rootError));
         }
         else
         {
-            Add(properties, L"Contents", ErrorText(GetLastError()));
+            const std::wstring more = root.note.empty() ? L"" : L" or more";
+            const std::size_t directFiles = root.files.size();
+            const std::size_t directFolders = root.folders.size();
+            Add(properties, L"Contains",
+                std::format(L"{}{} {}, {}{} {}", GroupDigits(directFiles), more,
+                            directFiles == 1 ? L"file" : L"files", GroupDigits(directFolders), more,
+                            directFolders == 1 ? L"folder" : L"folders"));
+            Add(properties, L"Total size",
+                FormatSize(root.size) + (scan.limit != nullptr ? L" or more (incomplete)" : L""));
         }
 
         AddBasics(data, true, properties);
         blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+
+        if (scan.rootError == NO_ERROR)
+        {
+            if (root.files.empty() && root.folders.empty())
+            {
+                blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Contents: the folder is empty."));
+            }
+            else
+            {
+                std::wstring summary = std::format(L"Contents: {} {} in {} {}, {}", GroupDigits(root.fileCount),
+                                                   root.fileCount == 1 ? L"file" : L"files", GroupDigits(folders),
+                                                   folders == 1 ? L"folder" : L"folders", ShortSize(root.size));
+                if (scan.unreadable > 0)
+                {
+                    summary += std::format(L", {} {} not readable", GroupDigits(scan.unreadable),
+                                           scan.unreadable == 1 ? L"folder" : L"folders");
+                }
+                if (scan.limit != nullptr)
+                {
+                    summary += std::format(L" (stopped after {} entries: {})", GroupDigits(scan.entries), scan.limit);
+                }
+                blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, summary));
+                blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Monospace, RenderTree(root)));
+            }
+        }
 
         if (Properties shell = ShellProperties(path, stop); !shell.empty())
         {
@@ -1390,7 +1964,6 @@ namespace
         }
     }
 
-    /// @brief Describes one file or folder in full.
     void DescribeItem(const fs::path& path, COLORREF background, const std::stop_token& stop,
                       std::vector<ContentBlock>& blocks)
     {
@@ -1459,6 +2032,7 @@ namespace
         // Read the start (and for archives the end) of the file.
         Bytes head;
         Bytes tail;
+        std::uint64_t tailOffset = 0;  ///< File offset of tail; 0 while it is the head.
         DWORD readError = NO_ERROR;
         UniqueHandle file = OpenForReading(path);
         if (file == nullptr)
@@ -1472,7 +2046,14 @@ namespace
             // The tail only refines archive details; failing to read it is no error.
             const std::uint64_t tailSize = std::min<std::uint64_t>(size, kTailBytes);
             DWORD tailError = NO_ERROR;
-            ReadBytes(file.get(), size - tailSize, static_cast<std::size_t>(tailSize), tail, tailError);
+            if (ReadBytes(file.get(), size - tailSize, static_cast<std::size_t>(tailSize), tail, tailError))
+            {
+                tailOffset = size - tail.size();
+            }
+            else
+            {
+                tail.clear();
+            }
         }
         if (tail.empty())
         {
@@ -1539,6 +2120,12 @@ namespace
             Add(properties, L"Read error", ErrorText(readError));
         }
         blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+
+        // ZIP and ZIP based packages (docx, xlsx, jar, nupkg, ...): the folder tree.
+        if (file != nullptr && (Matches(head, 0, "PK\x03\x04"sv) || Matches(head, 0, "PK\x05\x06"sv)))
+        {
+            DescribeZipContents(file.get(), size, tail, tailOffset, stop, blocks);
+        }
 
         file.reset();
 
