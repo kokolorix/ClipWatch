@@ -79,6 +79,7 @@
 #include <commctrl.h>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -200,6 +201,23 @@ private:
     void RefreshFromClipboard(bool resetScroll);
     void StartFileInspection(ClipboardFiles files);
 
+    /**
+     * @brief Blocks of the text section, the first blocks of the content.
+     *
+     * The clipboard text as code, or, if it is Base64 encoded data and
+     * formatting is on, a note until StartTextInspection's result replaces it.
+     */
+    [[nodiscard]] std::vector<ContentBlock> BuildTextSection() const;
+
+    /// @brief Describes m_textData on a worker thread, or cancels that if the text section shows the text.
+    void StartTextInspection();
+
+    /// @brief Builds the text section anew after formatting was switched; see BuildTextSection.
+    void RebuildTextSection();
+
+    /// @brief Puts what is shown on the clipboard as Base64 text: decoded data, a single file or the image.
+    void CopyAsBase64(bool dataUri);
+
     HWND            m_hwnd = nullptr;
     HWND            m_toolbar = nullptr;
     HWND            m_contentWindow = nullptr;
@@ -221,10 +239,15 @@ private:
     bool            m_maximizeOnShow = false;    ///< Created hidden from a maximized state; ShowAll maximizes it.
     bool            m_hasSelection = false;      ///< Mirrors the content's selection state.
     bool            m_codeHasSelection = false;  ///< Mirrors the CodeWindow's selection state.
-    std::wstring    m_clipboardText;             ///< Text read last, for the log.
-    std::size_t     m_fileBlocksStart = 0;       ///< First block of the file section.
+    std::wstring    m_clipboardText;             ///< Text read last.
+    std::shared_ptr<const TextData> m_textData;  ///< Base64 data in m_clipboardText; @c nullptr if none.
+    ClipboardFiles  m_files;                     ///< Files read last.
+    std::size_t     m_textBlocks = 0;            ///< Blocks of the text section, at the start of the content.
+    std::size_t     m_fileBlocksStart = 0;       ///< First block of the file section, the last one.
     std::stop_source m_inspectionStop;           ///< Cancels the running file inspection.
     unsigned        m_inspectionGeneration = 0;  ///< Identifies the latest file inspection.
+    std::stop_source m_textInspectionStop;       ///< Cancels the running description of m_textData.
+    unsigned        m_textInspectionGeneration = 0;  ///< Identifies the latest description of m_textData.
     int             m_clipboardRetries = 0;      ///< Failed attempts to open the clipboard.
 
     static std::vector<MainWindow*> s_windows;   ///< All open windows, in creation order.

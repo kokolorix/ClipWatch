@@ -5,6 +5,7 @@
 
 #include "pch.h"
 #include "MainWindow.h"
+#include "Base64.h"
 #include "ClipWatch.h"
 #include "Clipboard.h"
 #include "CodeWindow.h"
@@ -23,10 +24,12 @@
 #include <cstdint>
 #include <cwchar>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <thread>
 #include <utility>
 
@@ -70,6 +73,12 @@ namespace
     };
     static_assert(std::size(kLanguageCommands) == static_cast<std::size_t>(Language::Count),
                   "Every language needs a command in the Language menu");
+
+    /// Commands of View > PDF preview and the number of pages each stands for.
+    constexpr std::pair<UINT, unsigned> kPdfPageCommands[] = {
+        { IDM_PDF_PAGES_OFF, 0 }, { IDM_PDF_PAGES_1, 1 },   { IDM_PDF_PAGES_3, 3 },
+        { IDM_PDF_PAGES_5, 5 },   { IDM_PDF_PAGES_10, 10 }, { IDM_PDF_PAGES_20, 20 },
+    };
 
     /// @brief File extension (without dot) for clipboard text in a language.
     const wchar_t* TextExtension(Language language, std::wstring_view text) noexcept
@@ -360,7 +369,8 @@ namespace
     struct InspectionResult
     {
         unsigned                  generation = 0;  ///< Clipboard change it belongs to.
-        std::vector<ContentBlock> blocks;          ///< Description of the files.
+        bool                      textSection = false;  ///< Describes the Base64 text, not the files.
+        std::vector<ContentBlock> blocks;          ///< Description of the files or of the text's data.
     };
 
     /**
@@ -507,7 +517,7 @@ namespace
         case IDM_MONITOR:    return L"Follow clipboard changes (Ctrl+M)";
         case IDM_NEW_WINDOW: return L"Open another window (Ctrl+N)";
         case IDM_COPY:       return L"Copy the selection and show it in a new window (Ctrl+C)";
-        case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table (Ctrl+Shift+F)";
+        case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, Base64 as PDF or image (Ctrl+Shift+F)";
         case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         case IDM_FIND:       return L"Find in the text (Ctrl+F)";
         case IDM_FOLD_LEVEL_1: return L"Fold the outermost blocks (Alt+1); pressed: folded";
@@ -1163,9 +1173,17 @@ void MainWindow::SyncCommandState()
         CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_miniMap ? MF_CHECKED : MF_UNCHECKED));
         EnableMenuItem(menu, IDM_COPY, MF_BYCOMMAND | (canCopy ? MF_ENABLED : MF_GRAYED));
-        for (const UINT command : { IDM_FIND, IDM_FIND_NEXT, IDM_FIND_PREVIOUS, IDM_FOLD_ALL, IDM_UNFOLD_ALL })
+        for (const UINT command : { IDM_FIND, IDM_FIND_NEXT, IDM_FIND_PREVIOUS, IDM_FOLD_ALL, IDM_UNFOLD_ALL,
+                                    IDM_SELECT_STRING, IDM_COPY_STRING })
         {
             EnableMenuItem(menu, command, MF_BYCOMMAND | (m_codeShown ? MF_ENABLED : MF_GRAYED));
+        }
+        // What CopyAsBase64 takes: decoded text, a single file, an image.
+        const bool canCopyBase64 = m_textData != nullptr || m_files.paths.size() == 1 ||
+                                   (m_content != nullptr && m_content->FirstImage() != nullptr);
+        for (const UINT command : { IDM_COPY_BASE64, IDM_COPY_DATA_URI })
+        {
+            EnableMenuItem(menu, command, MF_BYCOMMAND | (canCopyBase64 ? MF_ENABLED : MF_GRAYED));
         }
         EnableMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_code != nullptr ? MF_ENABLED : MF_GRAYED));
 
@@ -1254,6 +1272,21 @@ void MainWindow::UpdateApplicationMenuItems(HMENU menu)
     hotkeyItem.fMask = MIIM_STRING;
     hotkeyItem.dwTypeData = hotkeyText.data();
     SetMenuItemInfoW(menu, IDM_GLOBAL_HOTKEY, FALSE, &hotkeyItem);
+
+    // PDF preview: a number set by hand in the settings file checks no item.
+    const auto pdfCommand = std::ranges::find(kPdfPageCommands, s_settings.pdfPreviewPages,
+                                              &std::pair<UINT, unsigned>::second);
+    if (pdfCommand != std::end(kPdfPageCommands))
+    {
+        CheckMenuRadioItem(menu, IDM_PDF_PAGES_OFF, IDM_PDF_PAGES_20, pdfCommand->first, MF_BYCOMMAND);
+    }
+    else
+    {
+        for (const auto& [command, pages] : kPdfPageCommands)
+        {
+            CheckMenuItem(menu, command, MF_BYCOMMAND | MF_UNCHECKED);
+        }
+    }
 }
 
 void MainWindow::SetMonitoring(bool monitoring)
@@ -1337,6 +1370,89 @@ void MainWindow::CopySelection()
     ShowNewClipboardContent();
 }
 
+void MainWindow::CopyAsBase64(bool dataUri)
+{
+    // From what this window shows, also when paused: the data decoded from
+    // the text, a single copied file, or the clipboard image.
+    std::vector<std::uint8_t> owned;
+    std::span<const std::uint8_t> data;
+    std::wstring source;
+    if (m_textData)
+    {
+        data = m_textData->data;  // written anew: one line, no escapes
+        source = std::wstring(L"decoded text, ") + m_textData->type->name;
+    }
+    else if (m_files.paths.size() > 1)
+    {
+        MessageBoxW(m_hwnd, L"Copy as Base64 takes a single file.", L"Copy as Base64", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    else if (m_files.paths.size() == 1)
+    {
+        const std::filesystem::path& path = m_files.paths.front();
+        constexpr std::uintmax_t kMaxFileBytes = 64ull * 1024 * 1024;
+        std::error_code error;
+        const std::uintmax_t size = std::filesystem::file_size(path, error);
+        if (error || !std::filesystem::is_regular_file(path, error))
+        {
+            MessageBoxW(m_hwnd, (L"Only an existing file can be copied as Base64, not a folder:\n" + path.wstring()).c_str(),
+                        L"Copy as Base64", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        if (size > kMaxFileBytes)
+        {
+            MessageBoxW(m_hwnd, (L"The file is larger than 64 MB:\n" + path.wstring()).c_str(), L"Copy as Base64",
+                        MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        std::ifstream file(path, std::ios::binary);
+        owned.resize(static_cast<std::size_t>(size));
+        if (!file.read(reinterpret_cast<char*>(owned.data()), static_cast<std::streamsize>(owned.size())))
+        {
+            LOG_DETAILED_MESSAGE(Warning, L"Copy as Base64: file could not be read", path.wstring());
+            MessageBoxW(m_hwnd, (L"The file could not be read:\n" + path.wstring()).c_str(), L"Copy as Base64",
+                        MB_OK | MB_ICONERROR);
+            return;
+        }
+        data = owned;
+        source = path.wstring();
+    }
+    else if (const ClipboardImage* image = m_content != nullptr ? m_content->FirstImage() : nullptr)
+    {
+        owned = image->EncodePng();
+        data = owned;
+        source = L"image as PNG, " + std::to_wstring(image->Size().cx) + L" x " + std::to_wstring(image->Size().cy);
+    }
+
+    if (data.empty())
+    {
+        LOG_MESSAGE(Info, L"Copy as Base64: nothing to copy");
+        MessageBeep(MB_OK);
+        return;
+    }
+
+    std::wstring text;
+    if (dataUri)
+    {
+        const MediaType* type = DetectMediaType(data);
+        text = std::wstring(L"data:") + (type != nullptr ? type->mime : L"application/octet-stream") + L";base64,";
+    }
+    text += EncodeBase64(data);
+
+    // As with Copy: this window keeps its content, another one shows the text.
+    SetMonitoring(false);
+    if (!SetClipboardTextContent(m_hwnd, text))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"Base64 could not be copied", DescribeClipboardBlocker());
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    LOG_DETAILED_MESSAGE(Info, dataUri ? L"Copied as data URI" : L"Copied as Base64",
+                         source + L", " + std::to_wstring(data.size()) + L" bytes, " +
+                         std::to_wstring(text.size()) + L" characters");
+    ShowNewClipboardContent();
+}
+
 void MainWindow::ShowNewClipboardContent()
 {
     // Another window that follows the clipboard shows the change anyway;
@@ -1388,7 +1504,7 @@ void MainWindow::SaveClipboardToFile()
     // One file type per form the content can be saved in; the first one is
     // the default. The text is offered with the extension of its language,
     // as the Language menu sets or detection finds it.
-    enum class Kind { Text, Png, Bitmap };
+    enum class Kind { Text, Decoded, Png, Bitmap };
     struct Choice
     {
         Kind         kind;
@@ -1396,6 +1512,14 @@ void MainWindow::SaveClipboardToFile()
         std::wstring spec;
     };
     std::vector<Choice> choices;
+    // Base64 encoded PDF or image: the decoded file is what is most likely wanted.
+    const TextData decoded = FindDataInText(content.text);
+    if (!decoded.Empty())
+    {
+        const std::wstring extension = decoded.type->extension;
+        choices.push_back({ Kind::Decoded, std::wstring(decoded.type->name) + L", decoded (*." + extension + L")",
+                            L"*." + extension });
+    }
     if (!content.text.empty())
     {
         const std::optional<Language> chosen = m_content != nullptr ? m_content->LanguageOverride() : std::nullopt;
@@ -1470,6 +1594,9 @@ void MainWindow::SaveClipboardToFile()
         written = WriteWholeFile(path, utf8.data(), utf8.size());
         break;
     }
+    case Kind::Decoded:
+        written = WriteWholeFile(path, decoded.data.data(), decoded.data.size());
+        break;
     case Kind::Png:
         written = WriteWholeFile(path, content.png.data(), content.png.size());
         break;
@@ -1679,18 +1806,20 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     const std::wstring formats = ListClipboardFormats();
     LOG_DETAILED_MESSAGE(Debug, L"Clipboard formats", formats);
 
-    std::vector<ContentBlock> blocks;
-
     m_clipboardText = GetClipboardTextContent();
-    if (!m_clipboardText.empty())
+
+    // Base64 from JSON, XML, a data URI ...: found whether formatting is on
+    // or not, so switching it needs no clipboard.
+    m_textData.reset();
+    if (TextData found = FindDataInText(m_clipboardText); !found.Empty())
     {
-        const Language language = DetectLanguage(m_clipboardText);
-        if (language != Language::None)
-        {
-            LOG_DETAILED_MESSAGE(Debug, L"Clipboard text language", LanguageName(language));
-        }
-        blocks.push_back(ContentBlock::MakeCode(ContentBlock::Style::Text, m_clipboardText, language));
+        LOG_DETAILED_MESSAGE(Info, L"Clipboard text is Base64 encoded data",
+                             std::wstring(found.type->name) + L", " + std::to_wstring(found.data.size()) + L" bytes");
+        m_textData = std::make_shared<const TextData>(std::move(found));
     }
+
+    std::vector<ContentBlock> blocks = BuildTextSection();
+    m_textBlocks = blocks.size();
 
     std::wstring imageSource;
     if (ClipboardImage image = ClipboardImage::FromClipboard(Theme::Colors().window, &imageSource);
@@ -1727,6 +1856,7 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     }
     m_fileBlocksStart = blocks.size();
 
+    m_files = files;
     if (files.Empty())
     {
         // Results of an inspection still running would belong to old content.
@@ -1746,8 +1876,44 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     }
 
     m_content->Replace(0, std::move(blocks), resetScroll);
+    StartTextInspection();
     UpdateCodePane();
     return true;
+}
+
+std::vector<ContentBlock> MainWindow::BuildTextSection() const
+{
+    std::vector<ContentBlock> blocks;
+    if (m_textData && m_formatting)
+    {
+        blocks.push_back(ContentBlock::MakeText(
+            ContentBlock::Style::Note,
+            std::wstring(L"Decoding the Base64 encoded ") + m_textData->type->name + L"..."));
+    }
+    else if (!m_clipboardText.empty())
+    {
+        const Language language = DetectLanguage(m_clipboardText);
+        if (language != Language::None)
+        {
+            LOG_DETAILED_MESSAGE(Debug, L"Clipboard text language", LanguageName(language));
+        }
+        blocks.push_back(ContentBlock::MakeCode(ContentBlock::Style::Text, m_clipboardText, language));
+    }
+    return blocks;
+}
+
+void MainWindow::RebuildTextSection()
+{
+    if (m_content == nullptr)
+    {
+        return;
+    }
+    std::vector<ContentBlock> blocks = BuildTextSection();
+    const std::size_t count = blocks.size();
+    m_content->Splice(0, m_textBlocks, std::move(blocks), true);
+    m_fileBlocksStart = m_fileBlocksStart - m_textBlocks + count;
+    m_textBlocks = count;
+    StartTextInspection();
 }
 
 void MainWindow::RefreshFromClipboard(bool resetScroll)
@@ -1795,12 +1961,13 @@ void MainWindow::StartFileInspection(ClipboardFiles files)
 
     const unsigned generation = ++m_inspectionGeneration;
     const COLORREF background = Theme::Colors().window;
+    const unsigned pdfPreviewPages = s_settings.pdfPreviewPages;
     HWND hwnd = m_hwnd;
 
     // Detached: a file on a hanging network share must not block the window,
     // neither now nor on exit. Should the window be gone by then, posting
     // fails and the thread frees the result itself.
-    std::thread([hwnd, generation, background, files = std::move(files),
+    std::thread([hwnd, generation, background, pdfPreviewPages, files = std::move(files),
                  stop = m_inspectionStop.get_token()]
     {
         Log::NameCurrentThread(L"FileInspector");
@@ -1813,7 +1980,54 @@ void MainWindow::StartFileInspection(ClipboardFiles files)
             {
                 LOG_DURATION_DETAILED(Debug, L"InspectFiles",
                                       std::to_wstring(files.paths.size()) + L" item(s)");
-                result->blocks = InspectFiles(files, background, stop);
+                result->blocks = InspectFiles(files, background, pdfPreviewPages, stop);
+            }
+
+            if (!stop.stop_requested())
+            {
+                InspectionResult* raw = result.release();
+                if (!PostMessageW(hwnd, WM_APP_FILES_INSPECTED, 0, reinterpret_cast<LPARAM>(raw)))
+                {
+                    delete raw;
+                }
+            }
+        }
+        if (SUCCEEDED(hr))
+        {
+            CoUninitialize();
+        }
+    }).detach();
+}
+
+void MainWindow::StartTextInspection()
+{
+    m_textInspectionStop.request_stop();
+    m_textInspectionStop = std::stop_source();
+    const unsigned generation = ++m_textInspectionGeneration;
+    if (!m_textData || !m_formatting)
+    {
+        return;  // the text section shows the text
+    }
+
+    const COLORREF background = Theme::Colors().window;
+    const unsigned pdfPreviewPages = s_settings.pdfPreviewPages;
+    HWND hwnd = m_hwnd;
+
+    // As the file inspection; the data is shared, the window keeps it for
+    // switching formatting and for Copy as Base64.
+    std::thread([hwnd, generation, background, pdfPreviewPages, data = m_textData,
+                 stop = m_textInspectionStop.get_token()]
+    {
+        Log::NameCurrentThread(L"TextDataInspector");
+        const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        {
+            auto result = std::make_unique<InspectionResult>();
+            result->generation = generation;
+            result->textSection = true;
+            {
+                LOG_DURATION_DETAILED(Debug, L"InspectTextData", std::wstring(data->type->name) + L", " +
+                                                                 std::to_wstring(data->data.size()) + L" bytes");
+                result->blocks = InspectTextData(*data, background, pdfPreviewPages, stop);
             }
 
             if (!stop.stop_requested())
@@ -1848,6 +2062,11 @@ void MainWindow::OnCommand(int id)
         {
             m_content->SetFormatting(m_formatting);
         }
+        // Base64 data: its preview, or the text. Also in a paused window, from what it read.
+        if (m_textData)
+        {
+            RebuildTextSection();
+        }
         LOG_MESSAGE(Debug, m_formatting ? L"Formatting on" : L"Formatting off");
         RememberViewSettings();
         UpdateCodePane();
@@ -1868,6 +2087,31 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_COPY:
         CopySelection();
+        break;
+    case IDM_SELECT_STRING:
+    case IDM_COPY_STRING:
+        // Copying takes the content; selecting again adds the quotes.
+        if (m_codeShown && m_code->SelectStringLiteral(id == IDM_SELECT_STRING))
+        {
+            m_code->Focus();  // CopySelection copies from the pane with the focus
+            if (id == IDM_COPY_STRING)
+            {
+                CopySelection();
+            }
+        }
+        else if (id == IDM_COPY_STRING && m_codeShown && m_code->InStringLiteral())
+        {
+            m_code->Focus();  // the content was selected already
+            CopySelection();
+        }
+        else
+        {
+            MessageBeep(MB_OK);
+        }
+        break;
+    case IDM_COPY_BASE64:
+    case IDM_COPY_DATA_URI:
+        CopyAsBase64(id == IDM_COPY_DATA_URI);
         break;
     case IDM_SAVE_CLIPBOARD:
         SaveClipboardToFile();
@@ -1931,6 +2175,34 @@ void MainWindow::OnCommand(int id)
         }
         for (MainWindow* window : s_windows)
         {
+            window->SyncCommandState();
+        }
+        break;
+    }
+    case IDM_PDF_PAGES_OFF:
+    case IDM_PDF_PAGES_1:
+    case IDM_PDF_PAGES_3:
+    case IDM_PDF_PAGES_5:
+    case IDM_PDF_PAGES_10:
+    case IDM_PDF_PAGES_20:
+    {
+        // Application wide, like the theme.
+        static_assert(static_cast<std::size_t>(IDM_PDF_PAGES_20 - IDM_PDF_PAGES_OFF + 1) ==
+                          std::size(kPdfPageCommands),
+                      "One command per entry of View > PDF preview");
+        const unsigned pages = kPdfPageCommands[id - IDM_PDF_PAGES_OFF].second;
+        const bool changed = pages != s_settings.pdfPreviewPages;
+        s_settings.pdfPreviewPages = pages;
+        LOG_DETAILED_MESSAGE(Debug, L"PDF preview pages chosen", std::to_wstring(pages));
+        RememberViewSettings();
+        for (MainWindow* window : s_windows)
+        {
+            // Shown again, for copied files and Base64 PDF text; paused windows keep their content.
+            if (changed && window->m_monitoring)
+            {
+                window->m_clipboardRetries = 0;
+                window->RefreshFromClipboard(false);
+            }
             window->SyncCommandState();
         }
         break;
@@ -2314,7 +2586,20 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_APP_FILES_INSPECTED:
     {
         std::unique_ptr<InspectionResult> result(reinterpret_cast<InspectionResult*>(lParam));
-        if (result && result->generation == m_inspectionGeneration && m_content != nullptr)
+        if (!result || m_content == nullptr)
+        {
+            return 0;
+        }
+        if (result->textSection && result->generation == m_textInspectionGeneration)
+        {
+            // Replaces the note in the text section; the file section moves.
+            const std::size_t count = result->blocks.size();
+            m_content->Splice(0, m_textBlocks, std::move(result->blocks), false);
+            m_fileBlocksStart = m_fileBlocksStart - m_textBlocks + count;
+            m_textBlocks = count;
+            UpdateCodePane();
+        }
+        else if (!result->textSection && result->generation == m_inspectionGeneration)
         {
             // Keeps the scroll position: the user may already be reading
             // the clipboard text above the files.
