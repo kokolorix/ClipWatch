@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "ClipboardImage.h"
 #include "Log.h"
+#include <objbase.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -700,6 +701,87 @@ ClipboardImage ClipboardImage::FromFile(const std::filesystem::path& path, COLOR
         LOG_DETAILED_MESSAGE(Warning, L"Image file could not be decoded", path.wstring());
     }
     return image;
+}
+
+ClipboardImage ClipboardImage::FromStream(IStream* stream, COLORREF background, ImageFileInfo* info)
+{
+    ClipboardImage image;
+    if (stream == nullptr)
+    {
+        return image;
+    }
+
+    ComPtr<IWICImagingFactory> factory = CreateWicFactory();
+    ComPtr<IWICBitmapDecoder> decoder;
+    if (!factory || FAILED(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad,
+                                                            &decoder)))
+    {
+        return image;
+    }
+
+    image.m_bitmap = DecodeWithWic(factory.Get(), decoder.Get(), background, info, image.m_size);
+    if (image.m_bitmap == nullptr)
+    {
+        image.m_size = {};
+        LOG_MESSAGE(Warning, L"Image stream could not be decoded");
+    }
+    return image;
+}
+
+std::vector<std::uint8_t> ClipboardImage::EncodePng() const
+{
+    std::vector<std::uint8_t> png;
+    DIBSECTION section{};
+    if (Empty() || GetObjectW(m_bitmap, sizeof(section), &section) != sizeof(section) ||
+        section.dsBm.bmBits == nullptr)
+    {
+        return png;
+    }
+    GdiFlush();  // the bits may still be drawn to
+
+    const UINT width = static_cast<UINT>(m_size.cx);
+    const UINT height = static_cast<UINT>(m_size.cy);
+    const UINT stride = width * 4;
+
+    ComPtr<IWICImagingFactory> factory = CreateWicFactory();
+    ComPtr<IWICBitmap> source;
+    ComPtr<IStream> stream;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> frame;
+    // 32 bpp without alpha: transparency is blended in; the encoder writes 24 bpp.
+    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+    if (!factory ||
+        FAILED(factory->CreateBitmapFromMemory(width, height, GUID_WICPixelFormat32bppBGR, stride, stride * height,
+                                               static_cast<BYTE*>(section.dsBm.bmBits), &source)) ||
+        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
+        FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
+        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
+        FAILED(encoder->CreateNewFrame(&frame, nullptr)) ||
+        FAILED(frame->Initialize(nullptr)) ||
+        FAILED(frame->SetSize(width, height)) ||
+        FAILED(frame->SetPixelFormat(&format)) ||
+        FAILED(frame->WriteSource(source.Get(), nullptr)) ||  // converts to the format agreed on
+        FAILED(frame->Commit()) ||
+        FAILED(encoder->Commit()))
+    {
+        LOG_MESSAGE(Warning, L"Image could not be encoded as PNG");
+        return png;
+    }
+
+    HGLOBAL memory = nullptr;
+    if (SUCCEEDED(GetHGlobalFromStream(stream.Get(), &memory)))
+    {
+        STATSTG stat{};
+        if (SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME)) && stat.cbSize.QuadPart <= GlobalSize(memory))
+        {
+            if (const auto* bytes = static_cast<const std::uint8_t*>(GlobalLock(memory)))
+            {
+                png.assign(bytes, bytes + static_cast<std::size_t>(stat.cbSize.QuadPart));
+                GlobalUnlock(memory);
+            }
+        }
+    }
+    return png;
 }
 
 SIZE ClipboardImage::FitToWidth(int maxWidth) const noexcept

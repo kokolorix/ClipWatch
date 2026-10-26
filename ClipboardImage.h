@@ -19,8 +19,11 @@
 #pragma once
 
 #include <windows.h>
+#include <objidl.h>  // IStream; WIN32_LEAN_AND_MEAN leaves it out
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 /**
  * @brief Format details of an image file, as reported by WIC.
@@ -87,6 +90,33 @@ public:
      */
     [[nodiscard]] static ClipboardImage FromFile(const std::filesystem::path& path, COLORREF background,
                                                  ImageFileInfo* info = nullptr);
+
+    /**
+     * @brief Decodes the first frame of an encoded image held in a stream.
+     *
+     * Used for pages rendered by the PDF renderer, which arrive as PNG, and
+     * for Base64 encoded images. Otherwise like FromFile. COM must be
+     * initialized on the calling thread.
+     *
+     * @param stream     Stream positioned at the start of the image data.
+     * @param background Colour transparent areas are blended with.
+     * @param[out] info  Receives the format details on success; may be
+     *                   @c nullptr.
+     * @return The image, or an empty object if no installed codec accepts
+     *         the data.
+     */
+    [[nodiscard]] static ClipboardImage FromStream(IStream* stream, COLORREF background,
+                                                   ImageFileInfo* info = nullptr);
+
+    /**
+     * @brief Encodes the image as PNG.
+     *
+     * Transparency has already been blended away, so the PNG is opaque.
+     * COM must be initialized on the calling thread.
+     *
+     * @return The PNG file data; empty on failure or if the image is empty.
+     */
+    [[nodiscard]] std::vector<std::uint8_t> EncodePng() const;
 
     /// @brief Releases the bitmap.
     void Reset() noexcept;
