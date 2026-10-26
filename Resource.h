@@ -100,6 +100,20 @@
 #define IDM_CLOSE_TO_TRAY		32825
 #define IDM_MINIMIZE_TO_TRAY	32826
 
+// View > PDF preview: pages shown (consecutive, for CheckMenuRadioItem)
+#define IDM_PDF_PAGES_OFF		32827
+#define IDM_PDF_PAGES_1			32828
+#define IDM_PDF_PAGES_3			32829
+#define IDM_PDF_PAGES_5			32830
+#define IDM_PDF_PAGES_10		32831
+#define IDM_PDF_PAGES_20		32832
+
+// Edit: string literals in the text view, Base64
+#define IDM_SELECT_STRING		32833
+#define IDM_COPY_STRING			32834
+#define IDM_COPY_BASE64			32835
+#define IDM_COPY_DATA_URI		32836
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -129,7 +143,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32827
+#define _APS_NEXT_COMMAND_VALUE		32837
 #define _APS_NEXT_CONTROL_VALUE		1012
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
