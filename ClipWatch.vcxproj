@@ -246,6 +246,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="Base64.h" />
     <ClInclude Include="Clipboard.h" />
     <ClInclude Include="ClipboardImage.h" />
     <ClInclude Include="CodeStyles.h" />
@@ -264,6 +265,8 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="Json.h" />
     <ClInclude Include="Log.h" />
     <ClInclude Include="MainWindow.h" />
+    <ClInclude Include="MediaType.h" />
+    <ClInclude Include="PdfPreview.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SyntaxHighlighter.h" />
@@ -272,6 +275,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="WindowState.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Base64.cpp" />
     <ClCompile Include="Clipboard.cpp" />
     <ClCompile Include="ClipboardImage.cpp" />
     <ClCompile Include="CodeStyles.cpp" />
@@ -289,6 +293,8 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="Json.cpp" />
     <ClCompile Include="Log.cpp" />
     <ClCompile Include="MainWindow.cpp" />
+    <ClCompile Include="MediaType.cpp" />
+    <ClCompile Include="PdfPreview.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
     <ClCompile Include="pch.cpp">
