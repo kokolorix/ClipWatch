@@ -5,6 +5,7 @@
 
 #include "pch.h"
 #include "ContentWindow.h"
+#include "Resource.h"
 #include "Theme.h"
 #include <windowsx.h>
 #include <algorithm>
@@ -440,6 +441,57 @@ void ContentWindow::EndDrag()
     SelectionChanged();
 }
 
+void ContentWindow::OnContextMenu(POINT screen)
+{
+    // From the keyboard (Shift+F10): at the top left corner.
+    if (screen.x == -1 && screen.y == -1)
+    {
+        screen = POINT{ 8, 8 };
+        ClientToScreen(m_hwnd, &screen);
+    }
+
+    HMENU menu = CreatePopupMenu();
+    if (menu == nullptr)
+    {
+        return;
+    }
+
+    // The top level window knows what can be copied; its menu bar is kept up to date.
+    HWND root = GetAncestor(m_hwnd, GA_ROOT);
+    HMENU bar = GetMenu(root);
+    struct Item
+    {
+        UINT           id;
+        const wchar_t* text;  ///< @c nullptr for a separator.
+    };
+    static constexpr Item kItems[] = {
+        { IDM_COPY, L"&Copy\tCtrl+C" },
+        { IDM_SELECT_ALL, L"Select &all\tCtrl+A" },
+        { 0, nullptr },
+        { IDM_COPY_BASE64, L"Copy as &Base64\tCtrl+Shift+B" },
+        { IDM_COPY_DATA_URI, L"Copy as data UR&I" },
+    };
+    for (const Item& item : kItems)
+    {
+        if (item.text == nullptr)
+        {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            continue;
+        }
+        const UINT state = bar != nullptr ? GetMenuState(bar, item.id, MF_BYCOMMAND) : 0;
+        const bool grayed = state != static_cast<UINT>(-1) && (state & (MF_GRAYED | MF_DISABLED)) != 0;
+        AppendMenuW(menu, MF_STRING | (grayed ? MF_GRAYED : MF_ENABLED), item.id, item.text);
+    }
+
+    const UINT command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+                                                          screen.x, screen.y, 0, m_hwnd, nullptr));
+    DestroyMenu(menu);
+    if (command != 0)
+    {
+        SendMessageW(root, WM_COMMAND, MAKEWPARAM(command, 0), 0);
+    }
+}
+
 LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
@@ -546,6 +598,10 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     }
+
+    case WM_CONTEXTMENU:
+        OnContextMenu(POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+        return 0;
 
     case WM_KEYDOWN:
         switch (wParam)

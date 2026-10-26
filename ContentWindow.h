@@ -113,6 +113,9 @@ public:
     void Relayout();
 
 private:
+    /// @brief Copy, Select all and Copy as Base64, enabled as in the top level window's menu bar.
+    void OnContextMenu(POINT screen);
+
     /// What a drag with the left button does.
     enum class Drag
     {
