@@ -78,8 +78,14 @@ LRESULT CALLBACK ContentWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPara
 
 void ContentWindow::Replace(std::size_t first, std::vector<ContentBlock>&& blocks, bool resetScroll)
 {
+    Splice(first, Count(), std::move(blocks), resetScroll);
+}
+
+void ContentWindow::Splice(std::size_t first, std::size_t count, std::vector<ContentBlock>&& blocks,
+                           bool resetScroll)
+{
     EndDrag();
-    m_view.Replace(first, std::move(blocks));
+    m_view.Splice(first, count, std::move(blocks));
     if (resetScroll)
     {
         m_scroll = 0;

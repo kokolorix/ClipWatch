@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <climits>
 #include <cwctype>
+#include <iterator>
 #include <string>
 
 namespace
@@ -308,24 +309,34 @@ void ContentView::BuildText(std::size_t block)
 
 void ContentView::Replace(std::size_t first, std::vector<ContentBlock>&& blocks)
 {
+    Splice(first, m_blocks.size(), std::move(blocks));
+}
+
+void ContentView::Splice(std::size_t first, std::size_t count, std::vector<ContentBlock>&& blocks)
+{
     first = std::min(first, m_blocks.size());
-    m_blocks.erase(m_blocks.begin() + static_cast<std::ptrdiff_t>(first), m_blocks.end());
-    m_texts.resize(first);
-    m_runs.resize(first);
+    count = std::min(count, m_blocks.size() - first);
 
     // New content is detected afresh.
-    if (first == 0)
+    if (first == 0 && count == m_blocks.size())
     {
         m_languageOverride.reset();
     }
 
-    for (ContentBlock& block : blocks)
+    const auto at = [first](auto& list) { return list.begin() + static_cast<std::ptrdiff_t>(first); };
+    const auto length = static_cast<std::ptrdiff_t>(count);
+    m_blocks.erase(at(m_blocks), at(m_blocks) + length);
+    m_texts.erase(at(m_texts), at(m_texts) + length);
+    m_runs.erase(at(m_runs), at(m_runs) + length);
+
+    const auto inserted = static_cast<std::ptrdiff_t>(blocks.size());
+    m_blocks.insert(at(m_blocks), std::make_move_iterator(blocks.begin()), std::make_move_iterator(blocks.end()));
+    m_texts.insert(at(m_texts), blocks.size(), std::wstring());
+    m_runs.insert(at(m_runs), blocks.size(), std::vector<SyntaxRun>());
+    for (std::size_t i = first; i < first + static_cast<std::size_t>(inserted); ++i)
     {
-        m_blocks.push_back(std::move(block));
-        m_texts.emplace_back();
-        m_runs.emplace_back();
-        BuildText(m_blocks.size() - 1);
-        ApplyLanguage(m_blocks.size() - 1);
+        BuildText(i);
+        ApplyLanguage(i);
     }
     blocks.clear();
 
@@ -1364,4 +1375,16 @@ void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) co
     SetTextColor(hdc, previousColour);
     SetBkMode(hdc, previousMode);
     SelectObject(hdc, previousFont);
+}
+
+const ClipboardImage* ContentView::FirstImage() const noexcept
+{
+    for (const ContentBlock& block : m_blocks)
+    {
+        if (block.style == ContentBlock::Style::Image && !block.image.Empty())
+        {
+            return &block.image;
+        }
+    }
+    return nullptr;
 }

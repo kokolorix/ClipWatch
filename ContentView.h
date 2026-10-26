@@ -152,6 +152,22 @@ public:
      */
     void Replace(std::size_t first, std::vector<ContentBlock>&& blocks);
 
+    /**
+     * @brief Replaces @p count blocks from @p first on and clears the selection.
+     *
+     * The blocks after them stay, which lets the text section change while
+     * the file section remains. The language override is kept unless all
+     * blocks are replaced.
+     *
+     * @param first  Index of the first block to replace; clamped to the count.
+     * @param count  Blocks to remove; clamped to those there are.
+     * @param blocks New blocks inserted in their place.
+     */
+    void Splice(std::size_t first, std::size_t count, std::vector<ContentBlock>&& blocks);
+
+    /// @brief The picture of the first image block, @c nullptr without one.
+    [[nodiscard]] const ClipboardImage* FirstImage() const noexcept;
+
     /// @brief Number of blocks.
     [[nodiscard]] std::size_t Count() const noexcept { return m_blocks.size(); }
 

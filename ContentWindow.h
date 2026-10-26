@@ -62,6 +62,16 @@ public:
      */
     void Replace(std::size_t first, std::vector<ContentBlock>&& blocks, bool resetScroll);
 
+    /**
+     * @brief Replaces @p count blocks from @p first on, see ContentView::Splice.
+     *
+     * @param resetScroll @c true to show the content from the top.
+     */
+    void Splice(std::size_t first, std::size_t count, std::vector<ContentBlock>&& blocks, bool resetScroll);
+
+    /// @brief The picture of the first image block, @c nullptr without one.
+    [[nodiscard]] const ClipboardImage* FirstImage() const noexcept { return m_view.FirstImage(); }
+
     /// @brief Number of blocks.
     [[nodiscard]] std::size_t Count() const noexcept { return m_view.Count(); }
 
