@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cwchar>
 #include <format>
+#include <optional>
+#include <string_view>
 
 namespace
 {
@@ -451,6 +453,138 @@ void CodeWindow::UpdateFonts()
     Layout();
 }
 
+namespace
+{
+    /// @brief A string literal in a line, as offsets: [open, end) with quotes, content [open + 1, close).
+    struct LiteralOffsets
+    {
+        std::size_t open;
+        std::size_t close;
+        std::size_t end;
+    };
+
+    /**
+     * @brief The string literal in @p line that contains [@p from, @p to),
+     *        the quotes counting as part of it.
+     */
+    std::optional<LiteralOffsets> FindStringLiteral(std::string_view line, std::size_t from, std::size_t to,
+                                                    bool singleQuotes) noexcept
+    {
+        char quote = 0;
+        std::size_t open = 0;
+        for (std::size_t i = 0; i <= line.size(); ++i)
+        {
+            const bool atEnd = i == line.size();
+            if (quote == 0)
+            {
+                if (atEnd)
+                {
+                    break;
+                }
+                if (line[i] == '"' || (singleQuotes && line[i] == '\''))
+                {
+                    if (i > from)
+                    {
+                        break;  // literals further on cannot contain the selection
+                    }
+                    quote = line[i];
+                    open = i;
+                }
+                continue;
+            }
+            if (!atEnd && line[i] == '\\')
+            {
+                ++i;  // escaped character
+                continue;
+            }
+            if (atEnd || line[i] == quote)
+            {
+                const std::size_t end = atEnd ? i : i + 1;
+                if (from >= open && to <= end)
+                {
+                    return LiteralOffsets{ open, i, end };
+                }
+                quote = 0;
+            }
+        }
+        return std::nullopt;
+    }
+}
+
+std::optional<CodeWindow::StringLiteral> CodeWindow::StringLiteralAtSelection() const
+{
+    if (m_editor(SCI_GETSELECTIONS) != 1)
+    {
+        return std::nullopt;
+    }
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    const sptr_t line = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+    if (m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end)) != line)
+    {
+        return std::nullopt;
+    }
+
+    const sptr_t lineStart = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    const sptr_t lineEnd = m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line));
+    const auto* text = reinterpret_cast<const char*>(
+        m_editor(SCI_GETRANGEPOINTER, static_cast<uptr_t>(lineStart), lineEnd - lineStart));
+    if (text == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    // Byte offsets, like Scintilla's positions; quotes and backslashes are ASCII in UTF-8.
+    const std::string_view lineText(text, static_cast<std::size_t>(lineEnd - lineStart));
+    const auto from = static_cast<std::size_t>(start - lineStart);
+    const auto to = static_cast<std::size_t>(end - lineStart);
+    for (const bool singleQuotes : { false, true })
+    {
+        if (const std::optional<LiteralOffsets> found = FindStringLiteral(lineText, from, to, singleQuotes))
+        {
+            return StringLiteral{ lineStart + static_cast<sptr_t>(found->open),
+                                  lineStart + static_cast<sptr_t>(found->end),
+                                  lineStart + static_cast<sptr_t>(found->open) + 1,
+                                  lineStart + static_cast<sptr_t>(found->close) };
+        }
+    }
+    return std::nullopt;
+}
+
+bool CodeWindow::InStringLiteral() const
+{
+    return StringLiteralAtSelection().has_value();
+}
+
+bool CodeWindow::SelectStringLiteral(bool expand)
+{
+    const std::optional<StringLiteral> literal = StringLiteralAtSelection();
+    if (!literal)
+    {
+        return false;
+    }
+
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    sptr_t from = literal->contentStart;
+    sptr_t to = literal->contentEnd;
+    if (expand && start == from && end == to)
+    {
+        from = literal->start;
+        to = literal->end;
+    }
+    if (start == from && end == to)
+    {
+        return false;
+    }
+
+    // The caret at the start: a long string is shown from its beginning.
+    m_editor(SCI_SETSELECTION, static_cast<uptr_t>(from), to);
+    m_editor(SCI_SCROLLCARET);
+    NotifySelection();
+    return true;
+}
+
 bool CodeWindow::HasSelection() const
 {
     return m_editor(SCI_GETSELECTIONEMPTY) == 0;
@@ -771,6 +905,9 @@ void CodeWindow::OnContextMenu(POINT screen)
     const bool selected = HasSelection();
     AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), IDM_COPY, L"&Copy\tCtrl+C");
     AppendMenuW(menu, MF_STRING, IDM_SELECT_ALL, L"Select &all\tCtrl+A");
+    const UINT inString = InStringLiteral() ? MF_ENABLED : MF_GRAYED;
+    AppendMenuW(menu, MF_STRING | inString, IDM_SELECT_STRING, L"Select string co&ntent\tCtrl+Shift+A");
+    AppendMenuW(menu, MF_STRING | inString, IDM_COPY_STRING, L"Cop&y string content\tCtrl+Shift+C");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_FIND, L"&Find...\tCtrl+F");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

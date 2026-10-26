@@ -27,6 +27,7 @@
 #include "SyntaxHighlighter.h"
 #include <windows.h>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -96,6 +97,23 @@ public:
     [[nodiscard]] bool HasSelection() const;
     [[nodiscard]] std::wstring SelectedText() const;
     void SelectAll();
+
+    /// @brief @c true if the selection or the caret is within a string literal.
+    [[nodiscard]] bool InStringLiteral() const;
+
+    /**
+     * @brief Selects the content of the string literal around the selection.
+     *
+     * For long Base64 strings in JSON and the like, which are tedious to
+     * select by hand. The literal is found on the selection's line: double
+     * quotes first, then also single quotes; a backslash escapes the next
+     * character. A literal that is not closed on the line ends with it.
+     *
+     * @param expand @c true: if the content is already selected, the quotes
+     *               are added.
+     * @return @c false if there is no literal, or nothing more to select.
+     */
+    bool SelectStringLiteral(bool expand);
 
     /// @brief Opens the search bar, with the selected word as the search text.
     void ShowFind();
@@ -188,6 +206,16 @@ private:
     void ToggleOption(int id);
     void ShowFindControls(bool show);
     void NotifySelection();
+
+    /// @brief Positions of a string literal: with and without its quotes.
+    struct StringLiteral
+    {
+        sptr_t start = 0;         ///< The opening quote.
+        sptr_t end = 0;           ///< After the closing quote, or the line end.
+        sptr_t contentStart = 0;  ///< After the opening quote.
+        sptr_t contentEnd = 0;    ///< The closing quote, or the line end.
+    };
+    [[nodiscard]] std::optional<StringLiteral> StringLiteralAtSelection() const;
 
     HWND m_hwnd = nullptr;
     Sci  m_editor;
