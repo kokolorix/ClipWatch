@@ -38,12 +38,30 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Nicht wohlgeformter Text wird unverändert gezeigt.
 - **Ebenen falten:** Die Toolbar-Knöpfe 1–5 (Alt+1 … Alt+5) klappen alle
   Blöcke einer Verschachtelungstiefe zu. Die Auswahl bleibt gespeichert.
+- **Base64-codierte PDFs und Bilder:** Text, der ein PDF, PNG, JPEG, GIF, BMP,
+  WebP, TIFF, Icon, HEIF oder AVIF in Base64 ist (aus JSON, XML, einer Data-URI
+  oder einem Log, auch mit Zeilenumbrüchen, Anführungszeichen oder
+  ausgeschriebenen `\r\n`- und `\/`-Escapes), erscheint als Seitenvorschau
+  oder als Bild. **Ctrl+Shift+F** schaltet wie bei der CSV-Tabelle zwischen
+  Vorschau und Text um. **Zwischenablage in Datei speichern** bietet die
+  dekodierte Datei an.
+- **String-Literale:** **Select string content** (Ctrl+Shift+A, nochmals für
+  die Anführungszeichen dazu) und **Copy string content** (Ctrl+Shift+C), auch
+  im Kontextmenü der Textansicht, nehmen den String, in dem der Cursor steht,
+  etwa einen langen Base64-Wert in JSON. Die Kopie erscheint dekodiert in einem
+  anderen Fenster.
+- **Copy as Base64** (Ctrl+Shift+B) und **Copy as data URI**: eine kopierte
+  Datei, das Bild der Zwischenablage (als PNG) oder dekodierte Base64-Daten als
+  eine Zeile Base64.
 - **Bilder:** PNG mit echter Transparenz (per WIC), DIB/DIBV5 und Bitmap.
   Wer ein Rechteck aufzieht, kopiert diesen Ausschnitt in voller Auflösung.
 - **Kopierte Dateien**, aus dem Explorer, aus dem Projektmappen-Explorer von
   Visual Studio oder aus VS Code:
   - Bilddateien werden angezeigt, mit Abmessungen, Pixelformat, Codec und
     EXIF-Orientierung.
+  - PDF-Dateien zeigen ihre ersten Seiten (standardmäßig 5, einstellbar unter
+    **View → PDF preview**, bis 20 oder aus), dazu Seitenzahl und Seitenformat.
+    Gerendert wird mit dem in Windows eingebauten PDF-Renderer.
   - Textdateien werden am Inhalt erkannt (BOM, UTF-16- und UTF-8-Heuristik)
     und mit Encoding und Zeilenenden angezeigt.
   - Andere Dateien zeigen Typ, zugeordnetes Programm, MIME-Typ,
@@ -98,7 +116,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+C, Ctrl+Ins | Auswahl kopieren |
 | Ctrl+A | Alles markieren |
 | Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
-| Ctrl+Shift+F | JSON, XML und CSV formatieren |
+| Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 als PDF oder Bild |
+| Ctrl+Shift+A / Ctrl+Shift+C | String-Inhalt auswählen / kopieren |
+| Ctrl+Shift+B | Als Base64 kopieren |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
 | Alt+0 / Alt+Shift+0 | Alles zuklappen / aufklappen |
@@ -170,7 +190,7 @@ zum Beispiel als lesbarer Text:
 | `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF-Seiten |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
 | `ThirdParty/` | Scintilla 5.5.2 und Lexilla 5.5.4 (Quellen, Lizenzen, Projekte) |

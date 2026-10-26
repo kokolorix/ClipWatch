@@ -37,11 +37,26 @@ installer. You run one EXE.
   well-formed is shown unchanged.
 - **Fold levels:** toolbar buttons 1–5 (Alt+1 … Alt+5) fold every block at one
   nesting depth. The choice is remembered.
+- **Base64 encoded PDFs and images:** text that is a PDF, PNG, JPEG, GIF, BMP,
+  WebP, TIFF, icon, HEIF or AVIF in Base64 (from JSON, XML, a data URI or a log,
+  with line breaks, quotes, written-out `\r\n` or `\/` escapes) is shown as the
+  document's pages or as the picture. **Ctrl+Shift+F** switches between this
+  preview and the text, like the CSV table. **Save clipboard to file** offers
+  the decoded file.
+- **String literals:** **Select string content** (Ctrl+Shift+A, again for the
+  quotes too) and **Copy string content** (Ctrl+Shift+C), also in the text
+  view's context menu, take the string the caret is in, e.g. a long Base64
+  value in JSON. The copy appears in another window, decoded.
+- **Copy as Base64** (Ctrl+Shift+B) and **Copy as data URI**: a copied file,
+  the clipboard image (as PNG) or decoded Base64 data as one line of Base64.
 - **Images:** PNG with real transparency (decoded with WIC), DIB/DIBV5 and
   bitmap. Drag a rectangle to copy a part of the image in full resolution.
 - **Copied files**, from Explorer, Visual Studio's Solution Explorer or VS Code:
   - Image files are shown, with their dimensions, pixel format, codec and EXIF
     orientation.
+  - PDF files show their first pages (5 by default, adjustable under
+    **View → PDF preview**, up to 20 or off), the page count and the page size.
+    They are rendered with the PDF renderer built into Windows.
   - Text files are detected by their content (BOM, UTF-16 and UTF-8 heuristics)
     and shown with their encoding and line endings.
   - Other files show their type, associated program, MIME type, version
@@ -95,7 +110,9 @@ installer. You run one EXE.
 | Ctrl+C, Ctrl+Ins | Copy selection |
 | Ctrl+A | Select all |
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
-| Ctrl+Shift+F | Format JSON, XML and CSV |
+| Ctrl+Shift+F | Format JSON, XML, CSV; Base64 as PDF or image |
+| Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string content |
+| Ctrl+Shift+B | Copy as Base64 |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
 | Alt+0 / Alt+Shift+0 | Fold all / unfold all |
@@ -166,7 +183,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*` | Reading and writing the clipboard, images, file inspection |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF pages, Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
 | `ThirdParty/` | Scintilla 5.5.2 and Lexilla 5.5.4 (sources, licenses, projects) |
