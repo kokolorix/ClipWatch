@@ -55,7 +55,7 @@ struct WindowState
  *           "startInTray": false, "hotkey": "Win+Shift+V", "hotkeyEnabled": true,
  *           "trayNotifications": true,
  *           "closeToTray": false,
- *           "minimizeToTray": false }
+ *           "minimizeToTray": false, "pdfPreviewPages": 5 }
  * @endcode
  */
 struct ViewSettings
@@ -73,6 +73,7 @@ struct ViewSettings
     bool trayNotifications = true;  ///< A balloon at the tray icon reports clipboard changes while hidden.
     bool closeToTray = false;     ///< Closing the last window hides it; only Exit ends ClipWatch.
     bool minimizeToTray = false;  ///< A minimized window goes to the tray instead of the taskbar.
+    unsigned pdfPreviewPages = 5;  ///< Pages of a copied PDF file shown as pictures, 0 for none; see PdfPreview.h.
 };
 
 /**

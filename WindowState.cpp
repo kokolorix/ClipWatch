@@ -7,6 +7,7 @@
 #include "framework.h"
 #include "WindowState.h"
 #include "Json.h"
+#include "PdfPreview.h"
 
 #include <ShlObj.h>
 #include <algorithm>
@@ -165,6 +166,10 @@ ViewSettings LoadViewSettings()
         settings.trayNotifications = document.value.GetBoolean("view.trayNotifications", settings.trayNotifications);
         settings.closeToTray = document.value.GetBoolean("view.closeToTray", settings.closeToTray);
         settings.minimizeToTray = document.value.GetBoolean("view.minimizeToTray", settings.minimizeToTray);
+        // Any number in range is accepted, not only those the menu offers.
+        settings.pdfPreviewPages = static_cast<unsigned>(std::clamp(
+            document.value.GetInt("view.pdfPreviewPages", static_cast<int>(settings.pdfPreviewPages)), 0,
+            static_cast<int>(kMaxPdfPreviewPages)));
         settings.hotkey.enabled = document.value.GetBoolean("view.hotkeyEnabled", settings.hotkey.enabled);
         // Unreadable text (edited by hand) keeps the default combination.
         GlobalHotkey::Parse(FromAscii(document.value.GetString("view.hotkey", ToAscii(GlobalHotkey::Format(settings.hotkey)))),
@@ -225,6 +230,7 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("trayNotifications", settings.trayNotifications);
     view->Set("closeToTray", settings.closeToTray);
     view->Set("minimizeToTray", settings.minimizeToTray);
+    view->Set("pdfPreviewPages", static_cast<int>(settings.pdfPreviewPages));
     view->Set("hotkey", ToAscii(GlobalHotkey::Format(settings.hotkey)));
     view->Set("hotkeyEnabled", settings.hotkey.enabled);
 
