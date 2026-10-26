@@ -5,7 +5,9 @@
 
 #include "pch.h"
 #include "FileInspector.h"
+#include "Base64.h"
 #include "Log.h"
+#include "PdfPreview.h"
 #include "SyntaxHighlighter.h"
 #include <shellapi.h>
 #include <shlobj.h>
@@ -20,8 +22,10 @@
 #include <cstring>
 #include <deque>
 #include <format>
+#include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1964,8 +1968,35 @@ namespace
         }
     }
 
-    void DescribeItem(const fs::path& path, COLORREF background, const std::stop_token& stop,
-                      std::vector<ContentBlock>& blocks)
+    /// @brief Dimensions, pixel format, codec ... of a decoded image.
+    void AddImageProperties(const ImageFileInfo& imageInfo, const ClipboardImage& image, Properties& properties)
+    {
+        Add(properties, L"Dimensions", std::format(L"{} x {} pixels", imageInfo.size.cx, imageInfo.size.cy));
+        if (static_cast<std::int64_t>(image.Size().cx) * image.Size().cy !=
+            static_cast<std::int64_t>(imageInfo.size.cx) * imageInfo.size.cy)
+        {
+            Add(properties, L"Shown at", std::format(L"{} x {} pixels (reduced, too large)",
+                                                     image.Size().cx, image.Size().cy));
+        }
+        if (imageInfo.orientation != 1)
+        {
+            Add(properties, L"Orientation", std::format(L"EXIF {}, shown upright", imageInfo.orientation));
+        }
+        Add(properties, L"Pixel format", imageInfo.pixelFormat);
+        if (imageInfo.dpiX > 0.0)
+        {
+            Add(properties, L"Resolution", std::format(L"{:.0f} x {:.0f} dpi", imageInfo.dpiX, imageInfo.dpiY));
+        }
+        if (imageInfo.frames > 1)
+        {
+            Add(properties, L"Frames", std::format(L"{} (the first is shown)", imageInfo.frames));
+        }
+        Add(properties, L"Codec", imageInfo.codec);
+        Add(properties, L"Codec MIME types", imageInfo.mimeTypes);
+    }
+
+    void DescribeItem(const fs::path& path, COLORREF background, unsigned pdfPreviewPages,
+                      const std::stop_token& stop, std::vector<ContentBlock>& blocks)
     {
         blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading, path.wstring()));
 
@@ -1991,28 +2022,7 @@ namespace
             Properties properties;
             AddShellType(path, data.dwFileAttributes, properties);
             AddBasics(data, false, properties);
-            Add(properties, L"Dimensions", std::format(L"{} x {} pixels", imageInfo.size.cx, imageInfo.size.cy));
-            if (static_cast<std::int64_t>(image.Size().cx) * image.Size().cy !=
-                static_cast<std::int64_t>(imageInfo.size.cx) * imageInfo.size.cy)
-            {
-                Add(properties, L"Shown at", std::format(L"{} x {} pixels (reduced, too large)",
-                                                         image.Size().cx, image.Size().cy));
-            }
-            if (imageInfo.orientation != 1)
-            {
-                Add(properties, L"Orientation", std::format(L"EXIF {}, shown upright", imageInfo.orientation));
-            }
-            Add(properties, L"Pixel format", imageInfo.pixelFormat);
-            if (imageInfo.dpiX > 0.0)
-            {
-                Add(properties, L"Resolution", std::format(L"{:.0f} x {:.0f} dpi", imageInfo.dpiX, imageInfo.dpiY));
-            }
-            if (imageInfo.frames > 1)
-            {
-                Add(properties, L"Frames", std::format(L"{} (the first is shown)", imageInfo.frames));
-            }
-            Add(properties, L"Codec", imageInfo.codec);
-            Add(properties, L"Codec MIME types", imageInfo.mimeTypes);
+            AddImageProperties(imageInfo, image, properties);
 
             blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
             blocks.push_back(ContentBlock::MakeImage(std::move(image)));
@@ -2119,7 +2129,20 @@ namespace
         {
             Add(properties, L"Read error", ErrorText(readError));
         }
+
+        // PDF: the first pages as pictures, right below the table.
+        PdfPreview pdf;
+        if (pdfPreviewPages > 0 && readError == NO_ERROR && Matches(head, 0, "%PDF-"sv))
+        {
+            file.reset();  // the renderer opens the file itself
+            pdf = RenderPdfPreview(path, pdfPreviewPages, background, stop);
+            properties.insert(properties.end(), std::make_move_iterator(pdf.properties.begin()),
+                              std::make_move_iterator(pdf.properties.end()));
+        }
+
         blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+        blocks.insert(blocks.end(), std::make_move_iterator(pdf.blocks.begin()),
+                      std::make_move_iterator(pdf.blocks.end()));
 
         // ZIP and ZIP based packages (docx, xlsx, jar, nupkg, ...): the folder tree.
         if (file != nullptr && (Matches(head, 0, "PK\x03\x04"sv) || Matches(head, 0, "PK\x05\x06"sv)))
@@ -2461,7 +2484,8 @@ ClipboardFiles GetClipboardFiles()
     return files;
 }
 
-std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF background, std::stop_token stop)
+std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF background, unsigned pdfPreviewPages,
+                                       std::stop_token stop)
 {
     std::vector<ContentBlock> blocks;
 
@@ -2484,7 +2508,7 @@ std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF bac
             return blocks;
         }
         LOG_DETAILED_MESSAGE(Debug, L"Inspecting file", files.paths[i].wstring());
-        DescribeItem(files.paths[i], background, stop, blocks);
+        DescribeItem(files.paths[i], background, pdfPreviewPages, stop, blocks);
     }
 
     if (count > kMaxDetailedFiles)
@@ -2501,5 +2525,88 @@ std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF bac
         blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Text, std::move(rest)));
     }
 
+    return blocks;
+}
+
+TextData FindDataInText(std::wstring_view text)
+{
+    // A few symbols decide; most text fails at its first non-Base64 character.
+    const MediaType* type = DetectMediaType(DecodeBase64Head(text, kMediaSignatureBytes));
+    if (type == nullptr)
+    {
+        return {};
+    }
+
+    // Anything shorter is a word that happens to look like a signature.
+    constexpr std::size_t kMinBytes = 24;
+    std::optional<std::vector<std::uint8_t>> data = DecodeBase64(text);
+    if (!data || data->size() < kMinBytes || DetectMediaType(*data) != type)
+    {
+        LOG_DETAILED_MESSAGE(Debug, L"Clipboard text starts like Base64 data but is none", type->name);
+        return {};
+    }
+
+    constexpr std::size_t kExcerptLength = 600;
+    TextData result;
+    result.type = type;
+    result.data = std::move(*data);
+    result.textLength = text.size();
+    result.excerpt = std::wstring(text.substr(0, kExcerptLength));
+    return result;
+}
+
+std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF background, unsigned pdfPreviewPages,
+                                          std::stop_token stop)
+{
+    std::vector<ContentBlock> blocks;
+    if (data.Empty())
+    {
+        return blocks;
+    }
+    blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading,
+                                            std::wstring(L"Base64 encoded ") + data.type->name));
+
+    Properties properties;
+    Add(properties, L"Source", L"Clipboard text, " + GroupDigits(data.textLength) + L" characters");
+    Add(properties, L"Decoded size", FormatSize(data.data.size()));
+    Add(properties, L"MIME type", data.type->mime);
+
+    std::vector<ContentBlock> shown;
+    if (data.type->kind == MediaKind::Pdf)
+    {
+        Add(properties, L"PDF version", AsciiAt(data.data, 5, 3));
+        PdfPreview preview = RenderPdfPreview(data.data, pdfPreviewPages, background, stop);
+        properties.insert(properties.end(), std::make_move_iterator(preview.properties.begin()),
+                          std::make_move_iterator(preview.properties.end()));
+        shown = std::move(preview.blocks);
+    }
+    else
+    {
+        ComPtr<IStream> stream;
+        stream.Attach(SHCreateMemStream(data.data.data(), static_cast<UINT>(data.data.size())));
+        ImageFileInfo info;
+        ClipboardImage image = ClipboardImage::FromStream(stream.Get(), background, &info);
+        if (image.Empty())
+        {
+            shown.push_back(ContentBlock::MakeText(ContentBlock::Style::Note,
+                                                   L"No installed codec decodes this image."));
+        }
+        else
+        {
+            AddImageProperties(info, image, properties);
+            shown.push_back(ContentBlock::MakeImage(std::move(image)));
+        }
+    }
+    blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+    blocks.insert(blocks.end(), std::make_move_iterator(shown.begin()), std::make_move_iterator(shown.end()));
+
+    const bool cut = data.excerpt.size() < data.textLength;
+    blocks.push_back(ContentBlock::MakeText(
+        ContentBlock::Style::Note,
+        cut ? L"Clipboard text, the first " + GroupDigits(data.excerpt.size()) + L" of " +
+                  GroupDigits(data.textLength) + L" characters (Ctrl+Shift+F shows all)"
+            : std::wstring(L"Clipboard text (Ctrl+Shift+F shows it as text)")));
+    blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Monospace,
+                                            cut ? data.excerpt + L"…" : data.excerpt));
     return blocks;
 }

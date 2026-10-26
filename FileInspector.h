@@ -9,6 +9,8 @@
  *   plus dimensions, pixel format, codec and resolution.
  * - Text files (detected by content, not by extension): the text, plus
  *   encoding and line endings. Long files are shown in part.
+ * - PDF files: in addition to what follows, the page count, the page size
+ *   and the first pages as pictures (PdfPreview.h).
  * - Everything else: path, shell type, timestamps, attributes, the format
  *   recognized from the file signature (with details for executables,
  *   ELF, ZIP based formats, WAV and MP4/HEIF containers), version resources,
@@ -21,9 +23,13 @@
 #pragma once
 
 #include "ContentView.h"
+#include "MediaType.h"
 #include <windows.h>
+#include <cstdint>
 #include <filesystem>
 #include <stop_token>
+#include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -77,10 +83,54 @@ struct ClipboardFiles
  * twenty files are described in detail, any further ones only by path.
  *
  * @param files      Files to inspect.
- * @param background Colour transparent image areas are blended with.
- * @param stop       Aborts the inspection between files and in long loops;
- *                   the partial result is returned.
+ * @param background      Colour transparent image areas are blended with.
+ * @param pdfPreviewPages Pages of a PDF file shown as pictures at most;
+ *                        0 shows none.
+ * @param stop            Aborts the inspection between files and in long
+ *                        loops; the partial result is returned.
  * @return The blocks to display.
  */
 [[nodiscard]] std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF background,
-                                                     std::stop_token stop);
+                                                     unsigned pdfPreviewPages, std::stop_token stop);
+
+/**
+ * @brief A PDF document or an image found Base64 encoded in the clipboard text.
+ */
+struct TextData
+{
+    const MediaType*          type = nullptr;  ///< The recognized format; @c nullptr if none was found.
+    std::vector<std::uint8_t> data;            ///< The decoded data.
+    std::size_t               textLength = 0;  ///< Characters of the clipboard text.
+    std::wstring              excerpt;         ///< Start of the text, for display.
+
+    /// @brief Returns @c true if nothing was found.
+    [[nodiscard]] bool Empty() const noexcept { return type == nullptr || data.empty(); }
+};
+
+/**
+ * @brief Decodes clipboard text that is a Base64 encoded PDF or image.
+ *
+ * Only the first characters are decoded and compared with the signatures of
+ * MediaType.h before the whole text is, so this is cheap enough for every
+ * clipboard change. What the decoder tolerates is described in Base64.h.
+ *
+ * @param text The clipboard text.
+ * @return The data, empty if the text is not a Base64 encoded PDF or image.
+ */
+[[nodiscard]] TextData FindDataInText(std::wstring_view text);
+
+/**
+ * @brief Describes data found by FindDataInText: sizes, format details, the
+ *        first pages or the picture, and the start of the text.
+ *
+ * Renders PDF pages, so it belongs on a worker thread like InspectFiles; COM
+ * must be initialized there.
+ *
+ * @param data            The data.
+ * @param background      Colour transparent image areas are blended with.
+ * @param pdfPreviewPages Pages of a PDF shown as pictures at most.
+ * @param stop            Checked between pages.
+ * @return The blocks to display.
+ */
+[[nodiscard]] std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF background,
+                                                        unsigned pdfPreviewPages, std::stop_token stop);
