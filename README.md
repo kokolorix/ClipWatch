@@ -38,11 +38,15 @@ installer. You run one EXE.
 - **Fold levels:** toolbar buttons 1–5 (Alt+1 … Alt+5) fold every block at one
   nesting depth. The choice is remembered.
 - **Base64 encoded PDFs and images:** text that is a PDF, PNG, JPEG, GIF, BMP,
-  WebP, TIFF, icon, HEIF or AVIF in Base64 (from JSON, XML, a data URI or a log,
+  WebP, TIFF, icon, HEIF, AVIF or SVG in Base64 (from JSON, XML, a data URI or a log,
   with line breaks, quotes, written-out `\r\n` or `\/` escapes) is shown as the
   document's pages or as the picture. **Ctrl+Shift+F** switches between this
   preview and the text, like the CSV table. **Save clipboard to file** offers
   the decoded file.
+- **SVG:** clipboard text that is an SVG document (copied from an editor or
+  a browser's source view) is shown as the picture above its source.
+  **Ctrl+Shift+F** shows the text alone; **Save clipboard to file** offers an
+  `.svg` file.
 - **String literals:** **Select string content** (Ctrl+Shift+A, again for the
   quotes too) and **Copy string content** (Ctrl+Shift+C), also in the text
   view's context menu, take the string the caret is in, e.g. a long Base64
@@ -57,6 +61,9 @@ installer. You run one EXE.
   - PDF files show their first pages (5 by default, adjustable under
     **View → PDF preview**, up to 20 or off), the page count and the page size.
     They are rendered with the PDF renderer built into Windows.
+  - SVG files show the rendered picture (with [lunasvg](https://github.com/sammycage/lunasvg),
+    on white, at the document's size), its size and viewBox, and the source
+    below it.
   - Text files are detected by their content (BOM, UTF-16 and UTF-8 heuristics)
     and shown with their encoding and line endings.
   - Other files show their type, associated program, MIME type, version
@@ -137,8 +144,8 @@ git clone https://github.com/kokolorix/ClipWatch.git
 1. Open `ClipWatch.slnx` in Visual Studio.
 2. Choose the configuration (Debug/Release) and the platform (x64, ARM64 or
    Win32).
-3. Build. Scintilla and Lexilla are built first as static libraries, from the
-   sources in `ThirdParty/`, and linked into `ClipWatch.exe`.
+3. Build. Scintilla, Lexilla and lunasvg are built first as static libraries,
+   from the sources in `ThirdParty/`, and linked into `ClipWatch.exe`.
 
 The output is a single, self-contained `ClipWatch.exe`.
 
@@ -183,10 +190,10 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF pages, Base64 |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF pages, SVG, Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
-| `ThirdParty/` | Scintilla 5.5.2 and Lexilla 5.5.4 (sources, licenses, projects) |
+| `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 and lunasvg 3.5.0 (sources, licenses, projects) |
 
 ## Third-party software
 
@@ -194,10 +201,11 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 |---|---|---|
 | [Scintilla](https://www.scintilla.org) | 5.5.2 | HPND, see `ThirdParty/scintilla/License.txt` |
 | [Lexilla](https://github.com/ScintillaOrg/lexilla) | 5.5.4 | HPND, see `ThirdParty/lexilla/License.txt` |
+| [lunasvg](https://github.com/sammycage/lunasvg) with [plutovg](https://github.com/sammycage/plutovg) | 3.5.0 / 1.3.1 | MIT, see `ThirdParty/lunasvg/License.txt` and `ThirdParty/lunasvg/plutovg/License.txt` |
 
-Both are included unchanged. Only the lexers ClipWatch uses are compiled. See
+All are included unchanged. Only the lexers ClipWatch uses are compiled. See
 `ThirdParty/README.md` for how to update them or add a lexer.
 
 ## License
 
-ClipWatch is released under the [MIT License](LICENSE). Scintilla and Lexilla keep their own licenses (see above).
+ClipWatch is released under the [MIT License](LICENSE). Scintilla, Lexilla and lunasvg keep their own licenses (see above).

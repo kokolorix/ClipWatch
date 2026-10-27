@@ -219,8 +219,10 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <!-- Scintilla and Lexilla, built by the projects in ThirdParty. -->
-      <AdditionalIncludeDirectories>ThirdParty\scintilla\include;ThirdParty\lexilla\include;ThirdParty\lexilla\lexlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- Scintilla, Lexilla and lunasvg, built by the projects in ThirdParty. -->
+      <AdditionalIncludeDirectories>ThirdParty\scintilla\include;ThirdParty\lexilla\include;ThirdParty\lexilla\lexlib;ThirdParty\lunasvg\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- lunasvg is linked statically, see LunaSvg.vcxproj. -->
+      <PreprocessorDefinitions>LUNASVG_BUILD_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <PreBuildEvent>
       <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\GenerateVersion.ps1" -ProjectDir "$(ProjectDir)." -OutputPath "$(ProjectDir)Version.h" -DoxygenPath "$(ProjectDir)Version.doxyfile" -VersionFile "$(ProjectDir)Version.txt"</Command>
@@ -267,6 +269,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="MainWindow.h" />
     <ClInclude Include="MediaType.h" />
     <ClInclude Include="PdfPreview.h" />
+    <ClInclude Include="SvgPreview.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SyntaxHighlighter.h" />
@@ -295,6 +298,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="MainWindow.cpp" />
     <ClCompile Include="MediaType.cpp" />
     <ClCompile Include="PdfPreview.cpp" />
+    <ClCompile Include="SvgPreview.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
     <ClCompile Include="pch.cpp">
@@ -322,6 +326,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
   <ItemGroup>
     <ProjectReference Include="ThirdParty\Lexilla.vcxproj">
       <Project>{b60ee29e-8b1e-4354-abbb-d95a73ed5073}</Project>
+    </ProjectReference>
+    <ProjectReference Include="ThirdParty\LunaSvg.vcxproj">
+      <Project>{fa1872dc-92aa-4215-8c3d-d964e832c6a1}</Project>
     </ProjectReference>
     <ProjectReference Include="ThirdParty\Scintilla.vcxproj">
       <Project>{8192eb24-e7b5-43ef-b0c0-03046aa65bf3}</Project>

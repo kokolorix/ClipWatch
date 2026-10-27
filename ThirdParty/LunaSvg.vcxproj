@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{fa1872dc-92aa-4215-8c3d-d964e832c6a1}</ProjectGuid>
+    <RootNamespace>LunaSvg</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <!-- Next to the ClipWatch outputs, but in a folder of their own. -->
+    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\ThirdParty\</OutDir>
+    <IntDir>$(SolutionDir)$(Platform)\$(Configuration)\ThirdParty\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <!-- plutovg is C11; MSVC compiles the .c files as C by their extension. -->
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <!-- Some upstream comments are UTF-8. -->
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>lunasvg\include;lunasvg\source;lunasvg\plutovg\include;lunasvg\plutovg\source;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- Static libraries, as the CMake build makes them without BUILD_SHARED_LIBS.
+           ClipWatch defines LUNASVG_BUILD_STATIC as well. -->
+      <PreprocessorDefinitions>_LIB;LUNASVG_BUILD;LUNASVG_BUILD_STATIC;PLUTOVG_BUILD;PLUTOVG_BUILD_STATIC;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- Upstream code, compiled unchanged: conversion warnings are theirs. -->
+      <DisableSpecificWarnings>4244;4267;4305;4996;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
+    <ClCompile>
+      <PreprocessorDefinitions>WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="lunasvg\source\graphics.cpp" />
+    <ClCompile Include="lunasvg\source\lunasvg.cpp" />
+    <ClCompile Include="lunasvg\source\svgelement.cpp" />
+    <ClCompile Include="lunasvg\source\svggeometryelement.cpp" />
+    <ClCompile Include="lunasvg\source\svglayoutstate.cpp" />
+    <ClCompile Include="lunasvg\source\svgpaintelement.cpp" />
+    <ClCompile Include="lunasvg\source\svgparser.cpp" />
+    <ClCompile Include="lunasvg\source\svgproperty.cpp" />
+    <ClCompile Include="lunasvg\source\svgrenderstate.cpp" />
+    <ClCompile Include="lunasvg\source\svgtextelement.cpp" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-blend.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-canvas.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-font.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-matrix.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-paint.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-path.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-rasterize.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-surface.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-ft-math.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-ft-raster.c" />
+    <ClCompile Include="lunasvg\plutovg\source\plutovg-ft-stroker.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="lunasvg\include\lunasvg.h" />
+    <ClInclude Include="lunasvg\source\graphics.h" />
+    <ClInclude Include="lunasvg\source\svgelement.h" />
+    <ClInclude Include="lunasvg\source\svggeometryelement.h" />
+    <ClInclude Include="lunasvg\source\svglayoutstate.h" />
+    <ClInclude Include="lunasvg\source\svgpaintelement.h" />
+    <ClInclude Include="lunasvg\source\svgparserutils.h" />
+    <ClInclude Include="lunasvg\source\svgproperty.h" />
+    <ClInclude Include="lunasvg\source\svgrenderstate.h" />
+    <ClInclude Include="lunasvg\source\svgtextelement.h" />
+    <ClInclude Include="lunasvg\plutovg\include\plutovg.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-private.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-utils.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-ft-math.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-ft-raster.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-ft-stroker.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-ft-types.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-stb-image-write.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-stb-image.h" />
+    <ClInclude Include="lunasvg\plutovg\source\plutovg-stb-truetype.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

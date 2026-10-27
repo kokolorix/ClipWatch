@@ -10,6 +10,9 @@
  * DIB section, which makes painting independent of the source format
  * (palettes, bit fields, RLE, bottom-up or top-down rows).
  *
+ * Pictures rendered elsewhere (SVG, see SvgPreview.h) are taken over as
+ * premultiplied BGRA pixels.
+ *
  * Image files are decoded with the Windows Imaging Component, so every
  * format with an installed WIC codec works (PNG, JPEG, GIF, BMP, TIFF, ICO,
  * JPEG XR, DDS and, with the store extensions, HEIF, WebP, AVIF and camera
@@ -107,6 +110,24 @@ public:
      */
     [[nodiscard]] static ClipboardImage FromStream(IStream* stream, COLORREF background,
                                                    ImageFileInfo* info = nullptr);
+
+    /**
+     * @brief Copies pixels a renderer produced, e.g. lunasvg for SVG.
+     *
+     * The pixels are 32 bpp, B, G, R, A in memory (ARGB32 on little endian),
+     * with premultiplied alpha, rows top-down. They are blended onto
+     * @p background like the other sources.
+     *
+     * @param pixels     First pixel.
+     * @param width      Width in pixels.
+     * @param height     Height in pixels.
+     * @param stride     Bytes per row, at least 4 * width.
+     * @param background Colour transparent areas are blended with.
+     * @return The image, or an empty object if the size is invalid, beyond
+     *         the internal pixel limit, or the bitmap cannot be created.
+     */
+    [[nodiscard]] static ClipboardImage FromPremultipliedBgra(const std::uint8_t* pixels, int width, int height,
+                                                              int stride, COLORREF background);
 
     /**
      * @brief Encodes the image as PNG.

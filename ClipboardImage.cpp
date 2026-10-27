@@ -728,6 +728,59 @@ ClipboardImage ClipboardImage::FromStream(IStream* stream, COLORREF background, 
     return image;
 }
 
+ClipboardImage ClipboardImage::FromPremultipliedBgra(const std::uint8_t* pixels, int width, int height, int stride,
+                                                     COLORREF background)
+{
+    ClipboardImage image;
+    if (pixels == nullptr || width <= 0 || height <= 0 || stride < width * 4 ||
+        static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) > kMaxPixels)
+    {
+        return image;
+    }
+
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateTopDownDib(width, height, bits);
+    if (bitmap == nullptr)
+    {
+        LOG_DETAILED_MESSAGE(Error, L"CreateDIBSection failed",
+                             L"GetLastError: " + std::to_wstring(GetLastError()));
+        return image;
+    }
+
+    // Premultiplied: colour + background * (1 - alpha), no division by alpha.
+    const std::uint32_t bgRed   = GetRValue(background);
+    const std::uint32_t bgGreen = GetGValue(background);
+    const std::uint32_t bgBlue  = GetBValue(background);
+    auto over = [](std::uint32_t colour, std::uint32_t back, std::uint32_t alpha)
+    {
+        return std::min<std::uint32_t>(255, colour + (back * (255 - alpha) + 127) / 255);
+    };
+
+    auto* out = static_cast<std::uint32_t*>(bits);
+    for (int y = 0; y < height; ++y)
+    {
+        const std::uint8_t* row = pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(stride);
+        for (int x = 0; x < width; ++x, ++out)
+        {
+            std::uint32_t pixel;
+            std::memcpy(&pixel, row + static_cast<std::size_t>(x) * 4, sizeof(pixel));
+            const std::uint32_t alpha = pixel >> 24;
+            if (alpha != 0xFF)
+            {
+                const std::uint32_t blue  = over(pixel         & 0xFF, bgBlue,  alpha);
+                const std::uint32_t green = over((pixel >> 8)  & 0xFF, bgGreen, alpha);
+                const std::uint32_t red   = over((pixel >> 16) & 0xFF, bgRed,   alpha);
+                pixel = (red << 16) | (green << 8) | blue;
+            }
+            *out = 0xFF000000 | pixel;
+        }
+    }
+
+    image.m_bitmap = bitmap;
+    image.m_size = { width, height };
+    return image;
+}
+
 std::vector<std::uint8_t> ClipboardImage::EncodePng() const
 {
     std::vector<std::uint8_t> png;

@@ -9,6 +9,8 @@
  *   plus dimensions, pixel format, codec and resolution.
  * - Text files (detected by content, not by extension): the text, plus
  *   encoding and line endings. Long files are shown in part.
+ * - SVG files (detected by the root element, not by extension): the
+ *   rendered picture (SvgPreview.h), its size, then the source as text.
  * - PDF files: in addition to what follows, the page count, the page size
  *   and the first pages as pictures (PdfPreview.h).
  * - Everything else: path, shell type, timestamps, attributes, the format
@@ -94,34 +96,40 @@ struct ClipboardFiles
                                                      unsigned pdfPreviewPages, std::stop_token stop);
 
 /**
- * @brief A PDF document or an image found Base64 encoded in the clipboard text.
+ * @brief A PDF document or an image found Base64 encoded in the clipboard
+ *        text, or clipboard text that is an SVG document itself.
  */
 struct TextData
 {
     const MediaType*          type = nullptr;  ///< The recognized format; @c nullptr if none was found.
-    std::vector<std::uint8_t> data;            ///< The decoded data.
+    std::vector<std::uint8_t> data;            ///< The decoded data; for SVG text the text as UTF-8.
     std::size_t               textLength = 0;  ///< Characters of the clipboard text.
-    std::wstring              excerpt;         ///< Start of the text, for display.
+    std::wstring              excerpt;         ///< Start of the text, for display; for SVG text all of it.
+    bool                      base64 = true;   ///< @c false if the text is the document (SVG markup).
 
     /// @brief Returns @c true if nothing was found.
     [[nodiscard]] bool Empty() const noexcept { return type == nullptr || data.empty(); }
 };
 
 /**
- * @brief Decodes clipboard text that is a Base64 encoded PDF or image.
+ * @brief Decodes clipboard text that is a Base64 encoded PDF or image, or
+ *        takes text that is SVG markup.
  *
  * Only the first characters are decoded and compared with the signatures of
  * MediaType.h before the whole text is, so this is cheap enough for every
  * clipboard change. What the decoder tolerates is described in Base64.h.
+ * Base64 encoded SVG is recognized too (data:image/svg+xml;base64,...).
+ * SVG markup is recognized by its root element, see CheckSvgMarkup.
  *
  * @param text The clipboard text.
- * @return The data, empty if the text is not a Base64 encoded PDF or image.
+ * @return The data, empty if the text is neither.
  */
 [[nodiscard]] TextData FindDataInText(std::wstring_view text);
 
 /**
  * @brief Describes data found by FindDataInText: sizes, format details, the
- *        first pages or the picture, and the start of the text.
+ *        first pages or the picture, and the start of the text. For SVG
+ *        markup the picture comes first and the whole text follows as code.
  *
  * Renders PDF pages, so it belongs on a worker thread like InspectFiles; COM
  * must be initialized there.

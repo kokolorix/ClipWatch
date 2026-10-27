@@ -5,6 +5,7 @@
 
 #include "pch.h"
 #include "MediaType.h"
+#include <algorithm>
 #include <cstring>
 #include <string_view>
 
@@ -20,11 +21,161 @@ namespace
     constexpr MediaType kIcon { MediaKind::Image, L"Icon",         L"image/x-icon",    L"ico" };
     constexpr MediaType kHeif { MediaKind::Image, L"HEIF image",   L"image/heif",      L"heic" };
     constexpr MediaType kAvif { MediaKind::Image, L"AVIF image",   L"image/avif",      L"avif" };
+    constexpr MediaType kSvg  { MediaKind::Svg,   L"SVG image",    L"image/svg+xml",   L"svg" };
 
     bool At(std::span<const std::uint8_t> data, std::size_t offset, std::string_view magic) noexcept
     {
         return offset <= data.size() && data.size() - offset >= magic.size() &&
                std::memcmp(data.data() + offset, magic.data(), magic.size()) == 0;
+    }
+
+    /**
+     * @brief CheckSvgMarkup for any character type; only ASCII is compared.
+     */
+    template <typename Char>
+    SvgCheck CheckSvg(std::basic_string_view<Char> text) noexcept
+    {
+        using View = std::basic_string_view<Char>;
+        auto isSpace = [](Char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+        // ASCII literal against the text, character by character.
+        auto startsWith = [&](std::size_t pos, std::string_view ascii)
+        {
+            if (text.size() - pos < ascii.size())
+            {
+                return false;
+            }
+            for (std::size_t i = 0; i < ascii.size(); ++i)
+            {
+                if (text[pos + i] != static_cast<Char>(static_cast<unsigned char>(ascii[i])))
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        // Like startsWith, but true too when the text ends within the literal.
+        auto couldStartWith = [&](std::size_t pos, std::string_view ascii)
+        {
+            const std::size_t length = std::min(ascii.size(), text.size() - pos);
+            return startsWith(pos, ascii.substr(0, length));
+        };
+        auto find = [&](std::size_t pos, std::string_view ascii) -> std::size_t
+        {
+            for (; pos < text.size(); ++pos)
+            {
+                if (startsWith(pos, ascii))
+                {
+                    return pos;
+                }
+            }
+            return View::npos;
+        };
+
+        std::size_t pos = 0;
+        if constexpr (sizeof(Char) == 1)
+        {
+            if (startsWith(0, "\xEF\xBB\xBF"))
+            {
+                pos = 3;
+            }
+        }
+        else
+        {
+            if (!text.empty() && text[0] == static_cast<Char>(0xFEFF))
+            {
+                pos = 1;
+            }
+        }
+
+        for (;;)
+        {
+            while (pos < text.size() && isSpace(text[pos]))
+            {
+                ++pos;
+            }
+            if (pos == text.size())
+            {
+                return SvgCheck::NeedMore;
+            }
+            if (text[pos] != '<')
+            {
+                return SvgCheck::No;
+            }
+
+            if (couldStartWith(pos, "<?"))
+            {
+                if (text.size() - pos < 2)
+                {
+                    return SvgCheck::NeedMore;
+                }
+                const std::size_t end = find(pos + 2, "?>");
+                if (end == View::npos)
+                {
+                    return SvgCheck::NeedMore;
+                }
+                pos = end + 2;
+                continue;
+            }
+            if (couldStartWith(pos, "<!--"))
+            {
+                if (text.size() - pos < 4)
+                {
+                    return SvgCheck::NeedMore;
+                }
+                const std::size_t end = find(pos + 4, "-->");
+                if (end == View::npos)
+                {
+                    return SvgCheck::NeedMore;
+                }
+                pos = end + 3;
+                continue;
+            }
+            if (startsWith(pos, "<!"))
+            {
+                // <!DOCTYPE svg PUBLIC "..." "..." [ <!ENTITY ...> ]>: the
+                // internal subset may contain '>', the quoted ids do not.
+                std::size_t i = pos + 2;
+                bool subset = false;
+                for (; i < text.size(); ++i)
+                {
+                    if (text[i] == '[')
+                    {
+                        subset = true;
+                    }
+                    else if (text[i] == ']')
+                    {
+                        subset = false;
+                    }
+                    else if (text[i] == '>' && !subset)
+                    {
+                        break;
+                    }
+                }
+                if (i == text.size())
+                {
+                    return SvgCheck::NeedMore;
+                }
+                pos = i + 1;
+                continue;
+            }
+
+            // The root element: its name ends at white space, '/' or '>'.
+            const std::size_t nameStart = pos + 1;
+            std::size_t nameEnd = nameStart;
+            while (nameEnd < text.size() && !isSpace(text[nameEnd]) && text[nameEnd] != '/' && text[nameEnd] != '>')
+            {
+                ++nameEnd;
+            }
+            const std::size_t length = nameEnd - nameStart;
+            if (nameEnd == text.size())
+            {
+                // "<sv" may still become "<svg ...", "<svgx" never will.
+                return length <= 3 && couldStartWith(nameStart, "svg") ? SvgCheck::NeedMore : SvgCheck::No;
+            }
+            const bool svg = (length == 3 && startsWith(nameStart, "svg")) ||
+                             (length > 4 && startsWith(nameEnd - 4, ":svg"));
+            return svg ? SvgCheck::Yes : SvgCheck::No;
+        }
     }
 
     std::uint32_t Le32(std::span<const std::uint8_t> data, std::size_t offset) noexcept
@@ -84,5 +235,26 @@ const MediaType* DetectMediaType(std::span<const std::uint8_t> data) noexcept
             }
         }
     }
+
+    // Text: only when the data reaches the root element.
+    if (CheckSvgMarkup(std::string_view(reinterpret_cast<const char*>(data.data()), data.size())) == SvgCheck::Yes)
+    {
+        return &kSvg;
+    }
     return nullptr;
+}
+
+SvgCheck CheckSvgMarkup(std::string_view text) noexcept
+{
+    return CheckSvg(text);
+}
+
+SvgCheck CheckSvgMarkup(std::wstring_view text) noexcept
+{
+    return CheckSvg(text);
+}
+
+const MediaType& SvgMediaType() noexcept
+{
+    return kSvg;
 }

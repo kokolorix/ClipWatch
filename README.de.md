@@ -39,12 +39,16 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 - **Ebenen falten:** Die Toolbar-Knöpfe 1–5 (Alt+1 … Alt+5) klappen alle
   Blöcke einer Verschachtelungstiefe zu. Die Auswahl bleibt gespeichert.
 - **Base64-codierte PDFs und Bilder:** Text, der ein PDF, PNG, JPEG, GIF, BMP,
-  WebP, TIFF, Icon, HEIF oder AVIF in Base64 ist (aus JSON, XML, einer Data-URI
+  WebP, TIFF, Icon, HEIF, AVIF oder SVG in Base64 ist (aus JSON, XML, einer Data-URI
   oder einem Log, auch mit Zeilenumbrüchen, Anführungszeichen oder
   ausgeschriebenen `\r\n`- und `\/`-Escapes), erscheint als Seitenvorschau
   oder als Bild. **Ctrl+Shift+F** schaltet wie bei der CSV-Tabelle zwischen
   Vorschau und Text um. **Zwischenablage in Datei speichern** bietet die
   dekodierte Datei an.
+- **SVG:** Text in der Zwischenablage, der ein SVG-Dokument ist (aus einem
+  Editor oder der Quelltextansicht eines Browsers kopiert), erscheint als Bild
+  über seinem Quelltext. **Ctrl+Shift+F** zeigt nur den Text;
+  **Zwischenablage in Datei speichern** bietet eine `.svg`-Datei an.
 - **String-Literale:** **Select string content** (Ctrl+Shift+A, nochmals für
   die Anführungszeichen dazu) und **Copy string content** (Ctrl+Shift+C), auch
   im Kontextmenü der Textansicht, nehmen den String, in dem der Cursor steht,
@@ -62,6 +66,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   - PDF-Dateien zeigen ihre ersten Seiten (standardmäßig 5, einstellbar unter
     **View → PDF preview**, bis 20 oder aus), dazu Seitenzahl und Seitenformat.
     Gerendert wird mit dem in Windows eingebauten PDF-Renderer.
+  - SVG-Dateien zeigen das gerenderte Bild (mit [lunasvg](https://github.com/sammycage/lunasvg),
+    auf Weiß, in der Größe des Dokuments), Größe und viewBox und darunter den
+    Quelltext.
   - Textdateien werden am Inhalt erkannt (BOM, UTF-16- und UTF-8-Heuristik)
     und mit Encoding und Zeilenenden angezeigt.
   - Andere Dateien zeigen Typ, zugeordnetes Programm, MIME-Typ,
@@ -143,8 +150,9 @@ git clone https://github.com/kokolorix/ClipWatch.git
 1. `ClipWatch.slnx` in Visual Studio öffnen.
 2. Konfiguration (Debug/Release) und Plattform (x64, ARM64 oder Win32)
    wählen.
-3. Bauen. Zuerst entstehen Scintilla und Lexilla als statische Bibliotheken
-   aus den Quellen in `ThirdParty/`. Sie werden in `ClipWatch.exe` gelinkt.
+3. Bauen. Zuerst entstehen Scintilla, Lexilla und lunasvg als statische
+   Bibliotheken aus den Quellen in `ThirdParty/`. Sie werden in `ClipWatch.exe`
+   gelinkt.
 
 Das Ergebnis ist eine einzige, eigenständige `ClipWatch.exe`.
 
@@ -190,10 +198,10 @@ zum Beispiel als lesbarer Text:
 | `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF-Seiten |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF-Seiten, SVG |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
-| `ThirdParty/` | Scintilla 5.5.2 und Lexilla 5.5.4 (Quellen, Lizenzen, Projekte) |
+| `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 und lunasvg 3.5.0 (Quellen, Lizenzen, Projekte) |
 
 ## Fremdbibliotheken
 
@@ -201,11 +209,12 @@ zum Beispiel als lesbarer Text:
 |---|---|---|
 | [Scintilla](https://www.scintilla.org) | 5.5.2 | HPND, siehe `ThirdParty/scintilla/License.txt` |
 | [Lexilla](https://github.com/ScintillaOrg/lexilla) | 5.5.4 | HPND, siehe `ThirdParty/lexilla/License.txt` |
+| [lunasvg](https://github.com/sammycage/lunasvg) mit [plutovg](https://github.com/sammycage/plutovg) | 3.5.0 / 1.3.1 | MIT, siehe `ThirdParty/lunasvg/License.txt` und `ThirdParty/lunasvg/plutovg/License.txt` |
 
-Beide sind unverändert enthalten. Von Lexilla werden nur die Lexer gebaut,
+Alle sind unverändert enthalten. Von Lexilla werden nur die Lexer gebaut,
 die ClipWatch nutzt. Wie man sie aktualisiert oder einen Lexer hinzufügt,
 steht in `ThirdParty/README.md`.
 
 ## Lizenz
 
-ClipWatch steht unter der [MIT-Lizenz](LICENSE). Scintilla und Lexilla behalten ihre eigenen Lizenzen (siehe oben).
+ClipWatch steht unter der [MIT-Lizenz](LICENSE). Scintilla, Lexilla und lunasvg behalten ihre eigenen Lizenzen (siehe oben).

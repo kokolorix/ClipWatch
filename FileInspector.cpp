@@ -8,6 +8,7 @@
 #include "Base64.h"
 #include "Log.h"
 #include "PdfPreview.h"
+#include "SvgPreview.h"
 #include "SyntaxHighlighter.h"
 #include <shellapi.h>
 #include <shlobj.h>
@@ -23,6 +24,7 @@
 #include <deque>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -2099,7 +2101,28 @@ namespace
                                                (fromExtension ? L" (from the extension)" : L" (detected)"));
                 }
                 DescribeLines(text, truncated, properties);
-                blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+
+                // SVG: the picture right below the name, so it shows above
+                // the source, which the code pane takes.
+                if (CheckSvgMarkup(text) == SvgCheck::Yes)
+                {
+                    SvgPreview svg = RenderSvgPreview(path);
+                    properties.insert(properties.end(), std::make_move_iterator(svg.properties.begin()),
+                                      std::make_move_iterator(svg.properties.end()));
+                    if (!svg.image.Empty())
+                    {
+                        blocks.push_back(ContentBlock::MakeImage(std::move(svg.image)));
+                    }
+                    blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+                    if (!svg.problem.empty())
+                    {
+                        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, std::move(svg.problem)));
+                    }
+                }
+                else
+                {
+                    blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+                }
 
                 if (truncated)
                 {
@@ -2528,10 +2551,57 @@ std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF bac
     return blocks;
 }
 
+namespace
+{
+    /// @brief Text as UTF-8, for SVG markup handed to the renderer.
+    std::vector<std::uint8_t> Utf8Bytes(std::wstring_view text)
+    {
+        std::vector<std::uint8_t> utf8;
+        if (text.empty() || text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        {
+            return utf8;
+        }
+        const int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0,
+                                               nullptr, nullptr);
+        if (length > 0)
+        {
+            utf8.resize(static_cast<std::size_t>(length));
+            WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                                reinterpret_cast<char*>(utf8.data()), length, nullptr, nullptr);
+        }
+        return utf8;
+    }
+}
+
 TextData FindDataInText(std::wstring_view text)
 {
+    // SVG markup: the text is the document. Only its prolog is looked at.
+    if (CheckSvgMarkup(text) == SvgCheck::Yes)
+    {
+        TextData result;
+        result.type = &SvgMediaType();
+        result.data = Utf8Bytes(text);
+        result.textLength = text.size();
+        result.excerpt = std::wstring(text);
+        result.base64 = false;
+        if (result.data.empty())
+        {
+            return {};
+        }
+        return result;
+    }
+
     // A few symbols decide; most text fails at its first non-Base64 character.
-    const MediaType* type = DetectMediaType(DecodeBase64Head(text, kMediaSignatureBytes));
+    const std::vector<std::uint8_t> head = DecodeBase64Head(text, kMediaSignatureBytes);
+    const MediaType* type = DetectMediaType(head);
+    if (type == nullptr &&
+        CheckSvgMarkup(std::string_view(reinterpret_cast<const char*>(head.data()), head.size())) == SvgCheck::NeedMore)
+    {
+        // Encoded markup: the XML declaration, comments and a DOCTYPE may
+        // come before the root element.
+        constexpr std::size_t kSvgPrologBytes = 4096;
+        type = DetectMediaType(DecodeBase64Head(text, kSvgPrologBytes));
+    }
     if (type == nullptr)
     {
         return {};
@@ -2564,15 +2634,42 @@ std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF backgro
         return blocks;
     }
     blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading,
-                                            std::wstring(L"Base64 encoded ") + data.type->name));
+                                            data.base64 ? std::wstring(L"Base64 encoded ") + data.type->name
+                                                        : std::wstring(data.type->name)));
 
     Properties properties;
     Add(properties, L"Source", L"Clipboard text, " + GroupDigits(data.textLength) + L" characters");
-    Add(properties, L"Decoded size", FormatSize(data.data.size()));
+    Add(properties, data.base64 ? L"Decoded size" : L"Size as UTF-8", FormatSize(data.data.size()));
     Add(properties, L"MIME type", data.type->mime);
 
     std::vector<ContentBlock> shown;
-    if (data.type->kind == MediaKind::Pdf)
+    if (data.type->kind == MediaKind::Svg)
+    {
+        SvgPreview svg = RenderSvgPreview(data.data);
+        properties.insert(properties.end(), std::make_move_iterator(svg.properties.begin()),
+                          std::make_move_iterator(svg.properties.end()));
+        if (!svg.image.Empty())
+        {
+            shown.push_back(ContentBlock::MakeImage(std::move(svg.image)));
+        }
+        if (!svg.problem.empty())
+        {
+            shown.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, std::move(svg.problem)));
+        }
+
+        // The text is the document: the picture above the table, as for SVG
+        // files, and the whole text as code below, for the code pane.
+        if (!data.base64)
+        {
+            std::vector<ContentBlock> markup;
+            markup.push_back(std::move(blocks.front()));
+            markup.insert(markup.end(), std::make_move_iterator(shown.begin()), std::make_move_iterator(shown.end()));
+            markup.push_back(ContentBlock::MakeProperties(std::move(properties)));
+            markup.push_back(ContentBlock::MakeCode(ContentBlock::Style::Text, data.excerpt, Language::Xml));
+            return markup;
+        }
+    }
+    else if (data.type->kind == MediaKind::Pdf)
     {
         Add(properties, L"PDF version", AsciiAt(data.data, 5, 3));
         PdfPreview preview = RenderPdfPreview(data.data, pdfPreviewPages, background, stop);

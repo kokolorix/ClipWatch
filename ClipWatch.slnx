@@ -6,6 +6,7 @@
   </Configurations>
   <Folder Name="/ThirdParty/">
     <Project Path="ThirdParty/Lexilla.vcxproj" Id="b60ee29e-8b1e-4354-abbb-d95a73ed5073" />
+    <Project Path="ThirdParty/LunaSvg.vcxproj" Id="fa1872dc-92aa-4215-8c3d-d964e832c6a1" />
     <Project Path="ThirdParty/Scintilla.vcxproj" Id="8192eb24-e7b5-43ef-b0c0-03046aa65bf3" />
   </Folder>
   <Folder Name="/Tools/">

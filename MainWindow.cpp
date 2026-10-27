@@ -1380,7 +1380,7 @@ void MainWindow::CopyAsBase64(bool dataUri)
     if (m_textData)
     {
         data = m_textData->data;  // written anew: one line, no escapes
-        source = std::wstring(L"decoded text, ") + m_textData->type->name;
+        source = std::wstring(m_textData->base64 ? L"decoded text, " : L"clipboard text, ") + m_textData->type->name;
     }
     else if (m_files.paths.size() > 1)
     {
@@ -1513,11 +1513,14 @@ void MainWindow::SaveClipboardToFile()
     };
     std::vector<Choice> choices;
     // Base64 encoded PDF or image: the decoded file is what is most likely wanted.
+    // SVG markup: the text itself, as an .svg file.
     const TextData decoded = FindDataInText(content.text);
     if (!decoded.Empty())
     {
         const std::wstring extension = decoded.type->extension;
-        choices.push_back({ Kind::Decoded, std::wstring(decoded.type->name) + L", decoded (*." + extension + L")",
+        choices.push_back({ Kind::Decoded,
+                            std::wstring(decoded.type->name) + (decoded.base64 ? L", decoded (*." : L" (*.") +
+                                extension + L")",
                             L"*." + extension });
     }
     if (!content.text.empty())
@@ -1813,7 +1816,7 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     m_textData.reset();
     if (TextData found = FindDataInText(m_clipboardText); !found.Empty())
     {
-        LOG_DETAILED_MESSAGE(Info, L"Clipboard text is Base64 encoded data",
+        LOG_DETAILED_MESSAGE(Info, found.base64 ? L"Clipboard text is Base64 encoded data" : L"Clipboard text is SVG",
                              std::wstring(found.type->name) + L", " + std::to_wstring(found.data.size()) + L" bytes");
         m_textData = std::make_shared<const TextData>(std::move(found));
     }
@@ -1888,7 +1891,8 @@ std::vector<ContentBlock> MainWindow::BuildTextSection() const
     {
         blocks.push_back(ContentBlock::MakeText(
             ContentBlock::Style::Note,
-            std::wstring(L"Decoding the Base64 encoded ") + m_textData->type->name + L"..."));
+            std::wstring(m_textData->base64 ? L"Decoding the Base64 encoded " : L"Rendering the ") +
+                m_textData->type->name + L"..."));
     }
     else if (!m_clipboardText.empty())
     {
