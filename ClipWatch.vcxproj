@@ -248,34 +248,84 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="Base64.h" />
-    <ClInclude Include="Clipboard.h" />
-    <ClInclude Include="ClipboardImage.h" />
-    <ClInclude Include="CodeStyles.h" />
-    <ClInclude Include="DfmLexer.h" />
-    <ClInclude Include="Theme.h" />
-    <ClInclude Include="GlobalHotkey.h" />
-    <ClInclude Include="SingleInstance.h" />
-    <ClInclude Include="TrayIcon.h" />
-    <ClInclude Include="CodeWindow.h" />
-    <ClInclude Include="ContentView.h" />
-    <ClInclude Include="ContentWindow.h" />
-    <ClInclude Include="FileInspector.h" />
-    <ClInclude Include="Formatter.h" />
-    <ClInclude Include="ClipWatch.h" />
+    <ClInclude Include="Base64.h">
+      <DependentUpon>Base64.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="Clipboard.h">
+      <DependentUpon>Clipboard.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="ClipboardImage.h" >
+    <DependentUpon>ClipboardImage.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="CodeStyles.h">
+      <DependentUpon>CodeStyles.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="DfmLexer.h">
+      <DependentUpon>DfmLexer.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="Theme.h">
+      <DependentUpon>Theme.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="GlobalHotkey.h">
+      <DependentUpon>GlobalHotkey.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="SingleInstance.h">
+      <DependentUpon>SingleInstance.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="TrayIcon.h">
+      <DependentUpon>TrayIcon.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="CodeWindow.h">
+      <DependentUpon>CodeWindow.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="ContentView.h">
+      <DependentUpon>ContentView.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="ContentWindow.h">
+      <DependentUpon>ContentWindow.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="FileInspector.h">
+      <DependentUpon>FileInspector.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="Formatter.h">
+      <DependentUpon>Formatter.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="ClipWatch.h" >
+    <DependentUpon>ClipWatch.cpp</DependentUpon>
+    <!-- <DependentUpon>ClipWatch.ico</DependentUpon>
+    <DependentUpon>ClipWatch.rc</DependentUpon> -->
+    </ClInclude>
     <ClInclude Include="framework.h" />
-    <ClInclude Include="Json.h" />
-    <ClInclude Include="Log.h" />
-    <ClInclude Include="MainWindow.h" />
-    <ClInclude Include="MediaType.h" />
-    <ClInclude Include="PdfPreview.h" />
-    <ClInclude Include="SvgPreview.h" />
-    <ClInclude Include="pch.h" />
+    <ClInclude Include="Json.h">
+      <DependentUpon>Json.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="Log.h">
+      <DependentUpon>Log.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="MainWindow.h">
+      <DependentUpon>MainWindow.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="MediaType.h">
+      <DependentUpon>MediaType.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="PdfPreview.h">
+      <DependentUpon>PdfPreview.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="SvgPreview.h">
+      <DependentUpon>SvgPreview.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="pch.h">
+      <DependentUpon>pch.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="Resource.h" />
-    <ClInclude Include="SyntaxHighlighter.h" />
+    <ClInclude Include="SyntaxHighlighter.h">
+      <DependentUpon>SyntaxHighlighter.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="targetver.h" />
     <ClInclude Include="Version.h" />
-    <ClInclude Include="WindowState.h" />
+    <ClInclude Include="WindowState.h">
+      <DependentUpon>WindowState.cpp</DependentUpon>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Base64.cpp" />
@@ -311,11 +361,17 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="ClipWatch.rc" />
+    <ResourceCompile Include="ClipWatch.rc" >
+      <DependentUpon>ClipWatch.cpp</DependentUpon>
+    </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="ClipWatch.ico" />
-    <Image Include="ClipWatch.png" />
+    <Image Include="ClipWatch.ico" >
+      <DependentUpon>ClipWatch.cpp</DependentUpon>
+    </Image>
+    <Image Include="ClipWatch.png" >
+      <DependentUpon>ClipWatch.cpp</DependentUpon>
+    </Image>
   </ItemGroup>
   <ItemGroup>
     <None Include="Debug-Log.cmd" />
