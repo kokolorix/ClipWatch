@@ -2111,7 +2111,7 @@ namespace
                                       std::make_move_iterator(svg.properties.end()));
                     if (!svg.image.Empty())
                     {
-                        blocks.push_back(ContentBlock::MakeImage(std::move(svg.image)));
+                        blocks.push_back(ContentBlock::MakeImage(std::move(svg.image), std::move(svg.document)));
                     }
                     blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
                     if (!svg.problem.empty())
@@ -2650,7 +2650,7 @@ std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF backgro
                           std::make_move_iterator(svg.properties.end()));
         if (!svg.image.Empty())
         {
-            shown.push_back(ContentBlock::MakeImage(std::move(svg.image)));
+            shown.push_back(ContentBlock::MakeImage(std::move(svg.image), std::move(svg.document)));
         }
         if (!svg.problem.empty())
         {

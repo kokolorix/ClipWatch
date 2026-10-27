@@ -945,12 +945,52 @@ HGLOBAL ClipboardImage::CreatePackedDib() const
     return memory;
 }
 
-void ClipboardImage::Draw(HDC hdc, const RECT& dest) const
+void ClipboardImage::Draw(HDC hdc, const RECT& dest, bool pixelated) const
 {
     if (Empty())
     {
         return;
     }
+
+    const int width  = dest.right - dest.left;
+    const int height = dest.bottom - dest.top;
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    // Only the part that can show: a zoomed image may be far larger than
+    // the window, and stretching all of it would be slow.
+    RECT clip{};
+    RECT visible = dest;
+    if (GetClipBox(hdc, &clip) != ERROR && !IntersectRect(&visible, &dest, &clip))
+    {
+        return;
+    }
+
+    // The source pixels behind the visible part, and exactly where they go,
+    // so neighbouring paints line up.
+    auto toSource = [](LONG offset, LONG imageSize, int displaySize, bool up)
+    {
+        const std::int64_t scaled = static_cast<std::int64_t>(offset) * imageSize;
+        const std::int64_t value = up ? (scaled + displaySize - 1) / displaySize : scaled / displaySize;
+        return static_cast<LONG>(std::clamp<std::int64_t>(value, 0, imageSize));
+    };
+    auto toDest = [](LONG pixel, LONG imageSize, int displaySize)
+    {
+        return static_cast<LONG>(static_cast<std::int64_t>(pixel) * displaySize / imageSize);
+    };
+    const LONG sourceLeft   = toSource(visible.left - dest.left, m_size.cx, width, false);
+    const LONG sourceRight  = toSource(visible.right - dest.left, m_size.cx, width, true);
+    const LONG sourceTop    = toSource(visible.top - dest.top, m_size.cy, height, false);
+    const LONG sourceBottom = toSource(visible.bottom - dest.top, m_size.cy, height, true);
+    if (sourceRight <= sourceLeft || sourceBottom <= sourceTop)
+    {
+        return;
+    }
+    const RECT target{ dest.left + toDest(sourceLeft, m_size.cx, width), dest.top + toDest(sourceTop, m_size.cy, height),
+                       dest.left + toDest(sourceRight, m_size.cx, width),
+                       dest.top + toDest(sourceBottom, m_size.cy, height) };
 
     HDC memoryDc = CreateCompatibleDC(hdc);
     if (memoryDc == nullptr)
@@ -960,24 +1000,28 @@ void ClipboardImage::Draw(HDC hdc, const RECT& dest) const
 
     HGDIOBJ previous = SelectObject(memoryDc, m_bitmap);
 
-    const int width  = dest.right - dest.left;
-    const int height = dest.bottom - dest.top;
+    const int sourceWidth  = sourceRight - sourceLeft;
+    const int sourceHeight = sourceBottom - sourceTop;
+    const int targetWidth  = target.right - target.left;
+    const int targetHeight = target.bottom - target.top;
 
-    if (width == m_size.cx && height == m_size.cy)
+    if (targetWidth == sourceWidth && targetHeight == sourceHeight)
     {
-        BitBlt(hdc, dest.left, dest.top, width, height, memoryDc, 0, 0, SRCCOPY);
+        BitBlt(hdc, target.left, target.top, targetWidth, targetHeight, memoryDc, sourceLeft, sourceTop, SRCCOPY);
     }
     else
     {
         // HALFTONE averages the source pixels, which keeps downscaled
-        // screenshots and text legible. The brush origin has to be set after
-        // switching to HALFTONE, otherwise the pattern is misaligned.
-        const int previousMode = SetStretchBltMode(hdc, HALFTONE);
+        // screenshots and text legible. Enlarged, COLORONCOLOR shows each
+        // pixel as a sharp square, as image viewers do. The brush origin has
+        // to be set after switching to HALFTONE, otherwise the pattern is
+        // misaligned.
+        const int previousMode = SetStretchBltMode(hdc, pixelated ? COLORONCOLOR : HALFTONE);
         POINT previousOrigin{};
         SetBrushOrgEx(hdc, 0, 0, &previousOrigin);
 
-        StretchBlt(hdc, dest.left, dest.top, width, height,
-                   memoryDc, 0, 0, m_size.cx, m_size.cy, SRCCOPY);
+        StretchBlt(hdc, target.left, target.top, targetWidth, targetHeight,
+                   memoryDc, sourceLeft, sourceTop, sourceWidth, sourceHeight, SRCCOPY);
 
         SetBrushOrgEx(hdc, previousOrigin.x, previousOrigin.y, nullptr);
         SetStretchBltMode(hdc, previousMode);

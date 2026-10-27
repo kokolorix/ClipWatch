@@ -1129,6 +1129,11 @@ void MainWindow::UpdateCodePane()
     SyncCommandState();
 }
 
+bool MainWindow::ZoomTargetsImages() const
+{
+    return m_content != nullptr && m_content->HasImages() && (!m_codeShown || GetFocus() == m_contentWindow);
+}
+
 void MainWindow::UpdateTitle()
 {
     std::wstring title = L"ClipWatch";
@@ -1188,15 +1193,29 @@ void MainWindow::SyncCommandState()
         EnableMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_code != nullptr ? MF_ENABLED : MF_GRAYED));
 
         // Zoom: kept for the next text, so available without one; "Reset" shows the factor.
-        const int zoom = m_code != nullptr ? m_code->Zoom() : 0;
-        const bool canZoomIn = m_code != nullptr && zoom < CodeWindow::kMaxZoom;
-        const bool canZoomOut = m_code != nullptr && zoom > CodeWindow::kMinZoom;
-        EnableMenuItem(menu, IDM_ZOOM_IN, MF_BYCOMMAND | (canZoomIn ? MF_ENABLED : MF_GRAYED));
-        EnableMenuItem(menu, IDM_ZOOM_OUT, MF_BYCOMMAND | (canZoomOut ? MF_ENABLED : MF_GRAYED));
-        EnableMenuItem(menu, IDM_ZOOM_RESET, MF_BYCOMMAND | (zoom != 0 ? MF_ENABLED : MF_GRAYED));
-        std::wstring reset = L"&Reset zoom (";
-        reset += std::to_wstring(m_code != nullptr ? m_code->ZoomPercent() : 100);
-        reset += L" %)\tCtrl+0";
+        // For images: the factor, or that they are fitted to the width.
+        std::wstring reset;
+        if (ZoomTargetsImages())
+        {
+            EnableMenuItem(menu, IDM_ZOOM_IN, MF_BYCOMMAND | (m_content->CanZoomImages(1) ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(menu, IDM_ZOOM_OUT, MF_BYCOMMAND | (m_content->CanZoomImages(-1) ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(menu, IDM_ZOOM_RESET, MF_BYCOMMAND | (m_content->CanZoomImages(0) ? MF_ENABLED : MF_GRAYED));
+            const int percent = m_content->ImageZoomPercent();
+            reset = percent > 0 ? L"&Reset image zoom (" + std::to_wstring(percent) + L" %)\tCtrl+0"
+                                : std::wstring(L"&Reset image zoom (fit to width)\tCtrl+0");
+        }
+        else
+        {
+            const int zoom = m_code != nullptr ? m_code->Zoom() : 0;
+            const bool canZoomIn = m_code != nullptr && zoom < CodeWindow::kMaxZoom;
+            const bool canZoomOut = m_code != nullptr && zoom > CodeWindow::kMinZoom;
+            EnableMenuItem(menu, IDM_ZOOM_IN, MF_BYCOMMAND | (canZoomIn ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(menu, IDM_ZOOM_OUT, MF_BYCOMMAND | (canZoomOut ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(menu, IDM_ZOOM_RESET, MF_BYCOMMAND | (zoom != 0 ? MF_ENABLED : MF_GRAYED));
+            reset = L"&Reset zoom (";
+            reset += std::to_wstring(m_code != nullptr ? m_code->ZoomPercent() : 100);
+            reset += L" %)\tCtrl+0";
+        }
         MENUITEMINFOW resetItem{};
         resetItem.cbSize = sizeof(resetItem);
         resetItem.fMask = MIIM_STRING;
@@ -2293,6 +2312,12 @@ void MainWindow::OnCommand(int id)
     case IDM_ZOOM_IN:
     case IDM_ZOOM_OUT:
     case IDM_ZOOM_RESET:
+        if (ZoomTargetsImages())
+        {
+            // Not remembered: new content starts fitted to the width.
+            m_content->ZoomImages(id == IDM_ZOOM_RESET ? 0 : id == IDM_ZOOM_IN ? 1 : -1);
+            break;
+        }
         // The CodeWindow reports the change back (WM_CODE_ZOOM_CHANGED), as for Ctrl+wheel.
         if (m_code != nullptr)
         {

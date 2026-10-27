@@ -181,10 +181,16 @@ public:
     /**
      * @brief Draws the image scaled into a rectangle.
      *
-     * @param hdc  Target device context.
-     * @param dest Destination rectangle.
+     * Only the part within the device context's clip box is drawn, so a
+     * zoomed image much larger than the window costs no more than its
+     * visible part.
+     *
+     * @param hdc       Target device context.
+     * @param dest      Destination rectangle.
+     * @param pixelated @c true to enlarge without smoothing (each pixel a
+     *                  sharp square); shrinking always averages.
      */
-    void Draw(HDC hdc, const RECT& dest) const;
+    void Draw(HDC hdc, const RECT& dest, bool pixelated = false) const;
 
 private:
     HBITMAP m_bitmap = nullptr;  ///< 32 bpp top-down DIB section.

@@ -11,6 +11,11 @@
  * - Dragging over text selects it, Shift+click extends the selection, a
  *   double click selects a word; dragging beyond the edge scrolls.
  * - Dragging over an image spans a rectangle on it.
+ * - Ctrl+wheel zooms the images around the mouse pointer, in steps from
+ *   5 % to 3200 %; ZoomImages does the same for the menu and the keyboard.
+ *   Dragging with the middle button moves the view. A short label shows
+ *   the new factor. Pictures from SVG are rendered anew once zooming
+ *   pauses, so they stay sharp.
  * - Escape clears the selection.
  *
  * Painting is double buffered, so dragging a selection does not flicker.
@@ -75,6 +80,23 @@ public:
     /// @brief Number of blocks.
     [[nodiscard]] std::size_t Count() const noexcept { return m_view.Count(); }
 
+    /// @brief @c true if there is an image to zoom.
+    [[nodiscard]] bool HasImages() const noexcept { return m_view.HasImages(); }
+
+    /**
+     * @brief Zooms the images, keeping the middle of the view in place.
+     *
+     * @param steps Zoom steps in (positive) or out (negative); 0 fits the
+     *              images to the width again.
+     */
+    void ZoomImages(int steps);
+
+    /// @brief The images' zoom in percent, 0 while they are fitted to the width.
+    [[nodiscard]] int ImageZoomPercent() const noexcept;
+
+    /// @brief @c true if ZoomImages(steps) would change anything.
+    [[nodiscard]] bool CanZoomImages(int steps) const;
+
     /// @brief Recreates the fonts after a system font change.
     void UpdateFonts();
 
@@ -131,7 +153,8 @@ private:
     {
         None,
         Text,   ///< Extends the text selection.
-        Image   ///< Spans a rectangle on an image.
+        Image,  ///< Spans a rectangle on an image.
+        Pan     ///< Moves the view (middle button).
     };
 
     explicit ContentWindow(HWND hwnd) noexcept : m_hwnd(hwnd) {}
@@ -150,6 +173,9 @@ private:
     [[nodiscard]] POINT ToContent(POINT client) const noexcept;
 
     void OnPaint();
+    void ZoomImagesAt(int steps, POINT client);
+    void ShowZoomLabel(std::wstring text);
+    [[nodiscard]] RECT ZoomLabelRect(HDC hdc) const;
     void OnButtonDown(POINT client, bool extend, bool doubleClick);
     void UpdateDrag(POINT client);
     void OnAutoScroll();
@@ -169,4 +195,8 @@ private:
     std::size_t m_dragImage = 0;       ///< Image block of an image drag.
     POINT       m_dragFrom{};          ///< Start of an image drag, in image pixels.
     POINT       m_lastMouse{};         ///< Last mouse position during a drag, client coordinates.
+    POINT       m_panScroll{};         ///< Scroll position (x, y) when a pan started.
+
+    int          m_zoomWheelRemainder = 0;  ///< Ctrl+wheel delta not yet zoomed.
+    std::wstring m_zoomLabel;               ///< Shown factor after zooming; empty when hidden.
 };

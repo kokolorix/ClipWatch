@@ -18,9 +18,63 @@
 #include "ContentView.h"
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
+
+namespace lunasvg { class Document; }
+
+/**
+ * @brief A parsed SVG document that can be rendered at any size.
+ *
+ * Kept with the picture (ContentBlock::vector), so a zoomed picture is
+ * rendered anew at its display size instead of being enlarged.
+ *
+ * Immutable once parsed, but rendering is not safe from several threads at
+ * once; ClipWatch renders on the inspection thread first and then only on
+ * the UI thread.
+ */
+class SvgDocument
+{
+public:
+    ~SvgDocument();
+
+    SvgDocument(const SvgDocument&)            = delete;
+    SvgDocument& operator=(const SvgDocument&) = delete;
+
+    /**
+     * @brief Parses a document.
+     *
+     * @param utf8 The document as UTF-8 without byte order mark.
+     * @return The document, or @c nullptr if it is no SVG lunasvg can parse.
+     */
+    [[nodiscard]] static std::shared_ptr<const SvgDocument> Parse(const std::string& utf8);
+
+    /// @brief The document's own width in pixels (CSS pixels, 96 per inch).
+    [[nodiscard]] double Width() const noexcept;
+
+    /// @brief The document's own height in pixels.
+    [[nodiscard]] double Height() const noexcept;
+
+    /// @brief An attribute of the root element as written; empty if absent.
+    [[nodiscard]] std::string RootAttribute(const char* name) const;
+
+    /**
+     * @brief Renders the whole document scaled to a size, on white.
+     *
+     * @param width  Width in pixels, at least 1.
+     * @param height Height in pixels, at least 1.
+     * @return The picture; empty if the bitmap cannot be allocated or the
+     *         size exceeds ClipboardImage's pixel limit. Nothing is thrown.
+     */
+    [[nodiscard]] ClipboardImage Render(int width, int height) const;
+
+private:
+    explicit SvgDocument(std::unique_ptr<lunasvg::Document> document) noexcept;
+
+    std::unique_ptr<lunasvg::Document> m_document;
+};
 
 /**
  * @brief Result of rendering an SVG document.
@@ -29,6 +83,7 @@ struct SvgPreview
 {
     std::vector<ContentBlock::Property> properties;  ///< Size, viewBox, rendered size; for the table.
     ClipboardImage                      image;       ///< The picture; empty if it could not be rendered.
+    std::shared_ptr<const SvgDocument>  document;    ///< For rendering it again when zoomed; may be null.
     std::wstring                        problem;     ///< Why there is no picture; empty on success.
 };
 

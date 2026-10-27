@@ -59,6 +59,11 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   eine Zeile Base64.
 - **Bilder:** PNG mit echter Transparenz (per WIC), DIB/DIBV5 und Bitmap.
   Wer ein Rechteck aufzieht, kopiert diesen Ausschnitt in voller Auflösung.
+  **Ctrl+Mausrad** zoomt um den Mauszeiger (5 % bis 3200 %, vergrößerte
+  Pixel bleiben scharfe Quadrate), **Ctrl++ / Ctrl+-** zoomen ebenso, wenn
+  der Bildbereich den Fokus hat, **Ctrl+0** passt die Bilder wieder an die
+  Breite an; mit gedrückter mittlerer Maustaste verschiebt man ein
+  gezoomtes Bild. SVG wird bei jedem Zoom neu gerendert und bleibt scharf.
 - **Kopierte Dateien**, aus dem Explorer, aus dem Projektmappen-Explorer von
   Visual Studio oder aus VS Code:
   - Bilddateien werden angezeigt, mit Abmessungen, Pixelformat, Codec und

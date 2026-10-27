@@ -29,7 +29,8 @@
  * (Ctrl+Shift+F), Word wrap (Alt+Z), Minimap, the Language menu, and for
  * the CodeWindow Find (Ctrl+F, F3, Shift+F3), Fold all (Alt+0), Unfold
  * all (Alt+Shift+0) and Zoom in, out and reset (Ctrl++, Ctrl+-, Ctrl+0;
- * the reset item shows the current factor).
+ * the reset item shows the current factor). Zoom acts on the images instead
+ * when their area has the focus or there is no text, see ZoomTargetsImages.
  *
  * The toolbar also folds whole nesting levels of the CodeWindow (buttons 1
  * to 5, Alt+1 to Alt+5; pressed means folded), and its text labels can be
@@ -173,6 +174,11 @@ private:
     void SetMonitoring(bool monitoring);
     void RememberViewSettings();
     void SyncCommandState();
+
+    /// @brief @c true if Zoom in, out and reset act on the images rather
+    ///        than the CodeWindow: there are images, and the image area has
+    ///        the focus or there is no text pane.
+    [[nodiscard]] bool ZoomTargetsImages() const;
 
     /**
      * @brief Application wide items: the options, Hide to tray, the hotkey.

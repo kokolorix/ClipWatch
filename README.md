@@ -55,6 +55,11 @@ installer. You run one EXE.
   the clipboard image (as PNG) or decoded Base64 data as one line of Base64.
 - **Images:** PNG with real transparency (decoded with WIC), DIB/DIBV5 and
   bitmap. Drag a rectangle to copy a part of the image in full resolution.
+  **Ctrl+wheel** zooms around the mouse pointer (5 % to 3200 %, enlarged
+  pixels stay sharp squares), **Ctrl++ / Ctrl+-** zoom too while the image
+  area has the focus, **Ctrl+0** fits the images to the width again; drag
+  with the middle button to move a zoomed image. SVG is rendered anew at
+  each zoom and stays sharp.
 - **Copied files**, from Explorer, Visual Studio's Solution Explorer or VS Code:
   - Image files are shown, with their dimensions, pixel format, codec and EXIF
     orientation.

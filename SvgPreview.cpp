@@ -135,33 +135,32 @@ namespace
     /// @brief Does the work of RenderSvgPreview; may throw (allocation).
     void Render(const std::string& utf8, SvgPreview& preview)
     {
-        const std::unique_ptr<lunasvg::Document> document = lunasvg::Document::loadFromData(utf8.data(), utf8.size());
-        if (!document)
+        std::shared_ptr<const SvgDocument> svg = SvgDocument::Parse(utf8);
+        if (!svg)
         {
             preview.problem = L"No preview: the SVG could not be parsed.";
             return;
         }
-
-        const double width = document->width();
-        const double height = document->height();
+        const double width = svg->Width();
+        const double height = svg->Height();
 
         // The size as written, with its units, and what it means in pixels.
-        const lunasvg::Element root = document->documentElement();
-        const std::wstring widthText = root.hasAttribute("width") ? Widen(root.getAttribute("width")) : L"";
-        const std::wstring heightText = root.hasAttribute("height") ? Widen(root.getAttribute("height")) : L"";
+        const std::wstring widthText = Widen(svg->RootAttribute("width"));
+        const std::wstring heightText = Widen(svg->RootAttribute("height"));
+        const std::wstring viewBox = Widen(svg->RootAttribute("viewBox"));
         std::wstring size = FormatNumber(width) + L" x " + FormatNumber(height) + L" px";
         if (!widthText.empty() && !heightText.empty())
         {
             size = widthText + L" x " + heightText + L" (" + size + L")";
         }
-        else if (root.hasAttribute("viewBox"))
+        else if (!viewBox.empty())
         {
             size += L" (from the viewBox)";
         }
         Add(preview.properties, L"SVG size", std::move(size));
-        if (root.hasAttribute("viewBox"))
+        if (!viewBox.empty())
         {
-            Add(preview.properties, L"viewBox", Widen(root.getAttribute("viewBox")));
+            Add(preview.properties, L"viewBox", viewBox);
         }
 
         if (!(width > 0.0) || !(height > 0.0) || !std::isfinite(width) || !std::isfinite(height))
@@ -174,22 +173,14 @@ namespace
         const int pixelWidth = std::max(1, static_cast<int>(std::lround(width * scale)));
         const int pixelHeight = std::max(1, static_cast<int>(std::lround(height * scale)));
 
-        // Transparent, so the paper colour is blended in one place.
-        const lunasvg::Bitmap bitmap = document->renderToBitmap(pixelWidth, pixelHeight, 0x00000000);
-        if (bitmap.isNull())
+        preview.image = svg->Render(pixelWidth, pixelHeight);
+        if (preview.image.Empty())
         {
             preview.problem = std::format(L"No preview: {} x {} pixels could not be allocated.", pixelWidth,
                                           pixelHeight);
             return;
         }
-
-        preview.image = ClipboardImage::FromPremultipliedBgra(bitmap.data(), bitmap.width(), bitmap.height(),
-                                                              bitmap.stride(), kPaper);
-        if (preview.image.Empty())
-        {
-            preview.problem = L"No preview: the picture could not be created.";
-            return;
-        }
+        preview.document = std::move(svg);
         Add(preview.properties, L"Rendered at",
             std::format(L"{} x {} pixels ({:.0f} %)", pixelWidth, pixelHeight, scale * 100.0));
     }
@@ -217,6 +208,69 @@ namespace
             LOG_DETAILED_MESSAGE(Warning, L"SVG preview failed", source + L": " + preview.problem);
         }
         return preview;
+    }
+}
+
+SvgDocument::SvgDocument(std::unique_ptr<lunasvg::Document> document) noexcept
+    : m_document(std::move(document))
+{
+}
+
+SvgDocument::~SvgDocument() = default;
+
+std::shared_ptr<const SvgDocument> SvgDocument::Parse(const std::string& utf8)
+{
+    try
+    {
+        std::unique_ptr<lunasvg::Document> document = lunasvg::Document::loadFromData(utf8.data(), utf8.size());
+        if (!document)
+        {
+            return nullptr;
+        }
+        return std::shared_ptr<const SvgDocument>(new SvgDocument(std::move(document)));
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+double SvgDocument::Width() const noexcept
+{
+    return m_document->width();
+}
+
+double SvgDocument::Height() const noexcept
+{
+    return m_document->height();
+}
+
+std::string SvgDocument::RootAttribute(const char* name) const
+{
+    const lunasvg::Element root = m_document->documentElement();
+    return root.hasAttribute(name) ? root.getAttribute(name) : std::string();
+}
+
+ClipboardImage SvgDocument::Render(int width, int height) const
+{
+    if (width <= 0 || height <= 0 || static_cast<double>(width) * height > kMaxPixels)
+    {
+        return {};
+    }
+    try
+    {
+        // Transparent, so the paper colour is blended in one place.
+        const lunasvg::Bitmap bitmap = m_document->renderToBitmap(width, height, 0x00000000);
+        if (bitmap.isNull())
+        {
+            return {};
+        }
+        return ClipboardImage::FromPremultipliedBgra(bitmap.data(), bitmap.width(), bitmap.height(),
+                                                     bitmap.stride(), kPaper);
+    }
+    catch (...)
+    {
+        return {};
     }
 }
 

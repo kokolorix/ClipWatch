@@ -6,9 +6,11 @@
 #include "pch.h"
 #include "ContentView.h"
 #include "Formatter.h"
+#include "SvgPreview.h"
 #include "Theme.h"
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cwctype>
 #include <iterator>
 #include <string>
@@ -35,6 +37,12 @@ namespace
 
     /// "No image selected".
     constexpr std::size_t kNoBlock = static_cast<std::size_t>(-1);
+
+    /// Longest edge a zoomed image may get, in pixels.
+    constexpr double kMaxImageEdge = 1 << 20;
+
+    /// Pictures from SVG are rendered at most this large; beyond, they are enlarged.
+    constexpr double kMaxSharpPixels = 16.0 * 1024 * 1024;
 
     /// @brief A line may be broken after this character.
     bool IsBreakAfter(wchar_t c) noexcept
@@ -208,11 +216,12 @@ ContentBlock ContentBlock::MakeProperties(std::vector<Property> properties)
     return block;
 }
 
-ContentBlock ContentBlock::MakeImage(ClipboardImage image)
+ContentBlock ContentBlock::MakeImage(ClipboardImage image, std::shared_ptr<const SvgDocument> vector)
 {
     ContentBlock block;
     block.style = Style::Image;
     block.image = std::move(image);
+    block.vector = std::move(vector);
     return block;
 }
 
@@ -733,7 +742,17 @@ void ContentView::Layout(HDC hdc, int width)
 
         if (block.style == ContentBlock::Style::Image)
         {
-            place.imageSize = block.image.FitToWidth(m_width);
+            if (m_imageZoom > 0.0 && !block.image.Empty())
+            {
+                const SIZE size = block.image.Size();
+                place.imageSize = { std::max(1L, std::lround(size.cx * m_imageZoom)),
+                                    std::max(1L, std::lround(size.cy * m_imageZoom)) };
+                place.right = place.imageSize.cx;  // may be wider than the window
+            }
+            else
+            {
+                place.imageSize = block.image.FitToWidth(m_width);
+            }
             place.height = place.imageSize.cy;
             y += place.height;
             continue;
@@ -831,6 +850,140 @@ std::pair<std::size_t, std::size_t> ContentView::SelectionIn(std::size_t block) 
     // Past the end: the selection continues into the next block.
     const std::size_t to = block == last.block ? last.offset : m_texts[block].size() + 1;
     return { from, to };
+}
+
+void ContentView::SetImageZoom(double zoom)
+{
+    if (!(zoom > 0.0) || !std::isfinite(zoom))
+    {
+        m_imageZoom = 0.0;
+        return;
+    }
+
+    double largest = 1.0;
+    for (const ContentBlock& block : m_blocks)
+    {
+        if (block.style == ContentBlock::Style::Image && !block.image.Empty())
+        {
+            largest = std::max({ largest, static_cast<double>(block.image.Size().cx),
+                                 static_cast<double>(block.image.Size().cy) });
+        }
+    }
+    m_imageZoom = std::clamp(zoom, kMinImageZoom, std::max(kMinImageZoom, std::min(kMaxImageZoom, kMaxImageEdge / largest)));
+}
+
+bool ContentView::HasImages() const noexcept
+{
+    return FirstImage() != nullptr;
+}
+
+std::optional<std::size_t> ContentView::ImageNear(POINT point) const
+{
+    std::optional<std::size_t> nearest;
+    long distance = LONG_MAX;
+    for (std::size_t i = 0; i < m_blocks.size() && i < m_placements.size(); ++i)
+    {
+        if (m_blocks[i].style != ContentBlock::Style::Image || m_blocks[i].image.Empty() || i == m_hosted)
+        {
+            continue;
+        }
+        const RECT display = ImageRect(i);
+        const long away = point.y < display.top ? display.top - point.y
+                        : point.y >= display.bottom ? point.y - display.bottom + 1
+                                                    : 0;
+        if (away < distance)
+        {
+            distance = away;
+            nearest = i;
+        }
+    }
+    return nearest;
+}
+
+RECT ContentView::ImageBounds(std::size_t block) const
+{
+    return block < m_placements.size() ? ImageRect(block) : RECT{};
+}
+
+double ContentView::DisplayScale(std::size_t block) const
+{
+    if (block >= m_blocks.size() || block >= m_placements.size() || m_blocks[block].image.Empty())
+    {
+        return 1.0;
+    }
+    const LONG width = m_placements[block].imageSize.cx;
+    return width > 0 ? static_cast<double>(width) / m_blocks[block].image.Size().cx : 1.0;
+}
+
+namespace
+{
+    /// @brief Size to render a picture from SVG at for a display size: that
+    ///        size, or less when it is huge; {0, 0} when the picture as it is fits.
+    SIZE SharpSize(const ContentBlock& block, SIZE display) noexcept
+    {
+        const SIZE base = block.image.Size();
+        if (display.cx <= 0 || display.cy <= 0 || (display.cx == base.cx && display.cy == base.cy))
+        {
+            return {};
+        }
+        const double pixels = static_cast<double>(display.cx) * display.cy;
+        if (pixels > kMaxSharpPixels)
+        {
+            const double scale = std::sqrt(kMaxSharpPixels / pixels);
+            display = { std::max(1L, static_cast<LONG>(display.cx * scale)),
+                        std::max(1L, static_cast<LONG>(display.cy * scale)) };
+        }
+        return display;
+    }
+}
+
+bool ContentView::NeedsSharpImages() const
+{
+    for (std::size_t i = 0; i < m_blocks.size() && i < m_placements.size(); ++i)
+    {
+        const ContentBlock& block = m_blocks[i];
+        if (block.style != ContentBlock::Style::Image || block.vector == nullptr)
+        {
+            continue;
+        }
+        const SIZE want = SharpSize(block, m_placements[i].imageSize);
+        const SIZE have = block.sharp.Size();
+        if (want.cx != have.cx || want.cy != have.cy)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ContentView::UpdateSharpImages()
+{
+    bool changed = false;
+    for (std::size_t i = 0; i < m_blocks.size() && i < m_placements.size(); ++i)
+    {
+        ContentBlock& block = m_blocks[i];
+        if (block.style != ContentBlock::Style::Image || block.vector == nullptr)
+        {
+            continue;
+        }
+        const SIZE want = SharpSize(block, m_placements[i].imageSize);
+        const SIZE have = block.sharp.Size();
+        if (want.cx == have.cx && want.cy == have.cy)
+        {
+            continue;
+        }
+        if (want.cx == 0)
+        {
+            block.sharp.Reset();
+        }
+        else
+        {
+            // On failure (memory) the enlarged picture is shown, which is still correct.
+            block.sharp = block.vector->Render(static_cast<int>(want.cx), static_cast<int>(want.cy));
+        }
+        changed = true;
+    }
+    return changed;
 }
 
 RECT ContentView::ImageRect(std::size_t block) const
@@ -1244,7 +1397,11 @@ void ContentView::Paint(HDC hdc, POINT origin, const RECT& clip, bool active) co
 
             RECT display = ImageRect(i);
             OffsetRect(&display, origin.x, origin.y);
-            block.image.Draw(hdc, display);
+            // A picture from SVG at the display size if rendered yet; else
+            // the picture scaled, raster images enlarged with visible pixels.
+            const ClipboardImage& source = block.sharp.Empty() ? block.image : block.sharp;
+            const bool pixelated = block.vector == nullptr && display.right - display.left > source.Size().cx;
+            source.Draw(hdc, display, pixelated);
 
             if (i == m_imageBlock && HasImageSelection())
             {

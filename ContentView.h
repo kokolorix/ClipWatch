@@ -18,6 +18,11 @@
  * shown re-indented and CSV as a table (see Formatter.h); the selectable
  * text is then the formatted one, for a table tab separated values.
  *
+ * Images are fitted to the width (never enlarged) or shown at a zoom factor
+ * shared by all images, see SetImageZoom. Pictures rendered from SVG keep
+ * their document and are rendered anew at the display size
+ * (UpdateSharpImages), so they stay sharp at any zoom.
+ *
  * Two kinds of selection exist, never both at once:
  * - a text selection from an anchor to a caret position, which may span
  *   several blocks;
@@ -31,10 +36,13 @@
 #include <windows.h>
 #include <compare>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+class SvgDocument;
 
 /**
  * @brief One piece of content shown in the main window.
@@ -63,7 +71,9 @@ struct ContentBlock
     std::wstring          text;                 ///< Content of the text styles.
     std::vector<Property> properties;           ///< Rows of a property table.
     std::vector<std::vector<std::wstring>> cells;  ///< Rows of a table, filled for formatted CSV.
-    ClipboardImage        image;                ///< Picture of an image block.
+    ClipboardImage        image;                ///< Picture of an image block; its pixels are what is selected and copied.
+    std::shared_ptr<const SvgDocument> vector;  ///< The SVG the picture was rendered from; @c nullptr for raster images.
+    ClipboardImage        sharp;                ///< @c vector rendered at the display size, see ContentView::UpdateSharpImages.
 
     /// @brief Creates a block of one of the text styles.
     [[nodiscard]] static ContentBlock MakeText(Style style, std::wstring text);
@@ -81,8 +91,14 @@ struct ContentBlock
     /// @brief Creates a property table.
     [[nodiscard]] static ContentBlock MakeProperties(std::vector<Property> properties);
 
-    /// @brief Creates an image block.
-    [[nodiscard]] static ContentBlock MakeImage(ClipboardImage image);
+    /**
+     * @brief Creates an image block.
+     *
+     * @param image  The picture.
+     * @param vector The SVG document it was rendered from, if any; lets
+     *               zooming render it anew instead of enlarging pixels.
+     */
+    [[nodiscard]] static ContentBlock MakeImage(ClipboardImage image, std::shared_ptr<const SvgDocument> vector = {});
 };
 
 /**
@@ -242,6 +258,59 @@ public:
     /// @brief @c true if there are blocks besides the hosted one.
     [[nodiscard]] bool HasVisibleBlocks() const noexcept;
 
+    /// Smallest and largest image zoom factor, see SetImageZoom.
+    static constexpr double kMinImageZoom = 0.05;
+    static constexpr double kMaxImageZoom = 32.0;
+
+    /**
+     * @brief Shows all images at a zoom factor, or fitted to the width.
+     *
+     * The factor applies to every image's own pixels: 1 shows them one to
+     * one. Fitted (0) shows images at their size, but reduces those wider
+     * than the layout width; that is the default. Clamped to kMinImageZoom
+     * and kMaxImageZoom, and so that no image becomes larger than 2^20
+     * pixels on a side. Call Layout afterwards.
+     *
+     * @param zoom The factor, or 0 to fit.
+     */
+    void SetImageZoom(double zoom);
+
+    /// @brief The zoom factor set, 0 when images are fitted.
+    [[nodiscard]] double ImageZoom() const noexcept { return m_imageZoom; }
+
+    /// @brief @c true if there is an image block with a picture.
+    [[nodiscard]] bool HasImages() const noexcept;
+
+    /**
+     * @brief The image block to zoom around for a point.
+     *
+     * The image under @p point; else the one closest to it vertically; @c
+     * std::nullopt without images. Needs a layout.
+     *
+     * @param point Point in content coordinates.
+     */
+    [[nodiscard]] std::optional<std::size_t> ImageNear(POINT point) const;
+
+    /// @brief Display rectangle of an image block in content coordinates, after the last layout.
+    [[nodiscard]] RECT ImageBounds(std::size_t block) const;
+
+    /// @brief Display size of an image block divided by its picture size; 1 without a layout.
+    [[nodiscard]] double DisplayScale(std::size_t block) const;
+
+    /// @brief @c true if UpdateSharpImages would render something.
+    [[nodiscard]] bool NeedsSharpImages() const;
+
+    /**
+     * @brief Renders pictures from SVG anew at their display size.
+     *
+     * Takes as long as rendering does, so the caller lets zooming and
+     * resizing settle first. Display sizes above 16 million pixels are
+     * rendered smaller and enlarged.
+     *
+     * @return @c true if a picture changed and needs painting.
+     */
+    bool UpdateSharpImages();
+
     /**
      * @brief Measures all blocks for a given width.
      *
@@ -252,6 +321,9 @@ public:
 
     /// @brief Total height of the last layout in pixels.
     [[nodiscard]] int Height() const noexcept { return m_height; }
+
+    /// @brief The font of plain text, for labels drawn over the content.
+    [[nodiscard]] HFONT LabelFont() const noexcept { return m_textFont; }
 
     /// @brief Height of one line of text, the unit of line scrolling.
     [[nodiscard]] int LineHeight() const noexcept { return m_lineHeight; }
@@ -366,6 +438,7 @@ private:
     std::vector<Placement>    m_placements;
     int                       m_width = 0;
     int                       m_height = 0;
+    double                    m_imageZoom = 0.0;   ///< Zoom of all images; 0 fits them to the width.
     int                       m_lineHeight = 16;
 
     TextPosition m_anchor;                   ///< Where the text selection started.

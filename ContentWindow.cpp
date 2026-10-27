@@ -9,6 +9,8 @@
 #include "Theme.h"
 #include <windowsx.h>
 #include <algorithm>
+#include <cmath>
+#include <format>
 #include <utility>
 
 namespace
@@ -24,6 +26,43 @@ namespace
 
     /// Interval of the auto scroll timer, in milliseconds.
     constexpr UINT kAutoScrollInterval = 40;
+
+    /// Timer that hides the zoom label.
+    constexpr UINT_PTR kZoomLabelTimer = 2;
+
+    /// How long the zoom label stays, in milliseconds.
+    constexpr UINT kZoomLabelDuration = 1200;
+
+    /// Timer that renders pictures from SVG at their new size once zooming
+    /// or resizing pauses.
+    constexpr UINT_PTR kSharpenTimer = 3;
+
+    /// Pause before rendering them, in milliseconds.
+    constexpr UINT kSharpenDelay = 150;
+
+    /// Zoom steps of the images, as image viewers offer them.
+    constexpr double kZoomLevels[] = { 0.05, 0.1, 0.125, 0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.75, 1.0, 1.25, 1.5,
+                                       2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0 };
+
+    /// @brief The zoom @p steps levels above (or below) @p current.
+    double NextZoomLevel(double current, int steps)
+    {
+        constexpr double kTolerance = 1.001;  // a level reached by rounding counts as reached
+        double zoom = current;
+        for (; steps > 0; --steps)
+        {
+            const auto next = std::find_if(std::begin(kZoomLevels), std::end(kZoomLevels),
+                                           [&](double level) { return level > zoom * kTolerance; });
+            zoom = next != std::end(kZoomLevels) ? *next : kZoomLevels[std::size(kZoomLevels) - 1];
+        }
+        for (; steps < 0; ++steps)
+        {
+            const auto next = std::find_if(std::rbegin(kZoomLevels), std::rend(kZoomLevels),
+                                           [&](double level) { return level < zoom / kTolerance; });
+            zoom = next != std::rend(kZoomLevels) ? *next : kZoomLevels[0];
+        }
+        return zoom;
+    }
 }
 
 bool ContentWindow::Register(HINSTANCE instance)
@@ -90,6 +129,8 @@ void ContentWindow::Splice(std::size_t first, std::size_t count, std::vector<Con
     {
         m_scroll = 0;
         m_scrollX = 0;
+        m_view.SetImageZoom(0.0);  // new content starts fitted
+        m_zoomLabel.clear();
     }
     UpdateLayout();
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -225,6 +266,114 @@ void ContentWindow::UpdateLayout()
         }
     }
     m_laying = false;
+
+    // Restarted by every change, so it fires once zooming or resizing pauses.
+    if (m_view.NeedsSharpImages())
+    {
+        SetTimer(m_hwnd, kSharpenTimer, kSharpenDelay, nullptr);
+    }
+}
+
+int ContentWindow::ImageZoomPercent() const noexcept
+{
+    return static_cast<int>(std::lround(m_view.ImageZoom() * 100.0));
+}
+
+bool ContentWindow::CanZoomImages(int steps) const
+{
+    if (!m_view.HasImages())
+    {
+        return false;
+    }
+    if (steps == 0)
+    {
+        return m_view.ImageZoom() > 0.0;
+    }
+    // At the end of the levels, or of what SetImageZoom allows, nothing changes.
+    const POINT middle{ m_scrollX, m_scroll };
+    const std::optional<std::size_t> block = m_view.ImageNear(middle);
+    const double current = block ? m_view.DisplayScale(*block) : 1.0;
+    const double next = NextZoomLevel(current, steps);
+    return std::abs(next - current) > current * 0.001;
+}
+
+void ContentWindow::ZoomImages(int steps)
+{
+    RECT client{};
+    GetClientRect(m_hwnd, &client);
+    ZoomImagesAt(steps, POINT{ (client.left + client.right) / 2, (client.top + client.bottom) / 2 });
+}
+
+void ContentWindow::ZoomImagesAt(int steps, POINT client)
+{
+    const POINT point = ToContent(client);
+    const std::optional<std::size_t> block = m_view.ImageNear(point);
+    if (!block)
+    {
+        return;
+    }
+
+    // Where the point lies on the image: as a fraction inside it, as a
+    // distance outside, so the same spot stays under the pointer.
+    const RECT before = m_view.ImageBounds(*block);
+    auto anchor = [](LONG at, LONG low, LONG high) -> std::pair<bool, double>
+    {
+        if (at >= low && at < high && high > low)
+        {
+            return { true, static_cast<double>(at - low) / (high - low) };
+        }
+        return { false, static_cast<double>(at - low) };
+    };
+    const auto [insideX, ax] = anchor(point.x, before.left, before.right);
+    const auto [insideY, ay] = anchor(point.y, before.top, before.bottom);
+
+    const double current = m_view.DisplayScale(*block);
+    const double previous = m_view.ImageZoom();
+    m_view.SetImageZoom(steps == 0 ? 0.0 : NextZoomLevel(current, steps));
+    if (m_view.ImageZoom() != previous)
+    {
+        UpdateLayout();
+
+        const RECT after = m_view.ImageBounds(*block);
+        auto place = [](bool inside, double value, LONG low, LONG high)
+        {
+            return low + static_cast<LONG>(std::lround(inside ? value * (high - low) : value));
+        };
+        const LONG x = place(insideX, ax, after.left, after.right);
+        const LONG y = place(insideY, ay, after.top, after.bottom);
+        m_scrollX = std::clamp(static_cast<int>(x - (client.x - kMargin)), 0, MaximumScrollX());
+        m_scroll = std::clamp(static_cast<int>(y - (client.y - kMargin)), 0, MaximumScroll());
+        SetScrollPos(m_hwnd, SB_HORZ, m_scrollX, TRUE);
+        SetScrollPos(m_hwnd, SB_VERT, m_scroll, TRUE);
+        if (m_drag == Drag::Image)
+        {
+            UpdateDrag(m_lastMouse);
+        }
+    }
+
+    const int percent = static_cast<int>(std::lround(m_view.DisplayScale(*block) * 100.0));
+    ShowZoomLabel(m_view.ImageZoom() > 0.0 ? std::format(L"{} %", percent)
+                                          : std::format(L"Fit to width ({} %)", percent));
+}
+
+void ContentWindow::ShowZoomLabel(std::wstring text)
+{
+    m_zoomLabel = std::move(text);
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+    SetTimer(m_hwnd, kZoomLabelTimer, kZoomLabelDuration, nullptr);
+}
+
+RECT ContentWindow::ZoomLabelRect(HDC hdc) const
+{
+    RECT client{};
+    GetClientRect(m_hwnd, &client);
+    SIZE extent{};
+    GetTextExtentPoint32W(hdc, m_zoomLabel.c_str(), static_cast<int>(m_zoomLabel.size()), &extent);
+    const int padX = 8;
+    const int padY = 4;
+    const int right = client.right - kMargin;
+    const int top = client.top + kMargin;
+    return RECT{ right - extent.cx - 2 * padX, top, right, top + extent.cy + 2 * padY };
 }
 
 void ContentWindow::ApplyLayout()
@@ -268,8 +417,13 @@ void ContentWindow::ScrollTo(int position)
     const int delta = m_scroll - position;
     m_scroll = position;
 
-    // Moves the pixels and repaints only the exposed strip.
+    // Moves the pixels and repaints only the exposed strip; with the zoom
+    // label everything, since the label stays where it is.
     ScrollWindowEx(m_hwnd, 0, delta, nullptr, nullptr, nullptr, nullptr, SW_INVALIDATE);
+    if (!m_zoomLabel.empty())
+    {
+        InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
     SetScrollPos(m_hwnd, SB_VERT, m_scroll, TRUE);
     UpdateWindow(m_hwnd);
 }
@@ -286,6 +440,10 @@ void ContentWindow::ScrollToX(int position)
     m_scrollX = position;
 
     ScrollWindowEx(m_hwnd, delta, 0, nullptr, nullptr, nullptr, nullptr, SW_INVALIDATE);
+    if (!m_zoomLabel.empty())
+    {
+        InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
     SetScrollPos(m_hwnd, SB_HORZ, m_scrollX, TRUE);
     UpdateWindow(m_hwnd);
 }
@@ -323,6 +481,20 @@ void ContentWindow::OnPaint()
 
             FillRect(buffer, &area, Theme::Brush(Theme::Colors().window));
             m_view.Paint(buffer, POINT{ kMargin - m_scrollX, kMargin - m_scroll }, area, GetFocus() == m_hwnd);
+
+            // The zoom factor, in the top right corner over the content.
+            if (!m_zoomLabel.empty())
+            {
+                const HGDIOBJ previousFont = SelectObject(buffer, m_view.LabelFont());
+                const RECT box = ZoomLabelRect(buffer);
+                FillRect(buffer, &box, Theme::Brush(Theme::Colors().infoBack));
+                SetBkMode(buffer, TRANSPARENT);
+                SetTextColor(buffer, Theme::Colors().infoText);
+                RECT text = box;
+                DrawTextW(buffer, m_zoomLabel.c_str(), static_cast<int>(m_zoomLabel.size()), &text,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SelectObject(buffer, previousFont);
+            }
 
             SetViewportOrgEx(buffer, 0, 0, nullptr);
             BitBlt(hdc, area.left, area.top, width, height, buffer, 0, 0, SRCCOPY);
@@ -575,6 +747,21 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_MOUSEWHEEL:
     case WM_MOUSEHWHEEL:
     {
+        // Ctrl+wheel zooms the images around the pointer.
+        if (message == WM_MOUSEWHEEL && (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0 && m_view.HasImages())
+        {
+            m_zoomWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
+            const int notches = m_zoomWheelRemainder / WHEEL_DELTA;
+            if (notches != 0)
+            {
+                m_zoomWheelRemainder -= notches * WHEEL_DELTA;
+                POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };  // screen coordinates
+                ScreenToClient(m_hwnd, &cursor);
+                ZoomImagesAt(notches, cursor);
+            }
+            return 0;
+        }
+
         // Shift turns the wheel sideways, like in most editors. Tilting
         // reports right as positive, the wheel reports up as positive.
         const bool horizontal = message == WM_MOUSEHWHEEL || (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0;
@@ -633,11 +820,41 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
+        if (m_drag == Drag::Pan)
+        {
+            return 0;
+        }
         OnButtonDown(POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }, (wParam & MK_SHIFT) != 0,
                      message == WM_LBUTTONDBLCLK);
         return 0;
 
+    case WM_MBUTTONDOWN:
+        if (m_drag == Drag::None)
+        {
+            SetFocus(m_hwnd);
+            m_drag = Drag::Pan;
+            m_lastMouse = POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            m_panScroll = POINT{ m_scrollX, m_scroll };
+            SetCapture(m_hwnd);
+            SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+        }
+        return 0;
+
+    case WM_MBUTTONUP:
+        if (m_drag == Drag::Pan)
+        {
+            EndDrag();
+        }
+        return 0;
+
     case WM_MOUSEMOVE:
+        if (m_drag == Drag::Pan)
+        {
+            const POINT mouse{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ScrollToX(m_panScroll.x - (mouse.x - m_lastMouse.x));
+            ScrollTo(m_panScroll.y - (mouse.y - m_lastMouse.y));
+            return 0;
+        }
         if (m_drag != Drag::None && (wParam & MK_LBUTTON) != 0)
         {
             m_lastMouse = POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -658,7 +875,10 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_LBUTTONUP:
-        EndDrag();
+        if (m_drag != Drag::Pan)
+        {
+            EndDrag();
+        }
         return 0;
 
     case WM_CAPTURECHANGED:
@@ -676,9 +896,30 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             OnAutoScroll();
             return 0;
         }
+        if (wParam == kZoomLabelTimer)
+        {
+            KillTimer(m_hwnd, kZoomLabelTimer);
+            m_zoomLabel.clear();
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (wParam == kSharpenTimer)
+        {
+            KillTimer(m_hwnd, kSharpenTimer);
+            if (m_view.UpdateSharpImages())
+            {
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
         break;
 
     case WM_SETCURSOR:
+        if (LOWORD(lParam) == HTCLIENT && m_drag == Drag::Pan)
+        {
+            SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+            return TRUE;
+        }
         if (LOWORD(lParam) == HTCLIENT)
         {
             POINT cursor{};
