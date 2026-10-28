@@ -1,6 +1,6 @@
 /**
  * @file MediaType.h
- * @brief Recognizes PDF documents, image formats and SVG by their first bytes.
+ * @brief Recognizes PDF and RTF documents, image formats and SVG by their first bytes.
  *
  * Used where data has no file name to go by: Base64 text on the clipboard,
  * and the MIME type and file extension when data is copied as Base64 or
@@ -20,6 +20,7 @@ enum class MediaKind
     Pdf,    ///< Rendered pages, see PdfPreview.h.
     Image,  ///< Decoded with WIC, see ClipboardImage.
     Svg,    ///< Rendered with lunasvg, see SvgPreview.h.
+    Rtf,    ///< Rendered pages, see RtfPreview.h.
 };
 
 /**
@@ -41,7 +42,7 @@ inline constexpr std::size_t kMediaSignatureBytes = 32;
 /**
  * @brief Recognizes a format by its signature.
  *
- * PDF, PNG, JPEG, GIF, BMP, WebP, TIFF, ICO, HEIF and AVIF. Short
+ * PDF, RTF, PNG, JPEG, GIF, BMP, WebP, TIFF, ICO, HEIF and AVIF. Short
  * signatures (BMP, ICO) are checked together with header fields, so random
  * data is rarely taken for them. SVG (UTF-8 or ASCII) is recognized when
  * the data reaches its root element, see CheckSvgMarkup.
@@ -79,3 +80,6 @@ enum class SvgCheck
 
 /// @brief The SVG entry of the format table, for SVG found as text.
 [[nodiscard]] const MediaType& SvgMediaType() noexcept;
+
+/// @brief The RTF entry of the format table, for the clipboard's "Rich Text Format".
+[[nodiscard]] const MediaType& RtfMediaType() noexcept;

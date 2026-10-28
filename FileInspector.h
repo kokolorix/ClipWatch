@@ -9,6 +9,9 @@
  *   plus dimensions, pixel format, codec and resolution.
  * - Text files (detected by content, not by extension): the text, plus
  *   encoding and line endings. Long files are shown in part.
+ * - RTF files (detected by "{\\rtf", not by extension): the first pages as
+ *   pictures (RtfPreview.h), page count and size; as text with the page
+ *   preview off.
  * - SVG files (detected by the root element, not by extension): the
  *   rendered picture (SvgPreview.h), its size, then the source as text.
  * - PDF files: in addition to what follows, the page count, the page size
@@ -102,7 +105,7 @@ struct ClipboardFiles
 struct TextData
 {
     const MediaType*          type = nullptr;  ///< The recognized format; @c nullptr if none was found.
-    std::vector<std::uint8_t> data;            ///< The decoded data; for SVG text the text as UTF-8.
+    std::vector<std::uint8_t> data;            ///< The decoded data; for SVG text the text as UTF-8; RTF as on the clipboard.
     std::size_t               textLength = 0;  ///< Characters of the clipboard text.
     std::wstring              excerpt;         ///< Start of the text, for display; for SVG text all of it.
     bool                      base64 = true;   ///< @c false if the text is the document (SVG markup).
@@ -125,6 +128,16 @@ struct TextData
  * @return The data, empty if the text is neither.
  */
 [[nodiscard]] TextData FindDataInText(std::wstring_view text);
+
+/**
+ * @brief Takes the clipboard's "Rich Text Format" for the preview.
+ *
+ * @param rtf  The format's data, as GetClipboardRtf returns it.
+ * @param text The clipboard text, the same content as plain text; its start
+ *             is shown below the pages.
+ * @return The document (base64 @c false), empty if @p rtf is no RTF.
+ */
+[[nodiscard]] TextData RtfFromClipboard(std::vector<std::uint8_t> rtf, std::wstring_view text);
 
 /**
  * @brief Describes data found by FindDataInText: sizes, format details, the

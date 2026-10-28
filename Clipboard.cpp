@@ -402,10 +402,34 @@ bool SetClipboardTextContent(HWND hWnd, std::wstring_view text)
     return SetClipboardContent(hWnd, text, nullptr);
 }
 
+std::vector<std::uint8_t> GetClipboardRtf()
+{
+    std::vector<std::uint8_t> rtf;
+    static const UINT rtfFormat = RegisterClipboardFormatW(L"Rich Text Format");
+    if (rtfFormat == 0 || !IsClipboardFormatAvailable(rtfFormat))
+    {
+        return rtf;
+    }
+    const std::vector<std::byte> block = CopyBlock(GetClipboardData(rtfFormat));
+    if (block.empty())
+    {
+        return rtf;
+    }
+    rtf.resize(block.size());
+    std::memcpy(rtf.data(), block.data(), block.size());
+    // The block is a zero terminated string, often padded further.
+    while (!rtf.empty() && rtf.back() == 0)
+    {
+        rtf.pop_back();
+    }
+    return rtf;
+}
+
 ClipboardFileContent GetClipboardFileContent()
 {
     ClipboardFileContent content;
     content.text = GetClipboardTextContent();
+    content.rtf = GetClipboardRtf();
 
     // As ClipboardImage::FromClipboard: the PNG formats keep transparency.
     static const UINT pngFormat = RegisterClipboardFormatW(L"PNG");

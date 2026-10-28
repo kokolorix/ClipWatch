@@ -8,6 +8,7 @@
 #include "Base64.h"
 #include "Log.h"
 #include "PdfPreview.h"
+#include "RtfPreview.h"
 #include "SvgPreview.h"
 #include "SyntaxHighlighter.h"
 #include <shellapi.h>
@@ -2076,6 +2077,37 @@ namespace
         const std::wstring format = DetectFormat(head, tail, details);
         const bool truncated = size > head.size();
 
+        // RTF: the pages, like a PDF; the markup is rarely what is wanted.
+        // With the page preview off, it is shown as text below.
+        constexpr std::uint64_t kMaxRtfBytes = 64ull * 1024 * 1024;
+        if (pdfPreviewPages > 0 && readError == NO_ERROR && file != nullptr && Matches(head, 0, "{\\rtf"sv) &&
+            size <= kMaxRtfBytes)
+        {
+            Bytes rtf = head;
+            DWORD rtfError = NO_ERROR;
+            if (size > head.size() && !ReadBytes(file.get(), 0, static_cast<std::size_t>(size), rtf, rtfError))
+            {
+                rtf.clear();
+            }
+            if (!rtf.empty())
+            {
+                file.reset();
+                Properties properties;
+                AddShellType(path, data.dwFileAttributes, properties);
+                Add(properties, L"Detected format", L"Rich Text Format (RTF)");
+                AddBasics(data, false, properties);
+                Add(properties, L"MIME type", RtfMediaType().mime);
+
+                PdfPreview preview = RenderRtfPreview(rtf, pdfPreviewPages, stop);
+                properties.insert(properties.end(), std::make_move_iterator(preview.properties.begin()),
+                                  std::make_move_iterator(preview.properties.end()));
+                blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+                blocks.insert(blocks.end(), std::make_move_iterator(preview.blocks.begin()),
+                              std::make_move_iterator(preview.blocks.end()));
+                return;
+            }
+        }
+
         // 2. Text: no known binary signature and text-like content.
         if (format.empty() && readError == NO_ERROR)
         {
@@ -2625,6 +2657,28 @@ TextData FindDataInText(std::wstring_view text)
     return result;
 }
 
+TextData RtfFromClipboard(std::vector<std::uint8_t> rtf, std::wstring_view text)
+{
+    // The clipboard block may be padded with zeros after the document.
+    while (!rtf.empty() && rtf.back() == 0)
+    {
+        rtf.pop_back();
+    }
+    if (DetectMediaType(rtf) != &RtfMediaType())
+    {
+        return {};
+    }
+
+    constexpr std::size_t kExcerptLength = 600;
+    TextData result;
+    result.type = &RtfMediaType();
+    result.data = std::move(rtf);
+    result.textLength = text.size();
+    result.excerpt = std::wstring(text.substr(0, kExcerptLength));
+    result.base64 = false;
+    return result;
+}
+
 std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF background, unsigned pdfPreviewPages,
                                           std::stop_token stop)
 {
@@ -2633,13 +2687,23 @@ std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF backgro
     {
         return blocks;
     }
+    const bool clipboardRtf = !data.base64 && data.type->kind == MediaKind::Rtf;
     blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading,
-                                            data.base64 ? std::wstring(L"Base64 encoded ") + data.type->name
-                                                        : std::wstring(data.type->name)));
+                                            data.base64    ? std::wstring(L"Base64 encoded ") + data.type->name
+                                            : clipboardRtf ? std::wstring(L"Rich text (RTF)")
+                                                           : std::wstring(data.type->name)));
 
     Properties properties;
-    Add(properties, L"Source", L"Clipboard text, " + GroupDigits(data.textLength) + L" characters");
-    Add(properties, data.base64 ? L"Decoded size" : L"Size as UTF-8", FormatSize(data.data.size()));
+    if (clipboardRtf)
+    {
+        Add(properties, L"Source", L"Clipboard format \"Rich Text Format\"");
+        Add(properties, L"RTF size", FormatSize(data.data.size()));
+    }
+    else
+    {
+        Add(properties, L"Source", L"Clipboard text, " + GroupDigits(data.textLength) + L" characters");
+        Add(properties, data.base64 ? L"Decoded size" : L"Size as UTF-8", FormatSize(data.data.size()));
+    }
     Add(properties, L"MIME type", data.type->mime);
 
     std::vector<ContentBlock> shown;
@@ -2669,6 +2733,13 @@ std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF backgro
             return markup;
         }
     }
+    else if (data.type->kind == MediaKind::Rtf)
+    {
+        PdfPreview preview = RenderRtfPreview(data.data, pdfPreviewPages, stop);
+        properties.insert(properties.end(), std::make_move_iterator(preview.properties.begin()),
+                          std::make_move_iterator(preview.properties.end()));
+        shown = std::move(preview.blocks);
+    }
     else if (data.type->kind == MediaKind::Pdf)
     {
         Add(properties, L"PDF version", AsciiAt(data.data, 5, 3));
@@ -2697,6 +2768,10 @@ std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF backgro
     blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
     blocks.insert(blocks.end(), std::make_move_iterator(shown.begin()), std::make_move_iterator(shown.end()));
 
+    if (data.excerpt.empty())
+    {
+        return blocks;
+    }
     const bool cut = data.excerpt.size() < data.textLength;
     blocks.push_back(ContentBlock::MakeText(
         ContentBlock::Style::Note,

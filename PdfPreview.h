@@ -15,8 +15,15 @@
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <stop_token>
 #include <vector>
+
+/**
+ * @brief "210 x 297 mm (595 x 842 pt), A4 portrait": a page size with the
+ *        name of a common paper size, if it is one.
+ */
+[[nodiscard]] std::wstring FormatPageSize(double widthMm, double heightMm);
 
 /// Upper bound for ViewSettings::pdfPreviewPages: a rendered page takes about 5 MB.
 inline constexpr unsigned kMaxPdfPreviewPages = 20;

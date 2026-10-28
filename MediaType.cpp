@@ -22,6 +22,7 @@ namespace
     constexpr MediaType kHeif { MediaKind::Image, L"HEIF image",   L"image/heif",      L"heic" };
     constexpr MediaType kAvif { MediaKind::Image, L"AVIF image",   L"image/avif",      L"avif" };
     constexpr MediaType kSvg  { MediaKind::Svg,   L"SVG image",    L"image/svg+xml",   L"svg" };
+    constexpr MediaType kRtf  { MediaKind::Rtf,   L"RTF document", L"application/rtf", L"rtf" };
 
     bool At(std::span<const std::uint8_t> data, std::size_t offset, std::string_view magic) noexcept
     {
@@ -191,6 +192,7 @@ const MediaType* DetectMediaType(std::span<const std::uint8_t> data) noexcept
     using namespace std::string_view_literals;
 
     if (At(data, 0, "%PDF-"sv))                     return &kPdf;
+    if (At(data, 0, "{\\rtf"sv))                    return &kRtf;
     if (At(data, 0, "\x89PNG\r\n\x1A\n"sv))          return &kPng;
     if (At(data, 0, "\xFF\xD8\xFF"sv))               return &kJpeg;
     if (At(data, 0, "GIF87a"sv) || At(data, 0, "GIF89a"sv)) return &kGif;
@@ -257,4 +259,9 @@ SvgCheck CheckSvgMarkup(std::wstring_view text) noexcept
 const MediaType& SvgMediaType() noexcept
 {
     return kSvg;
+}
+
+const MediaType& RtfMediaType() noexcept
+{
+    return kRtf;
 }

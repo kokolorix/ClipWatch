@@ -37,12 +37,17 @@ installer. You run one EXE.
   well-formed is shown unchanged.
 - **Fold levels:** toolbar buttons 1–5 (Alt+1 … Alt+5) fold every block at one
   nesting depth. The choice is remembered.
-- **Base64 encoded PDFs and images:** text that is a PDF, PNG, JPEG, GIF, BMP,
+- **Base64 encoded PDFs and images:** text that is a PDF, RTF, PNG, JPEG, GIF, BMP,
   WebP, TIFF, icon, HEIF, AVIF or SVG in Base64 (from JSON, XML, a data URI or a log,
   with line breaks, quotes, written-out `\r\n` or `\/` escapes) is shown as the
   document's pages or as the picture. **Ctrl+Shift+F** switches between this
   preview and the text, like the CSV table. **Save clipboard to file** offers
   the decoded file.
+- **Rich text:** what Word, WordPad or Outlook copy ("Rich Text Format") is
+  shown as pages, laid out on the document's paper size like a print preview,
+  with page count and size. Text that is code or CSV keeps the code view and
+  the table, since Visual Studio and Excel put RTF there too. **Ctrl+Shift+F**
+  shows the plain text; **Save clipboard to file** offers an `.rtf` file.
 - **SVG:** clipboard text that is an SVG document (copied from an editor or
   a browser's source view) is shown as the picture above its source.
   **Ctrl+Shift+F** shows the text alone; **Save clipboard to file** offers an
@@ -64,8 +69,10 @@ installer. You run one EXE.
   - Image files are shown, with their dimensions, pixel format, codec and EXIF
     orientation.
   - PDF files show their first pages (5 by default, adjustable under
-    **View → PDF preview**, up to 20 or off), the page count and the page size.
+    **View → Page preview**, up to 20 or off), the page count and the page size.
     They are rendered with the PDF renderer built into Windows.
+  - RTF files show their first pages the same way, rendered with the RichEdit
+    control built into Windows; with the page preview off, their source.
   - SVG files show the rendered picture (with [lunasvg](https://github.com/sammycage/lunasvg),
     on white, at the document's size), its size and viewBox, and the source
     below it.
@@ -122,7 +129,7 @@ installer. You run one EXE.
 | Ctrl+C, Ctrl+Ins | Copy selection |
 | Ctrl+A | Select all |
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
-| Ctrl+Shift+F | Format JSON, XML, CSV; Base64 as PDF or image |
+| Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Alt+Z | Word wrap |
@@ -195,7 +202,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF pages, SVG, Base64 |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 and lunasvg 3.5.0 (sources, licenses, projects) |

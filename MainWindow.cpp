@@ -517,7 +517,7 @@ namespace
         case IDM_MONITOR:    return L"Follow clipboard changes (Ctrl+M)";
         case IDM_NEW_WINDOW: return L"Open another window (Ctrl+N)";
         case IDM_COPY:       return L"Copy the selection and show it in a new window (Ctrl+C)";
-        case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, Base64 as PDF or image (Ctrl+Shift+F)";
+        case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, Base64 and rich text as pages or image (Ctrl+Shift+F)";
         case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         case IDM_FIND:       return L"Find in the text (Ctrl+F)";
         case IDM_FOLD_LEVEL_1: return L"Fold the outermost blocks (Alt+1); pressed: folded";
@@ -1523,7 +1523,7 @@ void MainWindow::SaveClipboardToFile()
     // One file type per form the content can be saved in; the first one is
     // the default. The text is offered with the extension of its language,
     // as the Language menu sets or detection finds it.
-    enum class Kind { Text, Decoded, Png, Bitmap };
+    enum class Kind { Text, Decoded, Rtf, Png, Bitmap };
     struct Choice
     {
         Kind         kind;
@@ -1553,6 +1553,13 @@ void MainWindow::SaveClipboardToFile()
                                 L"*." + extension });
         }
         choices.push_back({ Kind::Text, L"Text (*.txt)", L"*.txt" });
+    }
+    // Rich text: first if this window shows its pages.
+    if (!content.rtf.empty())
+    {
+        const bool shown = m_textData && !m_textData->base64 && m_textData->type->kind == MediaKind::Rtf;
+        const Choice rtf{ Kind::Rtf, L"Rich Text Format (*.rtf)", L"*.rtf" };
+        choices.insert(shown ? choices.begin() : choices.end(), rtf);
     }
     if (!content.png.empty())
     {
@@ -1618,6 +1625,9 @@ void MainWindow::SaveClipboardToFile()
     }
     case Kind::Decoded:
         written = WriteWholeFile(path, decoded.data.data(), decoded.data.size());
+        break;
+    case Kind::Rtf:
+        written = WriteWholeFile(path, content.rtf.data(), content.rtf.size());
         break;
     case Kind::Png:
         written = WriteWholeFile(path, content.png.data(), content.png.size());
@@ -1838,6 +1848,31 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
         LOG_DETAILED_MESSAGE(Info, found.base64 ? L"Clipboard text is Base64 encoded data" : L"Clipboard text is SVG",
                              std::wstring(found.type->name) + L", " + std::to_wstring(found.data.size()) + L" bytes");
         m_textData = std::make_shared<const TextData>(std::move(found));
+    }
+
+    // Rich text (Word, WordPad, Outlook): its pages. Not for code, which
+    // Visual Studio and other editors put on the clipboard as RTF too, nor
+    // for CSV, as Excel copies cells: the code view and the table show these
+    // better. Markdown detection may hit ordinary prose, so it counts as text.
+    if (!m_textData)
+    {
+        if (std::vector<std::uint8_t> rtf = GetClipboardRtf(); !rtf.empty())
+        {
+            const Language language = DetectLanguage(m_clipboardText);
+            if (language == Language::None || language == Language::Markdown)
+            {
+                if (TextData found = RtfFromClipboard(std::move(rtf), m_clipboardText); !found.Empty())
+                {
+                    LOG_DETAILED_MESSAGE(Info, L"Clipboard rich text shown as pages",
+                                         std::to_wstring(found.data.size()) + L" bytes of RTF");
+                    m_textData = std::make_shared<const TextData>(std::move(found));
+                }
+            }
+            else
+            {
+                LOG_DETAILED_MESSAGE(Debug, L"Clipboard rich text shown as code", LanguageName(language));
+            }
+        }
     }
 
     std::vector<ContentBlock> blocks = BuildTextSection();

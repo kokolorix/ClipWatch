@@ -89,18 +89,10 @@ namespace
         return {};
     }
 
-    /// @brief "210 x 297 mm (595 x 842 pt), A4 portrait" for a size in DIPs.
-    std::wstring FormatPageSize(float widthDips, float heightDips)
+    /// @brief FormatPageSize for a size in DIPs.
+    std::wstring FormatPageSizeDips(float widthDips, float heightDips)
     {
-        const double widthMm = widthDips * 25.4 / kDipsPerInch;
-        const double heightMm = heightDips * 25.4 / kDipsPerInch;
-        std::wstring text = std::format(L"{:.0f} x {:.0f} mm ({:.0f} x {:.0f} pt)", widthMm, heightMm,
-                                        widthDips * 72.0 / kDipsPerInch, heightDips * 72.0 / kDipsPerInch);
-        if (const std::wstring paper = PaperName(widthMm, heightMm); !paper.empty())
-        {
-            text += L", " + paper;
-        }
-        return text;
+        return FormatPageSize(widthDips * 25.4 / kDipsPerInch, heightDips * 25.4 / kDipsPerInch);
     }
 
     /// @brief Opens the file as a WinRT stream, without the StorageFile broker.
@@ -187,7 +179,7 @@ namespace
             const PdfPage page = document.GetPage(index);
             if (index == 0)
             {
-                Add(preview.properties, L"Page size", FormatPageSize(page.Size().Width, page.Size().Height));
+                Add(preview.properties, L"Page size", FormatPageSizeDips(page.Size().Width, page.Size().Height));
             }
 
             ClipboardImage image = RenderPage(page, background);
@@ -209,7 +201,7 @@ namespace
             const std::uint32_t rest = pageCount - shown;
             preview.blocks.push_back(ContentBlock::MakeText(
                 ContentBlock::Style::Note,
-                std::format(L"{} more page{} not shown (View > PDF preview).", rest, rest == 1 ? L"" : L"s")));
+                std::format(L"{} more page{} not shown (View > Page preview).", rest, rest == 1 ? L"" : L"s")));
         }
     }
 
@@ -276,6 +268,17 @@ namespace
 
         return preview;
     }
+}
+
+std::wstring FormatPageSize(double widthMm, double heightMm)
+{
+    std::wstring text = std::format(L"{:.0f} x {:.0f} mm ({:.0f} x {:.0f} pt)", widthMm, heightMm,
+                                    widthMm * 72.0 / 25.4, heightMm * 72.0 / 25.4);
+    if (const std::wstring paper = PaperName(widthMm, heightMm); !paper.empty())
+    {
+        text += L", " + paper;
+    }
+    return text;
 }
 
 PdfPreview RenderPdfPreview(const std::filesystem::path& path, unsigned maxPages, COLORREF background,

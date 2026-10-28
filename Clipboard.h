@@ -8,6 +8,7 @@
 #include "ClipboardImage.h"
 #include <windows.h>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -20,6 +21,16 @@
  * @return The @c CF_UNICODETEXT data, or an empty string if unavailable.
  */
 [[nodiscard]] std::wstring GetClipboardTextContent();
+
+/**
+ * @brief The "Rich Text Format" data of the clipboard, which must be open.
+ *
+ * Word, WordPad, Outlook and also Visual Studio (for copied code) put it
+ * there next to the plain text.
+ *
+ * @return The RTF without the terminating zeros, or empty if unavailable.
+ */
+[[nodiscard]] std::vector<std::uint8_t> GetClipboardRtf();
 
 /**
  * @brief Names of all formats on the clipboard, which must be open.
@@ -72,9 +83,13 @@ struct ClipboardFileContent
     std::wstring           text;    ///< @c CF_UNICODETEXT; empty if none.
     std::vector<std::byte> png;     ///< The "PNG" / "image/png" data as the source stored it.
     std::vector<std::byte> bitmap;  ///< @c CF_DIB as a complete .bmp file.
+    std::vector<std::uint8_t> rtf;  ///< "Rich Text Format", see GetClipboardRtf.
 
     /// @brief Returns @c true if nothing can be saved.
-    [[nodiscard]] bool Empty() const noexcept { return text.empty() && png.empty() && bitmap.empty(); }
+    [[nodiscard]] bool Empty() const noexcept
+    {
+        return text.empty() && png.empty() && bitmap.empty() && rtf.empty();
+    }
 };
 
 /**

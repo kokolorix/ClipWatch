@@ -38,13 +38,19 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Nicht wohlgeformter Text wird unverändert gezeigt.
 - **Ebenen falten:** Die Toolbar-Knöpfe 1–5 (Alt+1 … Alt+5) klappen alle
   Blöcke einer Verschachtelungstiefe zu. Die Auswahl bleibt gespeichert.
-- **Base64-codierte PDFs und Bilder:** Text, der ein PDF, PNG, JPEG, GIF, BMP,
+- **Base64-codierte PDFs und Bilder:** Text, der ein PDF, RTF, PNG, JPEG, GIF, BMP,
   WebP, TIFF, Icon, HEIF, AVIF oder SVG in Base64 ist (aus JSON, XML, einer Data-URI
   oder einem Log, auch mit Zeilenumbrüchen, Anführungszeichen oder
   ausgeschriebenen `\r\n`- und `\/`-Escapes), erscheint als Seitenvorschau
   oder als Bild. **Ctrl+Shift+F** schaltet wie bei der CSV-Tabelle zwischen
   Vorschau und Text um. **Zwischenablage in Datei speichern** bietet die
   dekodierte Datei an.
+- **Rich Text:** Was Word, WordPad oder Outlook kopieren („Rich Text Format“),
+  erscheint als Seiten, umbrochen auf das Papierformat des Dokuments wie in
+  einer Druckvorschau, mit Seitenzahl und Seitenformat. Text, der Code oder
+  CSV ist, bleibt in der Code-Ansicht bzw. Tabelle, weil auch Visual Studio und
+  Excel RTF dort ablegen. **Ctrl+Shift+F** zeigt den reinen Text;
+  **Zwischenablage in Datei speichern** bietet eine `.rtf`-Datei an.
 - **SVG:** Text in der Zwischenablage, der ein SVG-Dokument ist (aus einem
   Editor oder der Quelltextansicht eines Browsers kopiert), erscheint als Bild
   über seinem Quelltext. **Ctrl+Shift+F** zeigt nur den Text;
@@ -69,8 +75,11 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   - Bilddateien werden angezeigt, mit Abmessungen, Pixelformat, Codec und
     EXIF-Orientierung.
   - PDF-Dateien zeigen ihre ersten Seiten (standardmäßig 5, einstellbar unter
-    **View → PDF preview**, bis 20 oder aus), dazu Seitenzahl und Seitenformat.
+    **View → Page preview**, bis 20 oder aus), dazu Seitenzahl und Seitenformat.
     Gerendert wird mit dem in Windows eingebauten PDF-Renderer.
+  - RTF-Dateien zeigen ihre ersten Seiten ebenso, gerendert mit dem in Windows
+    eingebauten RichEdit-Control; mit ausgeschalteter Seitenvorschau ihren
+    Quelltext.
   - SVG-Dateien zeigen das gerenderte Bild (mit [lunasvg](https://github.com/sammycage/lunasvg),
     auf Weiß, in der Größe des Dokuments), Größe und viewBox und darunter den
     Quelltext.
@@ -128,7 +137,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+C, Ctrl+Ins | Auswahl kopieren |
 | Ctrl+A | Alles markieren |
 | Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
-| Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 als PDF oder Bild |
+| Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild |
 | Ctrl+Shift+A / Ctrl+Shift+C | String-Inhalt auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Alt+Z | Zeilenumbruch |
@@ -203,7 +212,7 @@ zum Beispiel als lesbarer Text:
 | `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF-Seiten, SVG |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 und lunasvg 3.5.0 (Quellen, Lizenzen, Projekte) |

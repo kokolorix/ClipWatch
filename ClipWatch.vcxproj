@@ -314,6 +314,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="SvgPreview.h">
       <DependentUpon>SvgPreview.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="RtfPreview.h">
+      <DependentUpon>RtfPreview.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="pch.h">
       <DependentUpon>pch.cpp</DependentUpon>
     </ClInclude>
@@ -349,6 +352,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="MediaType.cpp" />
     <ClCompile Include="PdfPreview.cpp" />
     <ClCompile Include="SvgPreview.cpp" />
+    <ClCompile Include="RtfPreview.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
     <ClCompile Include="pch.cpp">
