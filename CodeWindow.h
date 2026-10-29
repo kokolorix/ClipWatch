@@ -122,7 +122,7 @@ public:
     void FindNext(bool forward);
 
     /// Nesting levels that can be folded as a whole, 1 to kFoldLevels.
-    static constexpr int kFoldLevels = 5;
+    static constexpr int kFoldLevels = 9;
 
     /// Bit mask with all of them set.
     static constexpr unsigned kAllFoldLevels = (1u << kFoldLevels) - 1;
