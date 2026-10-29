@@ -300,6 +300,8 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
+| FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |
+| XPathEngine.h / .cpp | Namespace `XPathEngine`: XPath 3.1 mit SaxonC-HE in einem Worker-Thread; pro Fenster nur die neueste Abfrage, Ergebnis per `PostMessage`. SaxonC ist optional und per `/DELAYLOAD` gelinkt. |
 | ThirdParty/ | Scintilla und Lexilla (Quellcode, Lizenzen) mit den Projekten `Scintilla.vcxproj` und `Lexilla.vcxproj` für statische Bibliotheken. |
 | Formatter.h / .cpp | Einrücken von JSON und XML, RFC-4180-Parser für CSV. |
 | SyntaxHighlighter.h / .cpp | Spracherkennung (Inhalt, Dateiendung) und Tokenizer für das Syntax-Highlighting. |
@@ -566,7 +568,9 @@ Unter `%LOCALAPPDATA%\ClipWatch\window.json` liegen zwei Objekte:
 *Allow only one instance* als `singleInstance`, *Start in tray* als
 `startInTray`, der globale Hotkey als Text `hotkey` wie „Win+Shift+V“ und
 `hotkeyEnabled`, der Balloon als `trayNotifications`, *Close to tray* als `closeToTray`, *Minimize to tray* als
-`minimizeToTray`). Die Schalter
+`minimizeToTray`). Dazu kommt `xpath` (`XPathSettings`: die letzten
+Ausdrücke des XPath-Filters als `history`, die Eingabeart `input` und
+*Any ns* als `anyNamespace`). Die Schalter
 werden beim Umschalten sofort gespeichert und gelten für neue Fenster und den
 nächsten Start; bereits offene Fenster behalten ihren Zustand. Beim Schreiben
 bleibt das jeweils andere Objekt erhalten.
@@ -601,12 +605,57 @@ bleibt das jeweils andere Objekt erhalten.
 @endjson
 ```
 
+## XPath-Filter
+
+*Edit → XPath filter* (Ctrl+Shift+Q) öffnet ein `FilterWindow`, das dem
+Hauptfenster gehört (Owner): es bleibt davor, wird mit ihm minimiert und
+geschlossen, `HideAll`/`ShowAll` nehmen es mit. Das Hauptfenster gibt ihm in
+`UpdateCodePane` den gezeigten Text (`UpdateFilterSource`); ist er neu, wird
+der Ausdruck neu ausgewertet.
+
+```plantuml
+@startuml XPath-Filter
+!theme spacelab
+participant "FilterWindow\n(UI-Thread)" as F
+participant "XPathEngine\nWorker-Thread" as W
+participant "SaxonC-HE" as S
+F -> W : Submit(hwnd, id, Query)
+note right of W : pro Fenster nur\ndie neueste Abfrage
+W -> S : parseXml/parseJson (gecacht)
+W -> S : evaluate(Ausdruck)
+W -> S : evaluate(Serialisierer, $r)
+W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
+@enduml
+```
+
+- Getippt wird mit 350 ms Verzögerung ausgewertet, Enter sofort. Ergebnisse
+  tragen die `id` der Abfrage; ältere werden verworfen.
+- Saxon-Objekte gehören dem Thread, der den `SaxonProcessor` erzeugt hat;
+  darum läuft alles in einem einzigen Worker. Werte sind referenzgezählt;
+  `Ref<T>` hält eine Referenz und löscht beim letzten Loslassen, auch die
+  Items, die `itemAt` und `getHead` an den Aufrufer abgeben.
+- Das geparste Dokument bleibt, solange derselbe Text kommt. Für XML werden
+  die Präfixe des Wurzelelements deklariert; *Any ns* setzt
+  `UnprefixedElementMatchingPolicy::ANY_NAMESPACE`.
+- Die Ausgabe erzeugt ein zweiter XPath-Ausdruck (`kSerializer`) mit
+  `serialize()`: Knoten als XML, Maps und Arrays als JSON, Attribute als
+  `name="value"`, höchstens 10 000 Items.
+- Ohne SDK (`CLIPWATCH_SAXON` fehlt) bleibt nur die Oberfläche mit einem
+  Hinweis. Fehlt `saxonc-core-he.dll` zur Laufzeit, meldet das Ergebnis
+  `unavailable`; beim nächsten Versuch wird erneut gesucht.
+
 ## Build
 
 Das Projekt wird mit Visual Studio über `ClipWatch.slnx` gebaut; die
 Projektverweise bauen zuerst `ThirdParty/Scintilla.vcxproj` und
 `ThirdParty/Lexilla.vcxproj` (statische Bibliotheken für Win32, x64 und
 ARM64) und linken sie in die EXE.
+
+SaxonC-HE für den XPath-Filter ist optional (nur x64, nicht im Repository):
+liegt das SDK in `ThirdParty/saxonc/`, setzt `ClipWatch.vcxproj`
+`CLIPWATCH_SAXON=1`, kompiliert SaxonCs C++-API aus den Quellen des SDK mit,
+linkt `saxonc-core-he.lib` verzögert (`/DELAYLOAD`) und kopiert
+`saxonc-core-he.dll` neben die EXE; siehe `ThirdParty/README.md`.
 
 Die Dokumentation erzeugt Doxygen als Custom-Build-Schritt aus
 `ClipWatch.dox`. Diagramme stehen als ```` ```plantuml ````-Blöcke direkt in

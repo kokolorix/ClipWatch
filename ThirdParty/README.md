@@ -6,6 +6,7 @@
 | Lexilla | 5.5.4 (Tag `rel-5-5-4`) | [github.com/ScintillaOrg/lexilla](https://github.com/ScintillaOrg/lexilla) | `lexilla/License.txt` (HPND) |
 | lunasvg | 3.5.0 (Tag `v3.5.0`) | [github.com/sammycage/lunasvg](https://github.com/sammycage/lunasvg) | `lunasvg/License.txt` (MIT) |
 | plutovg | 1.3.1 (Submodul von lunasvg `v3.5.0`) | [github.com/sammycage/plutovg](https://github.com/sammycage/plutovg) | `lunasvg/plutovg/License.txt` (MIT), Rasterizer aus FreeType: `lunasvg/plutovg/source/FTL.TXT` |
+| SaxonC-HE (optional, **nicht** im Repository) | 13.1.1 | [saxonica.com/download/c.xml](https://www.saxonica.com/download/c.xml), Datei `SaxonCHE-windows-x86_64-13-1-1.zip` | MPL 2.0, `saxonc/notices/LICENSE.txt` |
 
 Alle werden unverändert aus dem Quellcode als **statische Bibliotheken**
 gebaut (`Scintilla.vcxproj`, `Lexilla.vcxproj`; Win32, x64, ARM64) und über
@@ -51,3 +52,41 @@ Quelldateien (siehe `CMakeLists.txt` beider) in `LunaSvg.vcxproj` eintragen.
 
 Eigene Lexer, die Lexilla nicht hat (Delphi-Formulare: `DfmLexer.cpp`),
 liegen im Projekt selbst und nutzen nur `lexlib`; Lexilla bleibt unverändert.
+
+## SaxonC-HE (XPath-Filter, optional)
+
+Der XPath-Filter (`XPathEngine.cpp`) wertet XPath 3.1 mit SaxonC-HE aus.
+SaxonC ist mit GraalVM zu nativem Code kompiliert; die Kern-DLL
+`saxonc-core-he.dll` ist etwa 100 MB groß. Darum liegt das SDK **nicht** im
+Repository (`.gitignore`: `ThirdParty/saxonc/`), und ClipWatch lässt sich
+ohne es bauen, dann eben ohne XPath-Engine.
+
+1. `SaxonCHE-windows-x86_64-13-1-1.zip` von
+   [saxonica.com/download/c.xml](https://www.saxonica.com/download/c.xml)
+   holen (nur Windows x64; ARM64 und x86 gibt es nicht).
+2. Den **ganzen Inhalt** des ZIP nach `ThirdParty/saxonc/` entpacken, so
+   dass es `ThirdParty/saxonc/src/`, `ThirdParty/saxonc/SaxonCHE/` und
+   `ThirdParty/saxonc/SaxonCCoreHE/` gibt.
+3. ClipWatch für x64 bauen. `ClipWatch.vcxproj` erkennt das SDK
+   (`SaxonCEnabled`: `src/include/saxonc/SaxonProcessor.h` und
+   `SaxonCCoreHE/lib/saxonc-core-he.lib` vorhanden) und
+   - kompiliert die C++-API aus `src/lib` (die Dateien der CMake-Liste des
+     SDK, ohne `QName.cpp`) mit `SAXONC_STATIC_DEFINE` in die EXE, ohne
+     Precompiled Header und ohne Warnungen. Saxonica rät ausdrücklich davon
+     ab, die vorkompilierte `saxonc-he.dll` mit eigenem C++-Code zu nutzen
+     (ABI); so entfällt diese DLL ganz.
+   - linkt `saxonc-core-he.lib` mit `/DELAYLOAD:saxonc-core-he.dll`,
+   - kopiert `SaxonCCoreHE/bin/saxonc-core-he.dll` neben die EXE.
+
+   Die Build-Ausgabe meldet „XPath filter: with SaxonC-HE“.
+
+Zur Laufzeit sucht ClipWatch `saxonc-core-he.dll` neben `ClipWatch.exe` oder
+im Unterordner `saxonc\` und lädt sie erst bei der ersten Abfrage. Fehlt sie,
+läuft alles andere wie bisher, und das Filterfenster nennt die fehlende
+Datei. Sie braucht das Visual C++ 2015–2022 Redistributable (x64), wie
+ClipWatch selbst.
+
+Aktualisieren: neues ZIP nach `ThirdParty/saxonc/` entpacken (den alten
+Inhalt vorher löschen), Version hier und in `README.md` nachführen und die
+Quellenliste in `ClipWatch.vcxproj` (`ItemGroup Label="SaxonC"`) mit
+`src/cmake/libsaxonc.cmake` vergleichen.

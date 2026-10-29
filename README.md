@@ -87,6 +87,36 @@ installer. You run one EXE.
 - **Save clipboard to file** (Ctrl+S) and **Open folder of clipboard files**
   (Ctrl+E).
 
+### XPath filter
+- **Edit → XPath filter** (Ctrl+Shift+Q) opens a window next to the current
+  one that filters its text with **XPath 3.1**. The result is shown in a code
+  view of its own (highlighting, folding, search) and updates while you type.
+  The filter follows its window: new clipboard text is filtered right away.
+- **Input:** *Auto* takes XML or JSON from the content; *XML*, *JSON* and
+  *Text* force it.
+
+  | Input | Context item | Example |
+  |---|---|---|
+  | XML | the document node | `//book[price > 10]/title` |
+  | JSON | the parsed value (map, array), as `parse-json` gives it | `?store?book?*[?price > 10]?title` |
+  | Text | the text as one string | `tokenize(., '\r?\n')[contains(., 'ERROR')]` |
+
+- Prefixes declared on the root element can be used as they are. With
+  **Any ns** an unprefixed name such as `book` also matches elements in a
+  namespace, so a default namespace needs no prefix.
+- Nodes are shown as indented XML, maps and arrays as indented JSON,
+  attributes as `name="value"`, other values as their string. The status line
+  shows the number of items and the time, or the error of the expression.
+  Errors keep the last result on the screen.
+- **Enter** keeps the expression in the list (Alt+Down, the last 25).
+  **Ctrl+C** copies the selection, or the whole result without one; like
+  any copy in ClipWatch, the source window pauses and another window shows
+  the copy.
+- Uses [SaxonC-HE](https://www.saxonica.com/saxon-c/index.xml) 13 (x64
+  only). Its core, `saxonc-core-he.dll` (about 100 MB), is loaded with the
+  first query; without it ClipWatch runs as before and the filter window
+  says what is missing.
+
 ### Windows
 - **Any number of windows.** Every window can pause monitoring and keep its
   content. Copying a selection switches the source window to paused and shows
@@ -132,6 +162,7 @@ installer. You run one EXE.
 | Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string content |
 | Ctrl+Shift+B | Copy as Base64 |
+| Ctrl+Shift+Q | XPath filter (in it: Enter keeps the expression, Escape closes) |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
 | Alt+0 / Alt+Shift+0 | Fold all / unfold all |
@@ -146,6 +177,9 @@ table, so it is always complete.
 - Windows 10 (1607) or later, x64, ARM64 or x86.
 - To build: Visual Studio 2026 (toolset v145) with the *Desktop development
   with C++* workload.
+- For the XPath filter (optional, x64 only): the
+  [SaxonC-HE 13.1.1 SDK](https://www.saxonica.com/download/c.xml) and, at run
+  time, the Visual C++ 2015–2022 Redistributable (x64).
 
 ## Building
 
@@ -161,6 +195,16 @@ git clone https://github.com/kokolorix/ClipWatch.git
 
 The output is a single, self-contained `ClipWatch.exe`.
 
+### XPath filter (optional)
+SaxonC is about 100 MB and not in the repository. Unpack the SDK to
+`ThirdParty/saxonc/` as described in `ThirdParty/README.md` and build for
+x64: the build output says *XPath filter: with SaxonC-HE*, SaxonC's C++ API
+is compiled in from the SDK's sources, and `saxonc-core-he.dll` is copied next
+to `ClipWatch.exe`. Deploy the two together. Such a `ClipWatch.exe` contains
+SaxonC's C++ API unchanged (MPL 2.0); its source is part of the SDK from
+saxonica.com. Without the SDK,
+and for ARM64 and Win32, ClipWatch is built without the XPath engine.
+
 ### Documentation (optional)
 A custom build step generates the developer documentation with
 [Doxygen](https://www.doxygen.nl) from `ClipWatch.dox`, with `mainpage.md`
@@ -172,7 +216,7 @@ need Java, and `PLANTUML_JAR_PATH` must point to
 
 | What | Where |
 |---|---|
-| Settings (window geometry, view options, tray options, hotkey) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Settings (window geometry, view options, tray options, hotkey, XPath history) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-separated, the last ten runs) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Every option is saved as soon as you change it. `window.json` is plain JSON and
@@ -201,6 +245,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `MainWindow.*` | Top-level window: toolbar, menus, clipboard monitoring, copy workflow |
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
+| `FilterWindow.*`, `XPathEngine.*` | XPath filter window; XPath 3.1 with SaxonC-HE on a worker thread |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
@@ -214,10 +259,11 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | [Scintilla](https://www.scintilla.org) | 5.5.2 | HPND, see `ThirdParty/scintilla/License.txt` |
 | [Lexilla](https://github.com/ScintillaOrg/lexilla) | 5.5.4 | HPND, see `ThirdParty/lexilla/License.txt` |
 | [lunasvg](https://github.com/sammycage/lunasvg) with [plutovg](https://github.com/sammycage/plutovg) | 3.5.0 / 1.3.1 | MIT, see `ThirdParty/lunasvg/License.txt` and `ThirdParty/lunasvg/plutovg/License.txt` |
+| [SaxonC-HE](https://www.saxonica.com/saxon-c/index.xml) (optional, not in the repository) | 13.1.1 | MPL 2.0, see `ThirdParty/saxonc/notices/LICENSE.txt` |
 
 All are included unchanged. Only the lexers ClipWatch uses are compiled. See
 `ThirdParty/README.md` for how to update them or add a lexer.
 
 ## License
 
-ClipWatch is released under the [MIT License](LICENSE). Scintilla, Lexilla and lunasvg keep their own licenses (see above).
+ClipWatch is released under the [MIT License](LICENSE). Scintilla, Lexilla, lunasvg and SaxonC keep their own licenses (see above).
