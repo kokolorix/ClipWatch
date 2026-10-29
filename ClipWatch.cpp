@@ -23,6 +23,7 @@
 #include "Clipboard.h"
 #include "CodeWindow.h"
 #include "ContentWindow.h"
+#include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
 #include "MainWindow.h"
@@ -31,6 +32,7 @@
 #include "TrayIcon.h"
 #include "WindowState.h"
 #include "Version.h"
+#include "XPathEngine.h"
 #include <commctrl.h>
 #include <objbase.h>
 #include <string>
@@ -135,6 +137,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
     auto shutDown = [&]
     {
+        XPathEngine::Shutdown();
         TrayIcon::Destroy();
         CodeWindow::Unregister();
         SingleInstance::Unregister();
@@ -152,7 +155,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
                              L"GetLastError: " + std::to_wstring(GetLastError()));
     }
 
-    if (!ContentWindow::Register(hInstance) || !MainWindow::Register(hInstance))
+    if (!ContentWindow::Register(hInstance) || !MainWindow::Register(hInstance) ||
+        !FilterWindow::Register(hInstance))
     {
         LOG_DETAILED_MESSAGE(Error, L"Window classes could not be registered",
                              L"GetLastError: " + std::to_wstring(GetLastError()));
