@@ -1,0 +1,151 @@
+/**
+ * @file FilterWindow.h
+ * @brief Window that filters the text of a ClipWatch window with XPath 3.1.
+ *
+ * Opened from a MainWindow (Edit > XPath filter, Ctrl+Shift+Q) and owned by
+ * it: it stays in front of that window, is minimized and hidden with it and
+ * closes with it. Each MainWindow has at most one.
+ *
+ * - At the top the expression, a combo box whose list holds the last
+ *   expressions; the input (Auto, XML, JSON, Text); and "Any namespace"
+ *   (unprefixed names match elements in any namespace, see XPathEngine.h).
+ * - Below a status line: how many items, what the source was parsed as and
+ *   how long it took, or the error of the expression in red.
+ * - The rest is a CodeWindow with the result: highlighted, foldable,
+ *   searchable (Ctrl+F) like the text in the main window.
+ *
+ * The expression is evaluated while typing, a moment after the last key;
+ * Enter evaluates at once and keeps the expression in the list. The filter
+ * follows its window: when that shows new text (it follows the clipboard,
+ * or Format was switched), the expression is evaluated again on the new
+ * text. An expression with an error keeps the last result on the screen.
+ *
+ * Copying a selection of the result (Ctrl+C) behaves as in the main
+ * window: the source window pauses, so it keeps the text the filter works
+ * on, and another window shows the copy. Commands the filter window does
+ * not handle itself (Ctrl+M, Ctrl+H, ...) go to its main window.
+ */
+
+#pragma once
+
+#include "SyntaxHighlighter.h"
+#include "XPathEngine.h"
+#include <windows.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+class CodeWindow;
+
+/// Sent to the owner when a filter window closes; @c wParam is its handle.
+constexpr UINT WM_FILTER_CLOSED = WM_APP + 41;
+
+/// Options of the result view, taken over from the main window.
+struct FilterViewOptions
+{
+    bool wordWrap = true;
+    bool miniMap = true;
+    int  zoom = 0;             ///< See CodeWindow::SetZoom.
+    unsigned foldedLevels = 0; ///< See CodeWindow::SetFoldedLevels.
+};
+
+/**
+ * @brief The filter window; owned by its window handle.
+ */
+class FilterWindow
+{
+public:
+    /// @brief Registers the window class; call once at startup.
+    static bool Register(HINSTANCE instance);
+
+    /**
+     * @brief Creates and shows a filter window for @p owner.
+     *
+     * Placed to the right of the owner if there is room on its monitor,
+     * otherwise over its right half.
+     *
+     * @param owner   The MainWindow whose text is filtered; owns the window.
+     * @param options Word wrap, minimap and zoom of the result view.
+     * @return The window, or @c nullptr on failure.
+     */
+    static HWND Create(HWND owner, const FilterViewOptions& options);
+
+    /// @brief The object behind a filter window handle, or @c nullptr.
+    [[nodiscard]] static FilterWindow* From(HWND hwnd) noexcept;
+
+    /**
+     * @brief Sets the text to filter and evaluates the expression on it.
+     *
+     * Nothing happens if text and language are unchanged.
+     *
+     * @param text     The text the main window shows.
+     * @param language Its language, for XPathInput::Auto.
+     * @param origin   Where it comes from, for the title, e.g. "ClipWatch 2".
+     */
+    void SetSource(const std::wstring& text, Language language, const std::wstring& origin);
+
+    /// @brief Repaints in the current Theme colours after a switch between light and dark.
+    void ApplyTheme();
+
+    /// @brief Puts the keyboard focus into the expression.
+    void FocusExpression() const;
+
+private:
+    explicit FilterWindow(HWND hwnd) noexcept : m_hwnd(hwnd) {}
+
+    static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+    LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
+
+    static LRESULT CALLBACK ExpressionEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                               UINT_PTR id, DWORD_PTR data);
+
+    bool OnCreate(const FilterViewOptions& options);
+    void OnDestroy();
+    void OnCommand(int id, int code, HWND control);
+    void CreateControls();
+    void DeleteFont() noexcept;
+    void Layout();
+    void UpdateTitle();
+
+    /// @brief Starts an evaluation of the current expression, or clears the result if it is empty.
+    void Evaluate();
+
+    /// @brief Takes a result of XPathEngine.
+    void OnResult(std::unique_ptr<XPathResult> result);
+
+    void SetStatus(std::wstring text, bool error);
+
+    /// @brief Moves @p expression to the top of the history and the combo box list, and saves it.
+    void Remember(const std::wstring& expression);
+    void FillHistory();
+
+    [[nodiscard]] std::wstring Expression() const;
+    [[nodiscard]] XPathInput Input() const;
+    [[nodiscard]] bool AnyNamespace() const;
+
+    /// @brief Copies the selected result text, as MainWindow does with its own selection.
+    void CopySelection();
+
+    HWND        m_hwnd = nullptr;
+    HWND        m_label = nullptr;       ///< "XPath 3.1".
+    HWND        m_expression = nullptr;  ///< Combo box with edit field.
+    HWND        m_input = nullptr;       ///< Combo box: Auto, XML, JSON, Text.
+    HWND        m_anyNamespace = nullptr;///< Push-like check box.
+    HWND        m_status = nullptr;
+    HWND        m_tips = nullptr;
+    HWND        m_codeWindow = nullptr;
+    CodeWindow* m_code = nullptr;
+    HFONT       m_font = nullptr;
+    HWND        m_lastFocus = nullptr;   ///< Had the focus when the window was deactivated.
+
+    std::shared_ptr<const std::wstring> m_source;  ///< Text to filter.
+    Language     m_sourceLanguage = Language::None;
+    std::wstring m_origin;              ///< E.g. "ClipWatch 2".
+
+    unsigned     m_generation = 0;      ///< Id of the newest query.
+    bool         m_pending = false;     ///< A query is out.
+    bool         m_statusError = false; ///< The status line shows an error.
+    bool         m_hasResult = false;   ///< The code window shows a result.
+    std::wstring m_lastGood;            ///< Last expression that gave a result.
+    unsigned     m_foldedLevels = 0;
+};
