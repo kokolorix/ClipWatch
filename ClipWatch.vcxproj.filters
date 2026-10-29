@@ -54,6 +54,12 @@
     <ClInclude Include="FileInspector.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="FilterWindow.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="XPathEngine.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="PdfPreview.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -152,6 +158,12 @@
     <ClCompile Include="FileInspector.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FilterWindow.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="XPathEngine.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="PdfPreview.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -210,4 +222,4 @@
       <Filter>Build</Filter>
     </None>
   </ItemGroup>
-</Project>
+</Project>

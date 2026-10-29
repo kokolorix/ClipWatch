@@ -247,6 +247,46 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
       <Message Condition="'$(Configuration)'=='Release'">Copying the log viewer scripts next to the executable and deploy to pCloud</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
+  <!--
+    SaxonC-HE for the XPath filter (XPathEngine.cpp), optional and x64 only:
+    unpack SaxonCHE-windows-x86_64-13-1-1.zip to ThirdParty\saxonc, see
+    ThirdParty\README.md. Without it, or for ARM64 and Win32, ClipWatch is
+    built without XPath.
+
+    As Saxonica recommends, the C++ API is compiled from the SDK's sources
+    (src\lib, the files of its CMake list) into ClipWatch; only the core,
+    saxonc-core-he.dll (GraalVM, C functions), is linked, with /DELAYLOAD.
+  -->
+  <PropertyGroup Label="SaxonC">
+    <SaxonCDir>$(MSBuildThisFileDirectory)ThirdParty\saxonc\</SaxonCDir>
+    <SaxonCSrcDir>$(SaxonCDir)src\</SaxonCSrcDir>
+    <SaxonCCoreDir>$(SaxonCDir)SaxonCCoreHE\</SaxonCCoreDir>
+    <SaxonCEnabled Condition="'$(Platform)'=='x64' And Exists('$(SaxonCSrcDir)include\saxonc\SaxonProcessor.h') And Exists('$(SaxonCCoreDir)lib\saxonc-core-he.lib')">true</SaxonCEnabled>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(SaxonCEnabled)'=='true'">
+    <ClCompile>
+      <!-- saxonc_export.h comes with the prebuilt API in SaxonCHE\include. -->
+      <AdditionalIncludeDirectories>$(SaxonCSrcDir)include;$(SaxonCDir)SaxonCHE\include;$(SaxonCCoreDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>CLIPWATCH_SAXON=1;SAXONC_STATIC_DEFINE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(SaxonCCoreDir)lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>saxonc-core-he.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- Loaded with the first XPath query; ClipWatch runs without the DLL. -->
+      <DelayLoadDLLs>saxonc-core-he.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup Label="SaxonC" Condition="'$(SaxonCEnabled)'=='true'">
+    <!-- Saxonica's code, unchanged and as it comes: no precompiled header, no warnings. -->
+    <ClCompile Include="$(SaxonCSrcDir)lib\saxonc_version.c;$(SaxonCSrcDir)lib\CPPUserFunctionHandler.cpp;$(SaxonCSrcDir)lib\DocumentBuilder.cpp;$(SaxonCSrcDir)lib\SaxonApiException.cpp;$(SaxonCSrcDir)lib\SaxonCGlue.c;$(SaxonCSrcDir)lib\SaxonCProcessor.c;$(SaxonCSrcDir)lib\SaxonCXPath.c;$(SaxonCSrcDir)lib\SaxonProcessor.cpp;$(SaxonCSrcDir)lib\SchemaValidator.cpp;$(SaxonCSrcDir)lib\XPathProcessor.cpp;$(SaxonCSrcDir)lib\XQueryProcessor.cpp;$(SaxonCSrcDir)lib\XdmArray.cpp;$(SaxonCSrcDir)lib\XdmAtomicValue.cpp;$(SaxonCSrcDir)lib\XdmFunctionItem.cpp;$(SaxonCSrcDir)lib\XdmItem.cpp;$(SaxonCSrcDir)lib\XdmMap.cpp;$(SaxonCSrcDir)lib\XdmNode.cpp;$(SaxonCSrcDir)lib\XdmValue.cpp;$(SaxonCSrcDir)lib\Xslt30Processor.cpp;$(SaxonCSrcDir)lib\XsltExecutable.cpp;$(SaxonCSrcDir)lib\XsdCompiler.cpp;$(SaxonCSrcDir)lib\XsdSchema.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <SDLCheck>false</SDLCheck>
+      <ConformanceMode>false</ConformanceMode>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Base64.h">
       <DependentUpon>Base64.cpp</DependentUpon>
@@ -286,6 +326,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     </ClInclude>
     <ClInclude Include="FileInspector.h">
       <DependentUpon>FileInspector.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="FilterWindow.h">
+      <DependentUpon>FilterWindow.cpp</DependentUpon>
     </ClInclude>
     <ClInclude Include="Formatter.h">
       <DependentUpon>Formatter.cpp</DependentUpon>
@@ -329,6 +372,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="WindowState.h">
       <DependentUpon>WindowState.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="XPathEngine.h">
+      <DependentUpon>XPathEngine.cpp</DependentUpon>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Base64.cpp" />
@@ -344,6 +390,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="ContentView.cpp" />
     <ClCompile Include="ContentWindow.cpp" />
     <ClCompile Include="FileInspector.cpp" />
+    <ClCompile Include="FilterWindow.cpp" />
     <ClCompile Include="Formatter.cpp" />
     <ClCompile Include="ClipWatch.cpp" />
     <ClCompile Include="Json.cpp" />
@@ -355,6 +402,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="RtfPreview.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
+    <ClCompile Include="XPathEngine.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">Create</PrecompiledHeader>
@@ -395,6 +443,21 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- The SaxonC DLLs next to the executable, and to the deploy folder with it. -->
+  <Target Name="CopySaxonC" AfterTargets="Build" Condition="'$(SaxonCEnabled)'=='true'">
+    <ItemGroup>
+      <SaxonCDll Include="$(SaxonCCoreDir)bin\saxonc-core-he.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SaxonCDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(Configuration)'=='Release' And Exists('P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)')"
+          SourceFiles="@(SaxonCDll)" DestinationFolder="P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
+          SkipUnchangedFiles="true" ContinueOnError="true" />
+    <Message Importance="normal" Text="saxonc-core-he.dll copied next to $(TargetFileName)" />
+  </Target>
+  <Target Name="ReportSaxonC" BeforeTargets="ClCompile">
+    <Message Importance="high" Condition="'$(SaxonCEnabled)'=='true'" Text="XPath filter: with SaxonC-HE from $(SaxonCDir)" />
+    <Message Importance="high" Condition="'$(SaxonCEnabled)'!='true'" Text="XPath filter: without engine (no SaxonC-HE SDK in $(SaxonCDir) or not x64)" />
+  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

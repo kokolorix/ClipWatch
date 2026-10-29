@@ -375,3 +375,8 @@ ClipWatch/
 
 # ...but not the Windows platform sources of Scintilla, which are no build output.
 !ThirdParty/scintilla/win32/
+
+# SaxonC-HE for the XPath filter: about 100 MB of DLLs, too big for the
+# repository. Unpack the SDK there yourself, see ThirdParty/README.md.
+ThirdParty/saxonc/
+ThirdParty/SaxonCHE-*.zip
