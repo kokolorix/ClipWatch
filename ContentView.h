@@ -21,7 +21,8 @@
  * Images are fitted to the width (never enlarged) or shown at a zoom factor
  * shared by all images, see SetImageZoom. Pictures rendered from SVG keep
  * their document and are rendered anew at the display size
- * (UpdateSharpImages), so they stay sharp at any zoom.
+ * (UpdateSharpImages), so they stay sharp at any zoom. Each image can be
+ * turned by quarter turns, see RotateImage.
  *
  * Two kinds of selection exist, never both at once:
  * - a text selection from an anchor to a caret position, which may span
@@ -74,6 +75,7 @@ struct ContentBlock
     ClipboardImage        image;                ///< Picture of an image block; its pixels are what is selected and copied.
     std::shared_ptr<const SvgDocument> vector;  ///< The SVG the picture was rendered from; @c nullptr for raster images.
     ClipboardImage        sharp;                ///< @c vector rendered at the display size, see ContentView::UpdateSharpImages.
+    int                   quarterTurns = 0;     ///< Clockwise quarter turns applied to @c image (0 to 3), see ContentView::RotateImage.
 
     /// @brief Creates a block of one of the text styles.
     [[nodiscard]] static ContentBlock MakeText(Style style, std::wstring text);
@@ -296,6 +298,22 @@ public:
 
     /// @brief Display size of an image block divided by its picture size; 1 without a layout.
     [[nodiscard]] double DisplayScale(std::size_t block) const;
+
+    /**
+     * @brief Turns the picture of an image block by quarter turns.
+     *
+     * The pixels themselves are turned, so copying a part, Copy as Base64
+     * and saving work on what is shown. An image selection on the block
+     * turns with it. A picture from SVG is rendered anew turned. Call Layout
+     * afterwards.
+     *
+     * @param block        Index of an image block.
+     * @param quarterTurns Clockwise quarter turns; negative values turn
+     *                     counter-clockwise.
+     * @return @c true if the picture was turned; @c false for other blocks,
+     *         a multiple of four turns or when memory runs out.
+     */
+    bool RotateImage(std::size_t block, int quarterTurns);
 
     /// @brief @c true if UpdateSharpImages would render something.
     [[nodiscard]] bool NeedsSharpImages() const;

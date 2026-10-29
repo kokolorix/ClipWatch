@@ -356,6 +356,57 @@ void ContentWindow::ZoomImagesAt(int steps, POINT client)
                                           : std::format(L"Fit to width ({} %)", percent));
 }
 
+void ContentWindow::RotateImage(int quarterTurns)
+{
+    RECT client{};
+    GetClientRect(m_hwnd, &client);
+    RotateImageAt(quarterTurns, POINT{ (client.left + client.right) / 2, (client.top + client.bottom) / 2 });
+}
+
+void ContentWindow::RotateImageAt(int quarterTurns, POINT client)
+{
+    const POINT point = ToContent(client);
+    const std::optional<std::size_t> block = m_view.ImageNear(point);
+    if (!block)
+    {
+        return;
+    }
+    EndDrag();
+
+    // Where the point lies on the picture, as a fraction; only a point on
+    // it is kept in place, otherwise the scroll position stays.
+    const RECT before = m_view.ImageBounds(*block);
+    const bool inside = PtInRect(&before, point) != FALSE;
+    double fx = inside ? static_cast<double>(point.x - before.left) / (before.right - before.left) : 0.0;
+    double fy = inside ? static_cast<double>(point.y - before.top) / (before.bottom - before.top) : 0.0;
+
+    if (!m_view.RotateImage(*block, quarterTurns))
+    {
+        return;
+    }
+
+    // Clockwise, the fraction (x, y) goes to (1 - y, x).
+    for (int turn = ((quarterTurns % 4) + 4) % 4; turn > 0; --turn)
+    {
+        fx = std::exchange(fy, fx);
+        fx = 1.0 - fx;
+    }
+
+    UpdateLayout();
+    if (inside)
+    {
+        const RECT after = m_view.ImageBounds(*block);
+        const LONG x = after.left + static_cast<LONG>(std::lround(fx * (after.right - after.left)));
+        const LONG y = after.top + static_cast<LONG>(std::lround(fy * (after.bottom - after.top)));
+        m_scrollX = std::clamp(static_cast<int>(x - (client.x - kMargin)), 0, MaximumScrollX());
+        m_scroll = std::clamp(static_cast<int>(y - (client.y - kMargin)), 0, MaximumScroll());
+        SetScrollPos(m_hwnd, SB_HORZ, m_scrollX, TRUE);
+        SetScrollPos(m_hwnd, SB_VERT, m_scroll, TRUE);
+    }
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+    SelectionChanged();  // the selection turned along; the parent updates its commands
+}
+
 void ContentWindow::ShowZoomLabel(std::wstring text)
 {
     m_zoomLabel = std::move(text);
@@ -660,11 +711,24 @@ void ContentWindow::OnContextMenu(POINT screen)
         const bool grayed = state != static_cast<UINT>(-1) && (state & (MF_GRAYED | MF_DISABLED)) != 0;
         AppendMenuW(menu, MF_STRING | (grayed ? MF_GRAYED : MF_ENABLED), item.id, item.text);
     }
+    if (m_view.HasImages())
+    {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, IDM_ROTATE_RIGHT, L"Rotate &right\tCtrl+R");
+        AppendMenuW(menu, MF_STRING, IDM_ROTATE_LEFT, L"Rotate &left\tCtrl+Shift+R");
+    }
 
     const UINT command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
                                                           screen.x, screen.y, 0, m_hwnd, nullptr));
     DestroyMenu(menu);
-    if (command != 0)
+    if (command == IDM_ROTATE_RIGHT || command == IDM_ROTATE_LEFT)
+    {
+        // The image under the pointer, not the one in the middle of the view.
+        POINT client = screen;
+        ScreenToClient(m_hwnd, &client);
+        RotateImageAt(command == IDM_ROTATE_RIGHT ? 1 : -1, client);
+    }
+    else if (command != 0)
     {
         SendMessageW(root, WM_COMMAND, MAKEWPARAM(command, 0), 0);
     }

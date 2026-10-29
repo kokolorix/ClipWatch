@@ -70,6 +70,10 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   der Bildbereich den Fokus hat, **Ctrl+0** passt die Bilder wieder an die
   Breite an; mit gedrückter mittlerer Maustaste verschiebt man ein
   gezoomtes Bild. SVG wird bei jedem Zoom neu gerendert und bleibt scharf.
+  **Ctrl+R / Ctrl+Shift+R** (Menü View, Toolbar-Knopf *Rotate* oder
+  Kontextmenü) drehen das Bild um 90° im / gegen den Uhrzeigersinn, etwa ein
+  quer aufgenommenes Foto; Kopieren, Als Base64 kopieren und ein gewählter
+  Ausschnitt verwenden danach das gedrehte Bild.
 - **Kopierte Dateien**, aus dem Explorer, aus dem Projektmappen-Explorer von
   Visual Studio oder aus VS Code:
   - Bilddateien werden angezeigt, mit Abmessungen, Pixelformat, Codec und
@@ -177,6 +181,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Alt+0 / Alt+Shift+0 | Alles zuklappen / aufklappen |
 | Alt+1 … Alt+5 | Ebene 1 … 5 zuklappen |
 | Ctrl++ / Ctrl+- / Ctrl+0, Ctrl+Mausrad | Zoom vergrößern / verkleinern / zurücksetzen |
+| Ctrl+R / Ctrl+Shift+R | Bild nach rechts / links drehen |
 
 **Help → About** listet alle Kürzel. Die Liste wird aus der
 Accelerator-Tabelle erzeugt und ist deshalb immer vollständig.

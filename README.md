@@ -64,7 +64,10 @@ installer. You run one EXE.
   pixels stay sharp squares), **Ctrl++ / Ctrl+-** zoom too while the image
   area has the focus, **Ctrl+0** fits the images to the width again; drag
   with the middle button to move a zoomed image. SVG is rendered anew at
-  each zoom and stays sharp.
+  each zoom and stays sharp. **Ctrl+R / Ctrl+Shift+R** (View menu, toolbar
+  button *Rotate* or the context menu) rotate the image by 90° clockwise /
+  counter-clockwise, e.g. a photo taken sideways; copying, Copy as Base64
+  and a selected part then use the rotated image.
 - **Copied files**, from Explorer, Visual Studio's Solution Explorer or VS Code:
   - Image files are shown, with their dimensions, pixel format, codec and EXIF
     orientation.
@@ -168,6 +171,7 @@ installer. You run one EXE.
 | Alt+0 / Alt+Shift+0 | Fold all / unfold all |
 | Alt+1 … Alt+5 | Fold level 1 … 5 |
 | Ctrl++ / Ctrl+- / Ctrl+0, Ctrl+Wheel | Zoom in / out / reset |
+| Ctrl+R / Ctrl+Shift+R | Rotate image right / left |
 
 **Help → About** lists all shortcuts. The list is built from the accelerator
 table, so it is always complete.

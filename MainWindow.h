@@ -31,6 +31,8 @@
  * all (Alt+Shift+0) and Zoom in, out and reset (Ctrl++, Ctrl+-, Ctrl+0;
  * the reset item shows the current factor). Zoom acts on the images instead
  * when their area has the focus or there is no text, see ZoomTargetsImages.
+ * Rotate image right and left (Ctrl+R, Ctrl+Shift+R, toolbar button Rotate)
+ * turn the image in the middle of the content by 90 degrees.
  *
  * The toolbar also folds whole nesting levels of the CodeWindow (buttons 1
  * to 5, Alt+1 to Alt+5; pressed means folded), and its text labels can be

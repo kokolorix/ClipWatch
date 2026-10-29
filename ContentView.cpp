@@ -978,12 +978,67 @@ bool ContentView::UpdateSharpImages()
         }
         else
         {
-            // On failure (memory) the enlarged picture is shown, which is still correct.
-            block.sharp = block.vector->Render(static_cast<int>(want.cx), static_cast<int>(want.cy));
+            // Rendered upright, then turned like the picture. On failure
+            // (memory) the enlarged picture is shown, which is still correct.
+            const bool across = block.quarterTurns % 2 != 0;
+            ClipboardImage rendered = block.vector->Render(static_cast<int>(across ? want.cy : want.cx),
+                                                           static_cast<int>(across ? want.cx : want.cy));
+            block.sharp = block.quarterTurns != 0 && !rendered.Empty() ? rendered.Rotated(block.quarterTurns)
+                                                                       : std::move(rendered);
         }
         changed = true;
     }
     return changed;
+}
+
+bool ContentView::RotateImage(std::size_t index, int quarterTurns)
+{
+    const int turns = ((quarterTurns % 4) + 4) % 4;
+    if (index >= m_blocks.size() || turns == 0)
+    {
+        return false;
+    }
+    ContentBlock& block = m_blocks[index];
+    if (block.style != ContentBlock::Style::Image || block.image.Empty())
+    {
+        return false;
+    }
+
+    ClipboardImage turned = block.image.Rotated(turns);
+    if (turned.Empty())
+    {
+        return false;  // out of memory: the picture stays as it is
+    }
+
+    // The selection turns with the picture: clockwise, (x, y) in a W x H
+    // picture goes to (H - y, x).
+    if (index == m_imageBlock && HasImageSelection())
+    {
+        RECT area = m_imageSelection;
+        LONG height = block.image.Size().cy;
+        LONG width = block.image.Size().cx;
+        for (int turn = 0; turn < turns; ++turn)
+        {
+            area = RECT{ height - area.bottom, area.left, height - area.top, area.right };
+            std::swap(width, height);
+        }
+        m_imageSelection = area;
+    }
+
+    block.image = std::move(turned);
+    block.quarterTurns = (block.quarterTurns + turns) % 4;
+
+    // The picture rendered from SVG turns along until UpdateSharpImages
+    // renders it anew; dropped if memory runs out.
+    if (!block.sharp.Empty())
+    {
+        block.sharp = block.sharp.Rotated(turns);
+    }
+
+    // Stale until the next Layout call, as after Splice.
+    m_placements.clear();
+    m_height = 0;
+    return true;
 }
 
 RECT ContentView::ImageRect(std::size_t block) const

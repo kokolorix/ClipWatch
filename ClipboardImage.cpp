@@ -899,6 +899,84 @@ ClipboardImage ClipboardImage::Crop(const RECT& area) const
     return part;
 }
 
+ClipboardImage ClipboardImage::Rotated(int quarterTurns) const
+{
+    ClipboardImage turned;
+    const int turns = ((quarterTurns % 4) + 4) % 4;
+    if (Empty())
+    {
+        return turned;
+    }
+    if (turns == 0)
+    {
+        return Crop(RECT{ 0, 0, m_size.cx, m_size.cy });
+    }
+
+    DIBSECTION section{};
+    if (GetObjectW(m_bitmap, sizeof(section), &section) != sizeof(section) || section.dsBm.bmBits == nullptr)
+    {
+        return turned;
+    }
+
+    const int width = m_size.cx;
+    const int height = m_size.cy;
+    const int targetWidth = turns == 2 ? width : height;
+    const int targetHeight = turns == 2 ? height : width;
+
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateTopDownDib(targetWidth, targetHeight, bits);
+    if (bitmap == nullptr)
+    {
+        LOG_DETAILED_MESSAGE(Error, L"CreateDIBSection failed",
+                             L"GetLastError: " + std::to_wstring(GetLastError()));
+        return turned;
+    }
+
+    GdiFlush();  // GDI may still be writing into the source
+
+    // 32 bpp top-down rows without padding. Copied in tiles, so the
+    // column-wise writes of a quarter turn stay in the cache.
+    const auto* source = static_cast<const std::uint32_t*>(section.dsBm.bmBits);
+    auto* target = static_cast<std::uint32_t*>(bits);
+    const auto sourceStride = static_cast<std::size_t>(width);
+    const auto targetStride = static_cast<std::size_t>(targetWidth);
+    constexpr int kTile = 64;
+    for (int tileY = 0; tileY < height; tileY += kTile)
+    {
+        const int endY = std::min(height, tileY + kTile);
+        for (int tileX = 0; tileX < width; tileX += kTile)
+        {
+            const int endX = std::min(width, tileX + kTile);
+            for (int y = tileY; y < endY; ++y)
+            {
+                const std::uint32_t* row = source + static_cast<std::size_t>(y) * sourceStride;
+                for (int x = tileX; x < endX; ++x)
+                {
+                    std::size_t at = 0;
+                    switch (turns)
+                    {
+                    case 1:  // clockwise: (x, y) -> (height - 1 - y, x)
+                        at = static_cast<std::size_t>(x) * targetStride + static_cast<std::size_t>(height - 1 - y);
+                        break;
+                    case 2:  // half turn: (x, y) -> (width - 1 - x, height - 1 - y)
+                        at = static_cast<std::size_t>(height - 1 - y) * targetStride +
+                             static_cast<std::size_t>(width - 1 - x);
+                        break;
+                    default:  // counter-clockwise: (x, y) -> (y, width - 1 - x)
+                        at = static_cast<std::size_t>(width - 1 - x) * targetStride + static_cast<std::size_t>(y);
+                        break;
+                    }
+                    target[at] = row[x];
+                }
+            }
+        }
+    }
+
+    turned.m_bitmap = bitmap;
+    turned.m_size = { targetWidth, targetHeight };
+    return turned;
+}
+
 HGLOBAL ClipboardImage::CreatePackedDib() const
 {
     if (Empty())

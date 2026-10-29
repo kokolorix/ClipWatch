@@ -168,6 +168,19 @@ public:
     [[nodiscard]] ClipboardImage Crop(const RECT& area) const;
 
     /**
+     * @brief Copies the image turned by quarter turns.
+     *
+     * Lossless: the pixels are only rearranged. One turn of a W x H image
+     * gives an H x W image.
+     *
+     * @param quarterTurns Quarter turns clockwise; negative values turn
+     *                     counter-clockwise. Taken modulo 4.
+     * @return The turned image, or an empty object if the image is empty or
+     *         the bitmap cannot be created.
+     */
+    [[nodiscard]] ClipboardImage Rotated(int quarterTurns) const;
+
+    /**
      * @brief Encodes the image as a packed 24 bpp DIB for @c CF_DIB.
      *
      * 24 bpp because transparency has already been blended away, and readers

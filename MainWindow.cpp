@@ -379,7 +379,8 @@ namespace
         kImageFormat = 3,
         kImageWrap = 4,
         kImageFind = 5,
-        kImageFoldLevel1 = 6  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageRotate = 6,
+        kImageFoldLevel1 = 7  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -414,6 +415,7 @@ namespace
             L'\xE943',  // Code: format
             L'\xE751',  // ReturnKey: word wrap
             L'\xE721',  // Search: find
+            L'\xE7AD',  // Rotate: rotate image right
         };
 
         const int size = MulDiv(16, static_cast<int>(dpi), 96);
@@ -539,6 +541,7 @@ namespace
         case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, Base64 and rich text as pages or image (Ctrl+Shift+F)";
         case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         case IDM_FIND:       return L"Find in the text (Ctrl+F)";
+        case IDM_ROTATE_RIGHT: return L"Rotate the image 90\u00B0 clockwise (Ctrl+R; Ctrl+Shift+R: counter-clockwise)";
         case IDM_FOLD_LEVEL_1: return L"Fold the outermost blocks (Alt+1); pressed: folded";
         case IDM_FOLD_LEVEL_2: return L"Fold the blocks at depth 2 (Alt+2); pressed: folded";
         case IDM_FOLD_LEVEL_3: return L"Fold the blocks at depth 3 (Alt+3); pressed: folded";
@@ -948,6 +951,7 @@ void MainWindow::CreateToolbar()
                BTNS_CHECK | BTNS_AUTOSIZE, L"Wrap"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         button(image(kImageFind), IDM_FIND, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Find"),
+        button(image(kImageRotate), IDM_ROTATE_RIGHT, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Rotate"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
     };
     SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
@@ -1242,6 +1246,7 @@ void MainWindow::UpdateTitle()
 void MainWindow::SyncCommandState()
 {
     const bool canCopy = m_hasSelection || (m_codeShown && m_codeHasSelection);
+    const bool canRotate = m_content != nullptr && m_content->HasImages();
     // Levels the shown text has; the others are greyed, but keep their state.
     const unsigned foldable = m_codeShown ? m_code->FoldableLevels() : 0u;
 
@@ -1250,6 +1255,7 @@ void MainWindow::SyncCommandState()
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_MONITOR, MAKELPARAM(m_monitoring ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_COPY, MAKELPARAM(canCopy ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_FIND, MAKELPARAM(m_codeShown ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_ROTATE_RIGHT, MAKELPARAM(canRotate ? TRUE : FALSE, 0));
         for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
         {
             const unsigned bit = 1u << level;
@@ -1282,6 +1288,10 @@ void MainWindow::SyncCommandState()
             EnableMenuItem(menu, command, MF_BYCOMMAND | (canCopyBase64 ? MF_ENABLED : MF_GRAYED));
         }
         EnableMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_code != nullptr ? MF_ENABLED : MF_GRAYED));
+        for (const UINT command : { IDM_ROTATE_RIGHT, IDM_ROTATE_LEFT })
+        {
+            EnableMenuItem(menu, command, MF_BYCOMMAND | (canRotate ? MF_ENABLED : MF_GRAYED));
+        }
 
         // Zoom: kept for the next text, so available without one; "Reset" shows the factor.
         // For images: the factor, or that they are fitted to the width.
@@ -2471,6 +2481,14 @@ void MainWindow::OnCommand(int id)
         if (m_code != nullptr)
         {
             m_code->SetZoom(id == IDM_ZOOM_RESET ? 0 : m_code->Zoom() + (id == IDM_ZOOM_IN ? 1 : -1));
+        }
+        break;
+    case IDM_ROTATE_RIGHT:
+    case IDM_ROTATE_LEFT:
+        // Not remembered: new content starts upright.
+        if (m_content != nullptr && m_content->HasImages())
+        {
+            m_content->RotateImage(id == IDM_ROTATE_RIGHT ? 1 : -1);
         }
         break;
     case IDM_MINIMAP:

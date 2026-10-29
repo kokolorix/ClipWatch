@@ -16,6 +16,9 @@
  *   Dragging with the middle button moves the view. A short label shows
  *   the new factor. Pictures from SVG are rendered anew once zooming
  *   pauses, so they stay sharp.
+ * - RotateImage turns the image in the middle of the view by quarter
+ *   turns; the context menu turns the one under the pointer. The spot in
+ *   the middle of the view (or under the pointer) stays in place.
  * - Escape clears the selection.
  *
  * Painting is double buffered, so dragging a selection does not flicker.
@@ -97,6 +100,16 @@ public:
     /// @brief @c true if ZoomImages(steps) would change anything.
     [[nodiscard]] bool CanZoomImages(int steps) const;
 
+    /**
+     * @brief Turns the image in the middle of the view, see ContentView::RotateImage.
+     *
+     * Not remembered: new content starts upright.
+     *
+     * @param quarterTurns Clockwise quarter turns; negative values turn
+     *                     counter-clockwise.
+     */
+    void RotateImage(int quarterTurns);
+
     /// @brief Recreates the fonts after a system font change.
     void UpdateFonts();
 
@@ -174,6 +187,7 @@ private:
 
     void OnPaint();
     void ZoomImagesAt(int steps, POINT client);
+    void RotateImageAt(int quarterTurns, POINT client);
     void ShowZoomLabel(std::wstring text);
     [[nodiscard]] RECT ZoomLabelRect(HDC hdc) const;
     void OnButtonDown(POINT client, bool extend, bool doubleClick);

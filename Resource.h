@@ -123,6 +123,10 @@
 // Edit: XPath filter window
 #define IDM_XPATH_FILTER		32841
 
+// View: turn the image by a quarter turn
+#define IDM_ROTATE_RIGHT		32842
+#define IDM_ROTATE_LEFT			32843
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -152,7 +156,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32842
+#define _APS_NEXT_COMMAND_VALUE		32844
 #define _APS_NEXT_CONTROL_VALUE		1012
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
