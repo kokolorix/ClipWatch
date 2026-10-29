@@ -56,6 +56,41 @@ namespace
         }
         return result;
     }
+
+    /// XPath expressions may contain any character; the JSON strings are UTF-8.
+    std::string Utf8FromWide(const std::wstring& text)
+    {
+        if (text.empty())
+        {
+            return {};
+        }
+        const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0,
+                                             nullptr, nullptr);
+        std::string result(static_cast<std::size_t>(std::max(size, 0)), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), size, nullptr,
+                            nullptr);
+        return result;
+    }
+
+    std::wstring WideFromUtf8(const std::string& text)
+    {
+        if (text.empty())
+        {
+            return {};
+        }
+        const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        std::wstring result(static_cast<std::size_t>(std::max(size, 0)), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), size);
+        return result;
+    }
+
+    /// Names of XPathInput in the settings file.
+    constexpr std::pair<XPathInput, const char*> kXPathInputNames[] = {
+        { XPathInput::Auto, "auto" }, { XPathInput::Xml, "xml" }, { XPathInput::Json, "json" }, { XPathInput::Text, "text" },
+    };
+
+    /// Expressions read from the file at most; FilterWindow keeps fewer.
+    constexpr std::size_t kMaxXPathHistory = 100;
 }
 
 std::filesystem::path GetSettingsFilePath()
@@ -243,6 +278,89 @@ bool SaveViewSettings(const ViewSettings& settings)
         }
     }
     view->Set("foldedLevels", std::move(levels));
+
+    return Json::SaveFile(path, root);
+}
+
+XPathSettings LoadXPathSettings()
+{
+    XPathSettings settings;
+
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return settings;
+    }
+
+    const Json::ParseResult document = Json::ParseFile(path);
+    if (!document)
+    {
+        return settings;
+    }
+
+    settings.anyNamespace = document.value.GetBoolean("xpath.anyNamespace", settings.anyNamespace);
+    const std::string input = document.value.GetString("xpath.input", "auto");
+    for (const auto& [value, name] : kXPathInputNames)
+    {
+        if (input == name)
+        {
+            settings.input = value;
+        }
+    }
+    if (const Json::Value* history = document.value.FindPath("xpath.history"))
+    {
+        if (const Json::Value::Array* list = history->AsArray())
+        {
+            for (const Json::Value& item : *list)
+            {
+                const std::string* expression = item.AsString();
+                if (expression != nullptr && !expression->empty() && settings.history.size() < kMaxXPathHistory)
+                {
+                    settings.history.push_back(WideFromUtf8(*expression));
+                }
+            }
+        }
+    }
+    return settings;
+}
+
+bool SaveXPathSettings(const XPathSettings& settings)
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return false;
+    }
+
+    // Keep the window geometry, the view settings and anything else in the file.
+    Json::ParseResult document = Json::ParseFile(path);
+    Json::Value root = document ? std::move(document.value) : Json::Value();
+    if (!root.IsObject())
+    {
+        root = Json::Value::Object{};
+    }
+
+    Json::Value* xpath = root.Find("xpath");
+    if (xpath == nullptr || !xpath->IsObject())
+    {
+        xpath = &root.Set("xpath", Json::Value::Object{});
+    }
+
+    for (const auto& [value, name] : kXPathInputNames)
+    {
+        if (settings.input == value)
+        {
+            xpath->Set("input", name);
+        }
+    }
+    xpath->Set("anyNamespace", settings.anyNamespace);
+
+    Json::Value::Array history;
+    for (const std::wstring& expression : settings.history)
+    {
+        history.emplace_back(Utf8FromWide(expression));
+    }
+    xpath->Set("history", std::move(history));
 
     return Json::SaveFile(path, root);
 }

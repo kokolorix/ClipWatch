@@ -16,8 +16,11 @@
 
 #include "GlobalHotkey.h"
 #include "Theme.h"
+#include "XPathEngine.h"
 #include <windows.h>
 #include <filesystem>
+#include <string>
+#include <vector>
 
 /**
  * @brief Persisted geometry and show state of a window.
@@ -77,6 +80,22 @@ struct ViewSettings
 };
 
 /**
+ * @brief Options of the XPath filter windows (FilterWindow.h).
+ *
+ * Stored in the settings file in an object of its own:
+ * @code
+ * "xpath": { "history": [ "//book/title", "?items?*?name" ],
+ *            "input": "auto", "anyNamespace": true }
+ * @endcode
+ */
+struct XPathSettings
+{
+    std::vector<std::wstring> history;    ///< Last expressions, the newest first.
+    XPathInput input = XPathInput::Auto;  ///< Stored as "auto", "xml", "json", "text".
+    bool anyNamespace = true;             ///< Unprefixed element names match any namespace.
+};
+
+/**
  * @brief Returns the full path of the settings file.
  *
  * @return @c %LOCALAPPDATA%\\ClipWatch\\window.json, or an empty path if the
@@ -121,6 +140,16 @@ ViewSettings LoadViewSettings();
  * @return @c true on success; otherwise @c false.
  */
 bool SaveViewSettings(const ViewSettings& settings);
+
+/// @brief Reads the XPath filter options; missing values keep their defaults.
+XPathSettings LoadXPathSettings();
+
+/**
+ * @brief Writes the XPath filter options, keeping everything else in the file.
+ *
+ * @return @c true on success; otherwise @c false.
+ */
+bool SaveXPathSettings(const XPathSettings& settings);
 
 /**
  * @brief Captures the current state of a window.
