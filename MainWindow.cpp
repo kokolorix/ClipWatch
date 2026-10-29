@@ -10,6 +10,7 @@
 #include "Clipboard.h"
 #include "CodeWindow.h"
 #include "ContentWindow.h"
+#include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
 #include "SyntaxHighlighter.h"
@@ -351,6 +352,24 @@ namespace
         return std::nullopt;
     }
 
+    constexpr UINT kFoldLevelCommands[] = {
+        IDM_FOLD_LEVEL_1, IDM_FOLD_LEVEL_2, IDM_FOLD_LEVEL_3, IDM_FOLD_LEVEL_4, IDM_FOLD_LEVEL_5,
+        IDM_FOLD_LEVEL_6, IDM_FOLD_LEVEL_7, IDM_FOLD_LEVEL_8, IDM_FOLD_LEVEL_9
+    };
+    static_assert(std::size(kFoldLevelCommands) == CodeWindow::kFoldLevels);
+
+    int FoldLevelIndex(UINT command)
+    {
+        for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
+        {
+            if (kFoldLevelCommands[level] == command)
+            {
+                return level;
+            }
+        }
+        return -1;
+    }
+
     /// Toolbar image indices, in the order CreateGlyphImages adds them.
     enum ToolbarImage : int
     {
@@ -525,6 +544,10 @@ namespace
         case IDM_FOLD_LEVEL_3: return L"Fold the blocks at depth 3 (Alt+3); pressed: folded";
         case IDM_FOLD_LEVEL_4: return L"Fold the blocks at depth 4 (Alt+4); pressed: folded";
         case IDM_FOLD_LEVEL_5: return L"Fold the blocks at depth 5 (Alt+5); pressed: folded";
+        case IDM_FOLD_LEVEL_6: return L"Fold the blocks at depth 6 (Alt+6); pressed: folded";
+        case IDM_FOLD_LEVEL_7: return L"Fold the blocks at depth 7 (Alt+7); pressed: folded";
+        case IDM_FOLD_LEVEL_8: return L"Fold the blocks at depth 8 (Alt+8); pressed: folded";
+        case IDM_FOLD_LEVEL_9: return L"Fold the blocks at depth 9 (Alt+9); pressed: folded";
         default:             return L"";
         }
     }
@@ -632,8 +655,10 @@ bool MainWindow::AnyWindowMonitoring() noexcept
 bool MainWindow::IsOwnWindow(HWND hwnd) noexcept
 {
     const HWND root = hwnd != nullptr ? GetAncestor(hwnd, GA_ROOT) : nullptr;
+    // A filter window belongs to the window that owns it.
     return root != nullptr &&
-           std::any_of(s_windows.begin(), s_windows.end(), [root](const MainWindow* w) { return w->m_hwnd == root; });
+           std::any_of(s_windows.begin(), s_windows.end(),
+                       [root](const MainWindow* w) { return w->m_hwnd == root || w->m_filterWindow == root; });
 }
 
 HWND MainWindow::TopWindow() noexcept
@@ -674,6 +699,11 @@ void MainWindow::HideAll()
     s_topBeforeHiding = TopWindow();
     for (const MainWindow* window : s_windows)
     {
+        // Hiding the owner leaves owned windows on the screen.
+        if (window->m_filterWindow != nullptr)
+        {
+            ShowWindow(window->m_filterWindow, SW_HIDE);
+        }
         ShowWindow(window->m_hwnd, SW_HIDE);
     }
 }
@@ -705,6 +735,10 @@ void MainWindow::ShowAll()
         const int command = window->m_maximizeOnShow ? SW_SHOWMAXIMIZED : IsIconic(hwnd) ? SW_RESTORE : SW_SHOW;
         window->m_maximizeOnShow = false;
         ShowWindow(hwnd, command);
+        if (window->m_filterWindow != nullptr && !IsWindowVisible(window->m_filterWindow))
+        {
+            ShowWindow(window->m_filterWindow, SW_SHOWNA);
+        }
     };
     MainWindow* topWindow = nullptr;
     for (MainWindow* window : s_windows)
@@ -920,11 +954,11 @@ void MainWindow::CreateToolbar()
 
     // Fold levels: the digit says it all, so no label; without the image
     // list the digit is the label.
-    static constexpr const wchar_t* kDigits[] = { L"1", L"2", L"3", L"4", L"5" };
+    static constexpr const wchar_t* kDigits[] = { L"1", L"2", L"3", L"4", L"5", L"6", L"7", L"8", L"9" };
     static_assert(ARRAYSIZE(kDigits) == CodeWindow::kFoldLevels);
     for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
     {
-        const TBBUTTON levelButton = button(image(kImageFoldLevel1 + level), IDM_FOLD_LEVEL_1 + level, 0,
+        const TBBUTTON levelButton = button(image(kImageFoldLevel1 + level), kFoldLevelCommands[level], 0,
                                             BTNS_CHECK | BTNS_AUTOSIZE, m_images != nullptr ? nullptr : kDigits[level]);
         SendMessageW(m_toolbar, TB_ADDBUTTONSW, 1, reinterpret_cast<LPARAM>(&levelButton));
     }
@@ -979,6 +1013,10 @@ void MainWindow::ApplyTheme(bool switched)
     if (m_code != nullptr)
     {
         m_code->ApplyTheme();
+    }
+    if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
+    {
+        filter->ApplyTheme();
     }
     RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 
@@ -1127,6 +1165,58 @@ void MainWindow::UpdateCodePane()
 
     LayoutChildren();
     SyncCommandState();
+    UpdateFilterSource();
+}
+
+void MainWindow::OpenFilter()
+{
+    if (m_filterWindow != nullptr)
+    {
+        if (IsIconic(m_filterWindow))
+        {
+            ShowWindow(m_filterWindow, SW_RESTORE);
+        }
+        SetForegroundWindow(m_filterWindow);
+        if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
+        {
+            filter->FocusExpression();
+        }
+        return;
+    }
+
+    FilterViewOptions options;
+    options.wordWrap = m_wordWrap;
+    options.miniMap = m_miniMap;
+    options.zoom = m_zoom;
+    m_filterWindow = FilterWindow::Create(m_hwnd, options);
+    if (m_filterWindow == nullptr)
+    {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    UpdateFilterSource();
+}
+
+void MainWindow::UpdateFilterSource()
+{
+    FilterWindow* filter = FilterWindow::From(m_filterWindow);
+    if (filter == nullptr || m_content == nullptr)
+    {
+        return;
+    }
+
+    // What the text pane shows (the clipboard text or one text file, also
+    // re-indented), otherwise the clipboard text, e.g. Base64 shown as a picture.
+    wchar_t title[128]{};
+    GetWindowTextW(m_hwnd, title, static_cast<int>(std::size(title)));
+    if (m_content->HasHostedBlock())
+    {
+        filter->SetSource(m_content->HostedText(), m_content->HostedLanguage(), title);
+    }
+    else
+    {
+        filter->SetSource(m_clipboardText, DetectLanguage(m_clipboardText), title);
+    }
 }
 
 bool MainWindow::ZoomTargetsImages() const
@@ -1146,6 +1236,7 @@ void MainWindow::UpdateTitle()
         title += L" \u2013 paused";  // en dash; escaped, the file is not UTF-8 for MSVC
     }
     SetWindowTextW(m_hwnd, title.c_str());
+    UpdateFilterSource();  // its title names this window
 }
 
 void MainWindow::SyncCommandState()
@@ -1162,9 +1253,9 @@ void MainWindow::SyncCommandState()
         for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
         {
             const unsigned bit = 1u << level;
-            SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_FOLD_LEVEL_1 + level,
+            SendMessageW(m_toolbar, TB_CHECKBUTTON, kFoldLevelCommands[level],
                          MAKELPARAM((m_foldedLevels & bit) != 0 ? TRUE : FALSE, 0));
-            SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_FOLD_LEVEL_1 + level,
+            SendMessageW(m_toolbar, TB_ENABLEBUTTON, kFoldLevelCommands[level],
                          MAKELPARAM((foldable & bit) != 0 ? TRUE : FALSE, 0));
         }
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_FORMAT, MAKELPARAM(m_formatting ? TRUE : FALSE, 0));
@@ -1233,7 +1324,7 @@ void MainWindow::SyncCommandState()
         for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
         {
             const unsigned bit = 1u << level;
-            const UINT command = static_cast<UINT>(IDM_FOLD_LEVEL_1 + level);
+            const UINT command = kFoldLevelCommands[level];
             CheckMenuItem(menu, command, MF_BYCOMMAND | ((m_foldedLevels & bit) != 0 ? MF_CHECKED : MF_UNCHECKED));
             EnableMenuItem(menu, command, MF_BYCOMMAND | ((foldable & bit) != 0 ? MF_ENABLED : MF_GRAYED));
         }
@@ -1365,6 +1456,21 @@ void MainWindow::CopySelection()
 
     const std::wstring text = fromCode ? m_code->SelectedText() : m_content->SelectedText();
     const ClipboardImage image = fromCode ? ClipboardImage() : m_content->SelectedImage();
+    CopyToClipboard(text, image);
+}
+
+void MainWindow::CopyText(HWND window, const std::wstring& text)
+{
+    const auto found = std::find_if(s_windows.begin(), s_windows.end(),
+                                    [window](const MainWindow* w) { return w->m_hwnd == window; });
+    if (found != s_windows.end())
+    {
+        (*found)->CopyToClipboard(text, ClipboardImage());
+    }
+}
+
+void MainWindow::CopyToClipboard(const std::wstring& text, const ClipboardImage& image)
+{
     if (text.empty() && image.Empty())
     {
         return;
@@ -2180,6 +2286,9 @@ void MainWindow::OnCommand(int id)
     case IDM_SELECT_ALL:
         SelectAll();
         break;
+    case IDM_XPATH_FILTER:
+        OpenFilter();
+        break;
     case IDM_FIND:
         if (m_codeShown)
         {
@@ -2211,11 +2320,16 @@ void MainWindow::OnCommand(int id)
     case IDM_FOLD_LEVEL_3:
     case IDM_FOLD_LEVEL_4:
     case IDM_FOLD_LEVEL_5:
-        static_assert(IDM_FOLD_LEVEL_5 - IDM_FOLD_LEVEL_1 + 1 == CodeWindow::kFoldLevels,
-                      "One command per fold level");
-        SetFoldedLevels(m_foldedLevels ^ (1u << (id - IDM_FOLD_LEVEL_1)));
-        LOG_DETAILED_MESSAGE(Debug, L"Fold level toggled", std::to_wstring(id - IDM_FOLD_LEVEL_1 + 1));
+    case IDM_FOLD_LEVEL_6:
+    case IDM_FOLD_LEVEL_7:
+    case IDM_FOLD_LEVEL_8:
+    case IDM_FOLD_LEVEL_9:
+    {
+        const int level = FoldLevelIndex(id);
+        SetFoldedLevels(m_foldedLevels ^ (1u << level));
+        LOG_DETAILED_MESSAGE(Debug, L"Fold level toggled", std::to_wstring(level + 1));
         break;
+    }
     case IDM_THEME_SYSTEM:
     case IDM_THEME_LIGHT:
     case IDM_THEME_DARK:
@@ -2585,6 +2699,13 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_CODE_SELECTION_CHANGED:
         m_codeHasSelection = wParam != FALSE;
         SyncCommandState();
+        return 0;
+
+    case WM_FILTER_CLOSED:
+        if (reinterpret_cast<HWND>(wParam) == m_filterWindow)
+        {
+            m_filterWindow = nullptr;
+        }
         return 0;
 
     case WM_CODE_ZOOM_CHANGED:

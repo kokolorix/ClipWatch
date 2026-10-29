@@ -67,6 +67,10 @@
  * with the tray icon, the hotkey or the balloon, restored as it was.
  * Only this window: others stay as they are.
  *
+ * Edit > XPath filter (Ctrl+Shift+Q) opens a FilterWindow beside this
+ * window: XPath 3.1 on the text shown here, XML or JSON, with the result in
+ * a code view of its own. It follows what this window shows.
+ *
  * Format, Word wrap, Minimap, the folded levels, the toolbar labels, the theme and the
  * zoom (also when changed with Ctrl+wheel) are remembered: each change is saved to the settings file at once, and new
  * windows start with the last choice.
@@ -142,6 +146,17 @@ public:
     /// @brief View settings new windows start with, e.g. as loaded at startup.
     static void SetViewSettings(const ViewSettings& settings) noexcept { s_settings = settings; }
 
+    /**
+     * @brief Copies @p text for @p window as Copy does with a selection.
+     *
+     * For the FilterWindow: the window pauses, so it keeps showing what the
+     * text was taken from, and another window shows the copy.
+     *
+     * @param window A MainWindow; nothing happens for any other window.
+     * @param text   The text to put on the clipboard.
+     */
+    static void CopyText(HWND window, const std::wstring& text);
+
 private:
     explicit MainWindow(HWND hwnd) noexcept : m_hwnd(hwnd) {}
 
@@ -188,6 +203,15 @@ private:
      */
     static void UpdateApplicationMenuItems(HMENU menu);
     void CopySelection();
+
+    /// @brief Puts @p text (or @p image) on the clipboard; see CopyText.
+    void CopyToClipboard(const std::wstring& text, const ClipboardImage& image);
+
+    /// @brief Opens the FilterWindow, or brings it to the front.
+    void OpenFilter();
+
+    /// @brief Gives the FilterWindow, if open, the text this window shows now.
+    void UpdateFilterSource();
     void SaveClipboardToFile();
     void SaveClipboardFilesAs(const ClipboardFiles& files);
     void PutSavedFilesOnClipboard(const std::vector<std::filesystem::path>& paths);
@@ -230,6 +254,7 @@ private:
     ContentWindow*  m_content = nullptr;
     HWND            m_codeWindow = nullptr;
     CodeWindow*     m_code = nullptr;            ///< Scintilla view; @c nullptr if it failed.
+    HWND            m_filterWindow = nullptr;    ///< The XPath filter of this window; @c nullptr if closed.
     bool            m_codeShown = false;         ///< The CodeWindow shows a block.
     HIMAGELIST      m_images = nullptr;          ///< Toolbar glyphs.
     HIMAGELIST      m_disabledImages = nullptr;  ///< Toolbar glyphs, greyed.
