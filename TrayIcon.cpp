@@ -31,6 +31,7 @@ namespace
     {
         kCommandToggle = 1,
         kCommandExit = 2,
+        kCommandNewGuid = 3,
     };
 
     /// The small application icon for the current DPI; the caller destroys it.
@@ -368,6 +369,7 @@ void TrayIcon::ShowMenu(POINT screen)
     }
     AppendMenuW(menu, MF_STRING, kCommandToggle,
                 MainWindow::AnyWindowShown() ? L"&Hide ClipWatch" : L"&Show ClipWatch");
+    AppendMenuW(menu, MF_STRING, kCommandNewGuid, L"Copy new &GUID");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, L"E&xit");
     SetMenuDefaultItem(menu, kCommandToggle, FALSE);  // bold: what a click does
@@ -385,6 +387,10 @@ void TrayIcon::ShowMenu(POINT screen)
     {
     case kCommandToggle:
         ToggleWindows();
+        break;
+    case kCommandNewGuid:
+        // Formatted as set in Edit > New GUID.
+        MainWindow::CopyNewGuid(s_hwnd);
         break;
     case kCommandExit:
         LOG_MESSAGE(Info, L"Exit from the tray");

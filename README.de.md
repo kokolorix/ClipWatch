@@ -63,6 +63,23 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 - **Copy as Base64** (Ctrl+Shift+B) und **Copy as data URI**: eine kopierte
   Datei, das Bild der Zwischenablage (als PNG) oder dekodierte Base64-Daten als
   eine Zeile Base64.
+- **Copy encoded / Copy decoded** (Menü Edit und Kontextmenüs) wandeln die
+  Auswahl um, sonst den String, in dem der Cursor steht, und kopieren das
+  Ergebnis:
+  - **Base64:** der Text als UTF-8; dekodiert zurück in Text (UTF-8, UTF-16
+    mit Byte Order Mark oder Windows-1252). Dekodierte Binärdaten werden nicht
+    kopiert; eine Meldung nennt, was es ist.
+  - **JSON string:** maskiert `"`, `\` und Steuerzeichen (`\n`, `\u0001`, …),
+    ohne Anführungszeichen hinzuzufügen; beim Dekodieren darf das Literal
+    samt Anführungszeichen ausgewählt sein.
+  - **URL:** Prozent-Kodierung von UTF-8, nur `A-Z a-z 0-9 - . _ ~` bleiben;
+    beim Dekodieren wird `+` zum Leerzeichen.
+  - **XML:** `& < > " '` als `&amp; &lt; &gt; &quot; &apos;`; beim Dekodieren
+    auch `&#65;`, `&#x41;` und `&nbsp;`, andere Entities bleiben stehen.
+- **New GUID** (Ctrl+G, Menü Edit und Tray-Menü): kopiert eine neue GUID.
+  Unter Edit > New GUID lässt sich einstellen, ob sie mit geschweiften
+  Klammern `{...}` und in Groß- oder Kleinbuchstaben geschrieben wird; der
+  Menüeintrag zeigt das Format.
 - **Bilder:** PNG mit echter Transparenz (per WIC), DIB/DIBV5 und Bitmap.
   Wer ein Rechteck aufzieht, kopiert diesen Ausschnitt in voller Auflösung.
   **Ctrl+Mausrad** zoomt um den Mauszeiger (5 % bis 3200 %, vergrößerte
@@ -175,6 +192,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild |
 | Ctrl+Shift+A / Ctrl+Shift+C | String-Inhalt auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
+| Ctrl+G | Neue GUID kopieren |
 | Ctrl+Shift+Q | XPath-Filter (darin: Enter merkt den Ausdruck, Escape schließt) |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |

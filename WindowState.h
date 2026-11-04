@@ -58,7 +58,8 @@ struct WindowState
  *           "startInTray": false, "hotkey": "Win+Shift+V", "hotkeyEnabled": true,
  *           "trayNotifications": true,
  *           "closeToTray": false,
- *           "minimizeToTray": false, "pdfPreviewPages": 5 }
+ *           "minimizeToTray": false, "pdfPreviewPages": 5,
+ *           "guidBraces": false, "guidUppercase": true }
  * @endcode
  */
 struct ViewSettings
@@ -77,6 +78,8 @@ struct ViewSettings
     bool closeToTray = false;     ///< Closing the last window hides it; only Exit ends ClipWatch.
     bool minimizeToTray = false;  ///< A minimized window goes to the tray instead of the taskbar.
     unsigned pdfPreviewPages = 5;  ///< Pages of a copied PDF file shown as pictures, 0 for none; see PdfPreview.h.
+    bool guidBraces = false;      ///< Copy new GUID: enclosed in braces, {...}.
+    bool guidUppercase = true;    ///< Copy new GUID: hex digits A-F instead of a-f.
 };
 
 /**

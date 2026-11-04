@@ -58,6 +58,20 @@ installer. You run one EXE.
   value in JSON. The copy appears in another window, decoded.
 - **Copy as Base64** (Ctrl+Shift+B) and **Copy as data URI**: a copied file,
   the clipboard image (as PNG) or decoded Base64 data as one line of Base64.
+- **Copy encoded / Copy decoded** (Edit menu and context menus) convert the
+  selection, or else the string the caret is in, and copy the result:
+  - **Base64:** the text as UTF-8; decoded back to text (UTF-8, UTF-16 with
+    byte order mark or Windows-1252). Decoded binary data is not copied; a
+    message names what it is.
+  - **JSON string:** escapes `"`, `\` and control characters (`\n`, `\u0001`,
+    …), without adding quotes; decoding also takes the literal with its quotes.
+  - **URL:** percent encoding of UTF-8, only `A-Z a-z 0-9 - . _ ~` stay;
+    decoding also turns `+` into a space.
+  - **XML:** `& < > " '` as `&amp; &lt; &gt; &quot; &apos;`; decoding also
+    resolves `&#65;`, `&#x41;` and `&nbsp;`, other entities stay.
+- **New GUID** (Ctrl+G, Edit menu and tray menu): copies a new GUID. Edit >
+  New GUID sets whether it is written with braces `{...}` and in upper or
+  lower case; the menu item shows the format.
 - **Images:** PNG with real transparency (decoded with WIC), DIB/DIBV5 and
   bitmap. Drag a rectangle to copy a part of the image in full resolution.
   **Ctrl+wheel** zooms around the mouse pointer (5 % to 3200 %, enlarged
@@ -165,6 +179,7 @@ installer. You run one EXE.
 | Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string content |
 | Ctrl+Shift+B | Copy as Base64 |
+| Ctrl+G | Copy new GUID |
 | Ctrl+Shift+Q | XPath filter (in it: Enter keeps the expression, Escape closes) |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |

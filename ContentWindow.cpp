@@ -711,6 +711,22 @@ void ContentWindow::OnContextMenu(POINT screen)
         const bool grayed = state != static_cast<UINT>(-1) && (state & (MF_GRAYED | MF_DISABLED)) != 0;
         AppendMenuW(menu, MF_STRING | (grayed ? MF_GRAYED : MF_ENABLED), item.id, item.text);
     }
+
+    // Copy encoded / decoded: Base64, JSON string, URL, XML; enabled as in the menu bar.
+    const UINT codingState = bar != nullptr ? GetMenuState(bar, IDM_COPY_BASE64_ENCODED, MF_BYCOMMAND) : 0;
+    const bool codingGrayed = codingState != static_cast<UINT>(-1) && (codingState & (MF_GRAYED | MF_DISABLED)) != 0;
+    for (const bool encode : { true, false })
+    {
+        if (HMENU sub = CreatePopupMenu())
+        {
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_BASE64_ENCODED : IDM_COPY_BASE64_DECODED, L"&Base64");
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_JSON_ENCODED : IDM_COPY_JSON_DECODED, L"&JSON string");
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_URL_ENCODED : IDM_COPY_URL_DECODED, L"&URL");
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_XML_ENCODED : IDM_COPY_XML_DECODED, L"&XML");
+            AppendMenuW(menu, MF_POPUP | (codingGrayed ? MF_GRAYED : MF_ENABLED), reinterpret_cast<UINT_PTR>(sub),
+                        encode ? L"Copy &encoded" : L"Copy &decoded");
+        }
+    }
     if (m_view.HasImages())
     {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

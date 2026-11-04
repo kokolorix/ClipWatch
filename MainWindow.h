@@ -145,6 +145,17 @@ public:
     /// @brief @c true if @p hwnd is one of the windows or belongs to one (a child).
     [[nodiscard]] static bool IsOwnWindow(HWND hwnd) noexcept;
 
+    /**
+     * @brief Puts a new GUID on the clipboard, formatted as the Edit > New GUID
+     *        options say (braces, upper or lower case).
+     *
+     * Also for the tray menu. The windows that follow the clipboard show it.
+     *
+     * @param owner Window that becomes the clipboard owner.
+     * @return @c true if the GUID was placed.
+     */
+    static bool CopyNewGuid(HWND owner);
+
     /// @brief View settings new windows start with, e.g. as loaded at startup.
     static void SetViewSettings(const ViewSettings& settings) noexcept { s_settings = settings; }
 
@@ -249,6 +260,30 @@ private:
 
     /// @brief Puts what is shown on the clipboard as Base64 text: decoded data, a single file or the image.
     void CopyAsBase64(bool dataUri);
+
+    /// @brief What Copy encoded / Copy decoded converts the selection with.
+    enum class TextCoding
+    {
+        Base64,  ///< UTF-8 as Base64; decoded data must be text, see DecodedText in MainWindow.cpp.
+        Json,    ///< Content of a JSON string: \" \\ \n \uXXXX ...; decoding drops surrounding quotes.
+        Url,     ///< Percent encoding of UTF-8 (RFC 3986 component); decoding also takes + as space.
+        Xml,     ///< The five predefined entities; decoding also character references &#...; and &#x...;.
+    };
+
+    /**
+     * @brief Copies the selected text encoded or decoded.
+     *
+     * Without a selection, the content of the string literal the caret is in,
+     * which is selected then. Text that cannot be decoded is reported with a
+     * message, and nothing is copied.
+     *
+     * @param coding The format.
+     * @param encode @c true: encode; @c false: decode.
+     */
+    void CopySelectionConverted(TextCoding coding, bool encode);
+
+    /// @brief The text Copy would take: from the pane with the focus, else from the one with a selection.
+    [[nodiscard]] std::wstring SelectedTextOfPanes() const;
 
     HWND            m_hwnd = nullptr;
     HWND            m_toolbar = nullptr;

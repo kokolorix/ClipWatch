@@ -909,6 +909,22 @@ void CodeWindow::OnContextMenu(POINT screen)
     AppendMenuW(menu, MF_STRING | inString, IDM_SELECT_STRING, L"Select string co&ntent\tCtrl+Shift+A");
     AppendMenuW(menu, MF_STRING | inString, IDM_COPY_STRING, L"Cop&y string content\tCtrl+Shift+C");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    // The selection, or else the string the caret is in.
+    const UINT coding = selected || inString == MF_ENABLED ? MF_ENABLED : MF_GRAYED;
+    for (const bool encode : { true, false })
+    {
+        if (HMENU sub = CreatePopupMenu())
+        {
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_BASE64_ENCODED : IDM_COPY_BASE64_DECODED, L"&Base64");
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_JSON_ENCODED : IDM_COPY_JSON_DECODED, L"&JSON string");
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_URL_ENCODED : IDM_COPY_URL_DECODED, L"&URL");
+            AppendMenuW(sub, MF_STRING, encode ? IDM_COPY_XML_ENCODED : IDM_COPY_XML_DECODED, L"&XML");
+            // The menu owns the submenu and destroys it with itself.
+            AppendMenuW(menu, MF_POPUP | coding, reinterpret_cast<UINT_PTR>(sub),
+                        encode ? L"Copy &encoded" : L"Copy &decoded");
+        }
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_FIND, L"&Find...\tCtrl+F");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const UINT folding = HasLexer(m_language) ? MF_ENABLED : MF_GRAYED;

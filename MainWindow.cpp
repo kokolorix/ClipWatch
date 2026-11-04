@@ -22,6 +22,7 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cwchar>
 #include <filesystem>
@@ -49,6 +50,394 @@ namespace
 {
     /// Window class name of the main window.
     constexpr wchar_t kClassName[] = L"CLIPWATCH";
+
+    /**
+     * @brief Formats a GUID as 8-4-4-4-12 hex digits.
+     *
+     * @param guid      The GUID.
+     * @param braces    Enclosed in @c { and @c }, as the registry writes it.
+     * @param uppercase Digits A-F instead of a-f.
+     */
+    [[nodiscard]] std::wstring FormatGuid(const GUID& guid, bool braces, bool uppercase)
+    {
+        wchar_t buffer[40] = {};
+        const wchar_t* format = uppercase
+            ? L"%08lX-%04hX-%04hX-%02hhX%02hhX-%02hhX%02hhX%02hhX%02hhX%02hhX%02hhX"
+            : L"%08lx-%04hx-%04hx-%02hhx%02hhx-%02hhx%02hhx%02hhx%02hhx%02hhx%02hhx";
+        swprintf_s(buffer, format, guid.Data1, guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1],
+                   guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
+        return braces ? L"{" + std::wstring(buffer) + L"}" : std::wstring(buffer);
+    }
+
+    /**
+     * @brief Converts bytes in a code page to UTF-16.
+     *
+     * @param codePage E.g. @c CP_UTF8 or 1252.
+     * @param flags    @c MB_ERR_INVALID_CHARS to fail on invalid sequences.
+     * @param bytes    The bytes.
+     * @return The text, or @c std::nullopt if the bytes are not valid.
+     */
+    [[nodiscard]] std::optional<std::wstring> BytesToWide(UINT codePage, DWORD flags, std::span<const std::uint8_t> bytes)
+    {
+        if (bytes.empty())
+        {
+            return std::wstring();
+        }
+        if (bytes.size() > static_cast<std::size_t>(INT_MAX))
+        {
+            return std::nullopt;
+        }
+        const char* chars = reinterpret_cast<const char*>(bytes.data());
+        const int length = static_cast<int>(bytes.size());
+        const int size = MultiByteToWideChar(codePage, flags, chars, length, nullptr, 0);
+        if (size <= 0)
+        {
+            return std::nullopt;
+        }
+        std::wstring text(static_cast<std::size_t>(size), L'\0');
+        MultiByteToWideChar(codePage, flags, chars, length, text.data(), size);
+        return text;
+    }
+
+    /// @brief Appends a code point as UTF-16, a surrogate pair above U+FFFF.
+    void AppendCodePoint(std::wstring& text, char32_t codePoint)
+    {
+        if (codePoint > 0xFFFF)
+        {
+            codePoint -= 0x10000;
+            text += static_cast<wchar_t>(0xD800 + (codePoint >> 10));
+            text += static_cast<wchar_t>(0xDC00 + (codePoint & 0x3FF));
+        }
+        else
+        {
+            text += static_cast<wchar_t>(codePoint);
+        }
+    }
+
+    /// @brief Value of a hex digit, or -1.
+    [[nodiscard]] constexpr int HexValue(wchar_t c) noexcept
+    {
+        return c >= L'0' && c <= L'9' ? c - L'0'
+             : c >= L'a' && c <= L'f' ? c - L'a' + 10
+             : c >= L'A' && c <= L'F' ? c - L'A' + 10
+                                      : -1;
+    }
+
+    /**
+     * @brief Escapes text as the content of a JSON string, without the quotes.
+     *
+     * Quote, backslash and control characters are escaped; U+2028 and U+2029
+     * too, which JavaScript does not allow in a string literal. Everything
+     * else stays as it is, also non-ASCII characters.
+     */
+    [[nodiscard]] std::wstring EncodeJsonString(std::wstring_view text)
+    {
+        std::wstring result;
+        result.reserve(text.size() + text.size() / 8);
+        for (const wchar_t c : text)
+        {
+            switch (c)
+            {
+            case L'"':  result += L"\\\""; break;
+            case L'\\': result += L"\\\\"; break;
+            case L'\b': result += L"\\b"; break;
+            case L'\f': result += L"\\f"; break;
+            case L'\n': result += L"\\n"; break;
+            case L'\r': result += L"\\r"; break;
+            case L'\t': result += L"\\t"; break;
+            default:
+                if (c < 0x20 || c == 0x2028 || c == 0x2029)
+                {
+                    wchar_t buffer[8] = {};
+                    swprintf_s(buffer, L"\\u%04X", static_cast<unsigned>(c));
+                    result += buffer;
+                }
+                else
+                {
+                    result += c;
+                }
+                break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief Resolves the escapes of JSON string content.
+     *
+     * Surrounding whitespace and a pair of enclosing quotes are dropped, so
+     * a whole literal can be selected too.
+     *
+     * @param text The content, or the literal with its quotes.
+     * @param error Receives what is wrong, if decoding fails.
+     * @return The text, or @c std::nullopt for an invalid escape.
+     */
+    [[nodiscard]] std::optional<std::wstring> DecodeJsonString(std::wstring_view text, std::wstring& error)
+    {
+        const std::size_t first = text.find_first_not_of(L" \t\r\n");
+        const std::size_t last = text.find_last_not_of(L" \t\r\n");
+        text = first == std::wstring_view::npos ? std::wstring_view() : text.substr(first, last - first + 1);
+        if (text.size() >= 2 && text.front() == L'"' && text.back() == L'"')
+        {
+            text = text.substr(1, text.size() - 2);
+        }
+
+        std::wstring result;
+        result.reserve(text.size());
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] != L'\\')
+            {
+                result += text[i];
+                continue;
+            }
+            if (++i == text.size())
+            {
+                error = L"The text ends with a backslash.";
+                return std::nullopt;
+            }
+            switch (text[i])
+            {
+            case L'"':  result += L'"'; break;
+            case L'\\': result += L'\\'; break;
+            case L'/':  result += L'/'; break;
+            case L'b':  result += L'\b'; break;
+            case L'f':  result += L'\f'; break;
+            case L'n':  result += L'\n'; break;
+            case L'r':  result += L'\r'; break;
+            case L't':  result += L'\t'; break;
+            case L'u':
+            {
+                // Surrogate pairs come as two escapes, each one UTF-16 unit.
+                unsigned value = 0;
+                for (int digit = 0; digit < 4; ++digit)
+                {
+                    const int hex = i + 1 < text.size() ? HexValue(text[i + 1]) : -1;
+                    if (hex < 0)
+                    {
+                        error = L"\\u at position " + std::to_wstring(i) + L" is not followed by four hex digits.";
+                        return std::nullopt;
+                    }
+                    value = value * 16 + static_cast<unsigned>(hex);
+                    ++i;
+                }
+                result += static_cast<wchar_t>(value);
+                break;
+            }
+            default:
+                error = std::wstring(L"Unknown escape \\") + text[i] + L" at position " + std::to_wstring(i) + L".";
+                return std::nullopt;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief Percent-encodes text as UTF-8, like a URL component.
+     *
+     * Only the unreserved characters of RFC 3986 stay as they are:
+     * letters, digits and @c - @c . @c _ @c ~; a space becomes @c %20.
+     */
+    [[nodiscard]] std::wstring EncodeUrl(std::wstring_view text)
+    {
+        static constexpr wchar_t kHex[] = L"0123456789ABCDEF";
+        std::wstring result;
+        for (const char byte : ToUtf8(text))
+        {
+            const auto c = static_cast<unsigned char>(byte);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' ||
+                c == '_' || c == '~')
+            {
+                result += static_cast<wchar_t>(c);
+            }
+            else
+            {
+                result += L'%';
+                result += kHex[c >> 4];
+                result += kHex[c & 0x0F];
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief Resolves percent escapes, and @c + as a space (form encoding).
+     *
+     * A @c % not followed by two hex digits stays as it is. The bytes are
+     * read as UTF-8, or as Windows-1252 if they are not valid UTF-8.
+     */
+    [[nodiscard]] std::wstring DecodeUrl(std::wstring_view text)
+    {
+        const std::string utf8 = ToUtf8(text);
+        std::vector<std::uint8_t> bytes;
+        bytes.reserve(utf8.size());
+        for (std::size_t i = 0; i < utf8.size(); ++i)
+        {
+            const char c = utf8[i];
+            if (c == '%' && i + 2 < utf8.size() && HexValue(utf8[i + 1]) >= 0 && HexValue(utf8[i + 2]) >= 0)
+            {
+                bytes.push_back(static_cast<std::uint8_t>(HexValue(utf8[i + 1]) * 16 + HexValue(utf8[i + 2])));
+                i += 2;
+            }
+            else
+            {
+                bytes.push_back(c == '+' ? std::uint8_t{ ' ' } : static_cast<std::uint8_t>(c));
+            }
+        }
+        std::optional<std::wstring> result = BytesToWide(CP_UTF8, MB_ERR_INVALID_CHARS, bytes);
+        if (!result)
+        {
+            result = BytesToWide(1252, 0, bytes);
+        }
+        return result ? std::move(*result) : std::wstring(text);
+    }
+
+    /// @brief Replaces @c & @c < @c > @c " @c ' by XML's predefined entities.
+    [[nodiscard]] std::wstring EncodeXml(std::wstring_view text)
+    {
+        std::wstring result;
+        result.reserve(text.size() + text.size() / 8);
+        for (const wchar_t c : text)
+        {
+            switch (c)
+            {
+            case L'&':  result += L"&amp;"; break;
+            case L'<':  result += L"&lt;"; break;
+            case L'>':  result += L"&gt;"; break;
+            case L'"':  result += L"&quot;"; break;
+            case L'\'': result += L"&apos;"; break;
+            default:    result += c; break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief Resolves XML's predefined entities and character references.
+     *
+     * @c &amp; @c &lt; @c &gt; @c &quot; @c &apos;, @c &#65; and @c &#x41;,
+     * plus HTML's @c &nbsp;. Anything else, e.g. an entity a DTD declares,
+     * stays as it is.
+     */
+    [[nodiscard]] std::wstring DecodeXml(std::wstring_view text)
+    {
+        static constexpr std::pair<std::wstring_view, wchar_t> kEntities[] = {
+            { L"amp", L'&' }, { L"lt", L'<' }, { L"gt", L'>' }, { L"quot", L'"' }, { L"apos", L'\'' },
+            { L"nbsp", L' ' },
+        };
+
+        std::wstring result;
+        result.reserve(text.size());
+        std::size_t i = 0;
+        while (i < text.size())
+        {
+            const std::size_t end = text[i] == L'&' ? text.find(L';', i + 1) : std::wstring_view::npos;
+            if (end == std::wstring_view::npos || end - i > 12)
+            {
+                result += text[i++];
+                continue;
+            }
+
+            const std::wstring_view name = text.substr(i + 1, end - i - 1);
+            bool resolved = false;
+            if (name.size() >= 2 && name[0] == L'#')
+            {
+                const bool hex = name[1] == L'x' || name[1] == L'X';
+                const std::wstring_view digits = name.substr(hex ? 2 : 1);
+                char32_t value = 0;
+                bool valid = !digits.empty();
+                for (const wchar_t c : digits)
+                {
+                    const int digit = hex ? HexValue(c) : (c >= L'0' && c <= L'9' ? c - L'0' : -1);
+                    if (digit < 0 || value > 0x10FFFF)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    value = value * (hex ? 16 : 10) + static_cast<char32_t>(digit);
+                }
+                // Not a character: 0, surrogates, beyond Unicode.
+                if (valid && value != 0 && value <= 0x10FFFF && (value < 0xD800 || value > 0xDFFF))
+                {
+                    AppendCodePoint(result, value);
+                    resolved = true;
+                }
+            }
+            else
+            {
+                const auto entity = std::ranges::find(kEntities, name, &std::pair<std::wstring_view, wchar_t>::first);
+                if (entity != std::end(kEntities))
+                {
+                    result += entity->second;
+                    resolved = true;
+                }
+            }
+
+            if (resolved)
+            {
+                i = end + 1;
+            }
+            else
+            {
+                result += text[i++];
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief Turns decoded Base64 data into text, if it is text.
+     *
+     * Byte order marks decide UTF-8 or UTF-16; without one, valid UTF-8 is
+     * taken, else Windows-1252. Text has no control characters besides tab,
+     * line breaks and form feed, so binary data is not mistaken for text.
+     *
+     * @param data The decoded bytes.
+     * @return The text, or @c std::nullopt for binary data.
+     */
+    [[nodiscard]] std::optional<std::wstring> DecodedText(std::span<const std::uint8_t> data)
+    {
+        const auto isText = [](const std::wstring& text)
+        {
+            return std::ranges::none_of(text, [](wchar_t c)
+            {
+                return (c < 0x20 && c != L'\t' && c != L'\n' && c != L'\r' && c != L'\f') || c == 0x7F;
+            });
+        };
+
+        std::optional<std::wstring> text;
+        if (data.size() >= 2 && ((data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF)))
+        {
+            // UTF-16 with byte order mark, little or big endian.
+            if (data.size() % 2 != 0)
+            {
+                return std::nullopt;
+            }
+            const bool bigEndian = data[0] == 0xFE;
+            std::wstring utf16;
+            utf16.reserve(data.size() / 2 - 1);
+            for (std::size_t i = 2; i + 1 < data.size(); i += 2)
+            {
+                utf16 += static_cast<wchar_t>(bigEndian ? (data[i] << 8) | data[i + 1] : data[i] | (data[i + 1] << 8));
+            }
+            text = std::move(utf16);
+        }
+        else
+        {
+            const bool bom = data.size() >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF;
+            text = BytesToWide(CP_UTF8, MB_ERR_INVALID_CHARS, bom ? data.subspan(3) : data);
+            if (!text && !bom)
+            {
+                text = BytesToWide(1252, 0, data);
+            }
+        }
+
+        if (!text || !isText(*text))
+        {
+            return std::nullopt;
+        }
+        return text;
+    }
 
     /// Timer that retries reading a clipboard another application keeps open.
     constexpr UINT_PTR kClipboardRetryTimer = 1;
@@ -1287,6 +1676,13 @@ void MainWindow::SyncCommandState()
         {
             EnableMenuItem(menu, command, MF_BYCOMMAND | (canCopyBase64 ? MF_ENABLED : MF_GRAYED));
         }
+        // Encode/decode the selection; in the code pane also the string at the caret.
+        for (const UINT command : { IDM_COPY_BASE64_ENCODED, IDM_COPY_BASE64_DECODED, IDM_COPY_JSON_ENCODED,
+                                    IDM_COPY_JSON_DECODED, IDM_COPY_URL_ENCODED, IDM_COPY_URL_DECODED,
+                                    IDM_COPY_XML_ENCODED, IDM_COPY_XML_DECODED })
+        {
+            EnableMenuItem(menu, command, MF_BYCOMMAND | (canCopy || m_codeShown ? MF_ENABLED : MF_GRAYED));
+        }
         EnableMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_code != nullptr ? MF_ENABLED : MF_GRAYED));
         for (const UINT command : { IDM_ROTATE_RIGHT, IDM_ROTATE_LEFT })
         {
@@ -1393,6 +1789,19 @@ void MainWindow::UpdateApplicationMenuItems(HMENU menu)
     hotkeyItem.dwTypeData = hotkeyText.data();
     SetMenuItemInfoW(menu, IDM_GLOBAL_HOTKEY, FALSE, &hotkeyItem);
 
+    // New GUID: the options, and the item shows what they make.
+    CheckMenuItem(menu, IDM_GUID_BRACES, MF_BYCOMMAND | (s_settings.guidBraces ? MF_CHECKED : MF_UNCHECKED));
+    CheckMenuItem(menu, IDM_GUID_UPPERCASE, MF_BYCOMMAND | (s_settings.guidUppercase ? MF_CHECKED : MF_UNCHECKED));
+    std::wstring guidText = L"&Copy new GUID   ";
+    guidText += FormatGuid(GUID{ 0x12345678, 0x9ABC, 0xDEF0, { 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0 } },
+                           s_settings.guidBraces, s_settings.guidUppercase);
+    guidText += L"\tCtrl+G";
+    MENUITEMINFOW guidItem{};
+    guidItem.cbSize = sizeof(guidItem);
+    guidItem.fMask = MIIM_STRING;
+    guidItem.dwTypeData = guidText.data();
+    SetMenuItemInfoW(menu, IDM_COPY_NEW_GUID, FALSE, &guidItem);
+
     // PDF preview: a number set by hand in the settings file checks no item.
     const auto pdfCommand = std::ranges::find(kPdfPageCommands, s_settings.pdfPreviewPages,
                                               &std::pair<UINT, unsigned>::second);
@@ -1467,6 +1876,149 @@ void MainWindow::CopySelection()
     const std::wstring text = fromCode ? m_code->SelectedText() : m_content->SelectedText();
     const ClipboardImage image = fromCode ? ClipboardImage() : m_content->SelectedImage();
     CopyToClipboard(text, image);
+}
+
+std::wstring MainWindow::SelectedTextOfPanes() const
+{
+    if (m_content == nullptr)
+    {
+        return std::wstring();
+    }
+    const bool codeSelected = m_codeShown && m_code->HasSelection();
+    const bool contentSelected = m_content->HasSelection();
+    const bool fromCode = codeSelected && (m_code->Contains(GetFocus()) || !contentSelected);
+    if (fromCode)
+    {
+        return m_code->SelectedText();
+    }
+    return contentSelected ? m_content->SelectedText() : std::wstring();
+}
+
+void MainWindow::CopySelectionConverted(TextCoding coding, bool encode)
+{
+    static constexpr const wchar_t* kNames[] = { L"Base64", L"JSON string", L"URL", L"XML" };
+    const std::wstring title = std::wstring(L"Copy ") + kNames[static_cast<int>(coding)] +
+                               (encode ? L" encoded" : L" decoded");
+
+    // Nothing selected: the content of the string the caret is in, e.g. a JSON value.
+    if (m_content == nullptr)
+    {
+        return;
+    }
+    const bool anySelection = (m_codeShown && m_code->HasSelection()) || m_content->HasSelection();
+    if (!anySelection && m_codeShown && m_code->InStringLiteral())
+    {
+        m_code->SelectStringLiteral(false);
+        m_code->Focus();
+    }
+    const std::wstring selected = SelectedTextOfPanes();
+    if (selected.empty())
+    {
+        LOG_MESSAGE(Info, title + L": nothing selected");
+        MessageBeep(MB_OK);
+        return;
+    }
+
+    const auto refuse = [&](const std::wstring& message)
+    {
+        LOG_DETAILED_MESSAGE(Info, title + L": not copied", message);
+        MessageBoxW(m_hwnd, message.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION);
+    };
+
+    std::wstring text;
+    switch (coding)
+    {
+    case TextCoding::Base64:
+        if (encode)
+        {
+            const std::string utf8 = ToUtf8(selected);  // no byte order mark
+            text = EncodeBase64(std::span(reinterpret_cast<const std::uint8_t*>(utf8.data()), utf8.size()));
+        }
+        else
+        {
+            const std::optional<std::vector<std::uint8_t>> data = DecodeBase64(selected);
+            if (!data)
+            {
+                refuse(L"The selection is not Base64 encoded.");
+                return;
+            }
+            std::optional<std::wstring> decoded = DecodedText(*data);
+            if (!decoded)
+            {
+                const MediaType* type = DetectMediaType(*data);
+                std::wstring message = L"The decoded data is not text: " + std::to_wstring(data->size()) + L" bytes";
+                if (type != nullptr)
+                {
+                    message += std::wstring(L", ") + type->name;
+                }
+                message += L".\n\nCopy the Base64 text itself to see the data in ClipWatch, "
+                           L"or save it with Save clipboard to file.";
+                refuse(message);
+                return;
+            }
+            text = std::move(*decoded);
+        }
+        break;
+
+    case TextCoding::Json:
+        if (encode)
+        {
+            text = EncodeJsonString(selected);
+        }
+        else
+        {
+            std::wstring error;
+            std::optional<std::wstring> decoded = DecodeJsonString(selected, error);
+            if (!decoded)
+            {
+                refuse(L"The selection is not the content of a JSON string.\n\n" + error);
+                return;
+            }
+            text = std::move(*decoded);
+        }
+        break;
+
+    case TextCoding::Url:
+        text = encode ? EncodeUrl(selected) : DecodeUrl(selected);
+        break;
+
+    case TextCoding::Xml:
+        text = encode ? EncodeXml(selected) : DecodeXml(selected);
+        break;
+    }
+
+    if (text.empty())
+    {
+        MessageBeep(MB_OK);
+        return;
+    }
+
+    LOG_DETAILED_MESSAGE(Info, title, std::to_wstring(selected.size()) + L" -> " + std::to_wstring(text.size()) +
+                                      L" characters" + (text == selected ? L", unchanged" : L""));
+    CopyToClipboard(text, ClipboardImage());
+}
+
+bool MainWindow::CopyNewGuid(HWND owner)
+{
+    GUID guid{};
+    if (FAILED(CoCreateGuid(&guid)))
+    {
+        LOG_MESSAGE(Warning, L"CoCreateGuid failed");
+        MessageBeep(MB_ICONWARNING);
+        return false;
+    }
+    const std::wstring text = FormatGuid(guid, s_settings.guidBraces, s_settings.guidUppercase);
+
+    // Nothing is shown that the GUID was taken from: the windows follow the
+    // clipboard as usual and show it.
+    if (!SetClipboardTextContent(owner, text))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"New GUID could not be copied", DescribeClipboardBlocker());
+        MessageBeep(MB_ICONWARNING);
+        return false;
+    }
+    LOG_DETAILED_MESSAGE(Info, L"New GUID copied", text);
+    return true;
 }
 
 void MainWindow::CopyText(HWND window, const std::wstring& text)
@@ -2286,6 +2838,44 @@ void MainWindow::OnCommand(int id)
     case IDM_COPY_BASE64:
     case IDM_COPY_DATA_URI:
         CopyAsBase64(id == IDM_COPY_DATA_URI);
+        break;
+    case IDM_COPY_BASE64_ENCODED:
+    case IDM_COPY_BASE64_DECODED:
+        CopySelectionConverted(TextCoding::Base64, id == IDM_COPY_BASE64_ENCODED);
+        break;
+    case IDM_COPY_JSON_ENCODED:
+    case IDM_COPY_JSON_DECODED:
+        CopySelectionConverted(TextCoding::Json, id == IDM_COPY_JSON_ENCODED);
+        break;
+    case IDM_COPY_URL_ENCODED:
+    case IDM_COPY_URL_DECODED:
+        CopySelectionConverted(TextCoding::Url, id == IDM_COPY_URL_ENCODED);
+        break;
+    case IDM_COPY_XML_ENCODED:
+    case IDM_COPY_XML_DECODED:
+        CopySelectionConverted(TextCoding::Xml, id == IDM_COPY_XML_ENCODED);
+        break;
+    case IDM_COPY_NEW_GUID:
+        CopyNewGuid(m_hwnd);
+        break;
+    case IDM_GUID_BRACES:
+    case IDM_GUID_UPPERCASE:
+        // Application wide, like the tray options.
+        if (id == IDM_GUID_BRACES)
+        {
+            s_settings.guidBraces = !s_settings.guidBraces;
+        }
+        else
+        {
+            s_settings.guidUppercase = !s_settings.guidUppercase;
+        }
+        LOG_MESSAGE(Debug, std::wstring(L"GUID format: ") + (s_settings.guidBraces ? L"braces, " : L"no braces, ") +
+                               (s_settings.guidUppercase ? L"uppercase" : L"lowercase"));
+        RememberViewSettings();
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
         break;
     case IDM_SAVE_CLIPBOARD:
         SaveClipboardToFile();

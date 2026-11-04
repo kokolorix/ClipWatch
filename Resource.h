@@ -127,6 +127,23 @@
 #define IDM_ROTATE_RIGHT		32842
 #define IDM_ROTATE_LEFT			32843
 
+// Edit > Copy encoded / Copy decoded: the selection as Base64
+#define IDM_COPY_BASE64_ENCODED	32844
+#define IDM_COPY_BASE64_DECODED	32845
+
+// Edit > New GUID
+#define IDM_COPY_NEW_GUID		32846
+#define IDM_GUID_BRACES			32847
+#define IDM_GUID_UPPERCASE		32848
+
+// Edit > Copy encoded / Copy decoded, besides Base64 (32844, 32845)
+#define IDM_COPY_JSON_ENCODED	32849
+#define IDM_COPY_JSON_DECODED	32850
+#define IDM_COPY_URL_ENCODED	32851
+#define IDM_COPY_URL_DECODED	32852
+#define IDM_COPY_XML_ENCODED	32853
+#define IDM_COPY_XML_DECODED	32854
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -156,7 +173,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32844
+#define _APS_NEXT_COMMAND_VALUE		32855
 #define _APS_NEXT_CONTROL_VALUE		1012
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
