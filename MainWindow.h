@@ -26,7 +26,8 @@
  *
  * Commands: Monitor clipboard (Ctrl+M), New window (Ctrl+N), Copy (Ctrl+C),
  * Select all (Ctrl+A), Close window (Ctrl+W), Format JSON, XML and CSV
- * (Ctrl+Shift+F), Word wrap (Alt+Z), Minimap, the Language menu, and for
+ * (Ctrl+Shift+F), Word wrap (Alt+Z), Minimap, Status bar, Tab size, the
+ * Language menu, and for
  * the CodeWindow Find (Ctrl+F, F3, Shift+F3), Fold all (Alt+0), Unfold
  * all (Alt+Shift+0) and Zoom in, out and reset (Ctrl++, Ctrl+-, Ctrl+0;
  * the reset item shows the current factor). Zoom acts on the images instead
@@ -73,7 +74,8 @@
  * window: XPath 3.1 on the text shown here, XML or JSON, with the result in
  * a code view of its own. It follows what this window shows.
  *
- * Format, Word wrap, Minimap, the folded levels, the toolbar labels, the theme and the
+ * Format, Word wrap, Minimap, Status bar, Tab size (also when chosen in the
+ * status bar), the folded levels, the toolbar labels, the theme and the
  * zoom (also when changed with Ctrl+wheel) are remembered: each change is saved to the settings file at once, and new
  * windows start with the last choice.
  */
@@ -282,6 +284,9 @@ private:
      */
     void CopySelectionConverted(TextCoding coding, bool encode);
 
+    /// @brief Sets the CodeWindow's tab width (clamped), remembers it and updates the menu.
+    void SetTabWidth(int columns);
+
     /// @brief The text Copy would take: from the pane with the focus, else from the one with a selection.
     [[nodiscard]] std::wstring SelectedTextOfPanes() const;
 
@@ -301,6 +306,8 @@ private:
     bool            m_formatting = true;         ///< JSON/XML re-indented, CSV as table.
     bool            m_wordWrap = true;           ///< Long lines wrap at the window width.
     bool            m_miniMap = true;            ///< The CodeWindow shows its minimap.
+    bool            m_statusBar = true;          ///< The CodeWindow shows its status bar.
+    int             m_tabWidth = 3;              ///< Tab width of the CodeWindow, see CodeWindow::SetTabWidth.
     bool            m_toolbarLabels = true;      ///< The toolbar buttons show their text.
     unsigned        m_foldedLevels = 0;          ///< Folded nesting levels, see CodeWindow::SetFoldedLevels.
     int             m_zoom = 0;                  ///< Zoom of the CodeWindow in points, see CodeWindow::SetZoom.

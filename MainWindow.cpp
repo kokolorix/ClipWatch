@@ -1182,6 +1182,8 @@ bool MainWindow::OnCreate()
     m_formatting = s_settings.formatting;
     m_wordWrap = s_settings.wordWrap;
     m_miniMap = s_settings.miniMap;
+    m_statusBar = s_settings.statusBar;
+    m_tabWidth = std::clamp(s_settings.tabWidth, CodeWindow::kMinTabWidth, CodeWindow::kMaxTabWidth);
     m_toolbarLabels = s_settings.toolbarLabels;
     m_foldedLevels = s_settings.foldedLevels & CodeWindow::kAllFoldLevels;
     m_zoom = std::clamp(s_settings.zoom, CodeWindow::kMinZoom, CodeWindow::kMaxZoom);
@@ -1206,6 +1208,8 @@ bool MainWindow::OnCreate()
     {
         m_code->SetWordWrap(m_wordWrap);
         m_code->SetMiniMap(m_miniMap);
+        m_code->SetStatusBar(m_statusBar);
+        m_code->SetTabWidth(m_tabWidth);
         m_code->SetFoldedLevels(m_foldedLevels);
         m_code->SetZoom(m_zoom);
         m_content->SetCodeHosting(true);
@@ -1580,6 +1584,8 @@ void MainWindow::OpenFilter()
     FilterViewOptions options;
     options.wordWrap = m_wordWrap;
     options.miniMap = m_miniMap;
+    options.statusBar = m_statusBar;
+    options.tabWidth = m_tabWidth;
     options.zoom = m_zoom;
     m_filterWindow = FilterWindow::Create(m_hwnd, options);
     if (m_filterWindow == nullptr)
@@ -1663,6 +1669,9 @@ void MainWindow::SyncCommandState()
         CheckMenuItem(menu, IDM_FORMAT, MF_BYCOMMAND | (m_formatting ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_miniMap ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(menu, IDM_STATUS_BAR, MF_BYCOMMAND | (m_statusBar ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuRadioItem(menu, IDM_TAB_SIZE_1, IDM_TAB_SIZE_8,
+                           static_cast<UINT>(IDM_TAB_SIZE_1 + m_tabWidth - CodeWindow::kMinTabWidth), MF_BYCOMMAND);
         EnableMenuItem(menu, IDM_COPY, MF_BYCOMMAND | (canCopy ? MF_ENABLED : MF_GRAYED));
         for (const UINT command : { IDM_FIND, IDM_FIND_NEXT, IDM_FIND_PREVIOUS, IDM_FOLD_ALL, IDM_UNFOLD_ALL,
                                     IDM_SELECT_STRING, IDM_COPY_STRING })
@@ -1683,7 +1692,13 @@ void MainWindow::SyncCommandState()
         {
             EnableMenuItem(menu, command, MF_BYCOMMAND | (canCopy || m_codeShown ? MF_ENABLED : MF_GRAYED));
         }
-        EnableMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_code != nullptr ? MF_ENABLED : MF_GRAYED));
+        const UINT codeView = m_code != nullptr ? MF_ENABLED : MF_GRAYED;
+        EnableMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | codeView);
+        EnableMenuItem(menu, IDM_STATUS_BAR, MF_BYCOMMAND | codeView);
+        for (UINT command = IDM_TAB_SIZE_1; command <= IDM_TAB_SIZE_8; ++command)
+        {
+            EnableMenuItem(menu, command, MF_BYCOMMAND | codeView);
+        }
         for (const UINT command : { IDM_ROTATE_RIGHT, IDM_ROTATE_LEFT })
         {
             EnableMenuItem(menu, command, MF_BYCOMMAND | (canRotate ? MF_ENABLED : MF_GRAYED));
@@ -1847,6 +1862,8 @@ void MainWindow::RememberViewSettings()
     s_settings.formatting = m_formatting;
     s_settings.wordWrap = m_wordWrap;
     s_settings.miniMap = m_miniMap;
+    s_settings.statusBar = m_statusBar;
+    s_settings.tabWidth = m_tabWidth;
     s_settings.toolbarLabels = m_toolbarLabels;
     s_settings.foldedLevels = m_foldedLevels;
     s_settings.zoom = m_zoom;
@@ -1855,6 +1872,22 @@ void MainWindow::RememberViewSettings()
     {
         LOG_DETAILED_MESSAGE(Warning, L"View settings could not be saved", GetSettingsFilePath().wstring());
     }
+}
+
+void MainWindow::SetTabWidth(int columns)
+{
+    const int width = std::clamp(columns, CodeWindow::kMinTabWidth, CodeWindow::kMaxTabWidth);
+    if (m_code != nullptr && m_code->TabWidth() != width)
+    {
+        m_code->SetTabWidth(width);
+    }
+    if (width != m_tabWidth)
+    {
+        m_tabWidth = width;
+        LOG_DETAILED_MESSAGE(Debug, L"Tab size chosen", std::to_wstring(width));
+        RememberViewSettings();
+    }
+    SyncCommandState();
 }
 
 void MainWindow::CopySelection()
@@ -3091,6 +3124,28 @@ void MainWindow::OnCommand(int id)
         RememberViewSettings();
         SyncCommandState();
         break;
+    case IDM_STATUS_BAR:
+        m_statusBar = !m_statusBar;
+        if (m_code != nullptr)
+        {
+            m_code->SetStatusBar(m_statusBar);
+        }
+        LOG_MESSAGE(Debug, m_statusBar ? L"Status bar on" : L"Status bar off");
+        RememberViewSettings();
+        SyncCommandState();
+        break;
+    case IDM_TAB_SIZE_1:
+    case IDM_TAB_SIZE_2:
+    case IDM_TAB_SIZE_3:
+    case IDM_TAB_SIZE_4:
+    case IDM_TAB_SIZE_5:
+    case IDM_TAB_SIZE_6:
+    case IDM_TAB_SIZE_7:
+    case IDM_TAB_SIZE_8:
+        static_assert(IDM_TAB_SIZE_8 - IDM_TAB_SIZE_1 == CodeWindow::kMaxTabWidth - CodeWindow::kMinTabWidth,
+                      "One command per tab width in View > Tab size");
+        SetTabWidth(CodeWindow::kMinTabWidth + static_cast<int>(id - IDM_TAB_SIZE_1));
+        break;
     case IDM_CLOSE_WINDOW:
         PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
         break;
@@ -3314,6 +3369,11 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         {
             m_filterWindow = nullptr;
         }
+        return 0;
+
+    case WM_CODE_TAB_WIDTH_CHANGED:
+        // Chosen in the status bar; the CodeWindow has it already.
+        SetTabWidth(static_cast<int>(wParam));
         return 0;
 
     case WM_CODE_ZOOM_CHANGED:
