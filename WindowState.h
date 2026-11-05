@@ -53,6 +53,7 @@ struct WindowState
  * Stored in the same file as the geometry, in an object of its own:
  * @code
  * "view": { "formatting": true, "wordWrap": true, "miniMap": true,
+ *           "statusBar": true, "tabWidth": 3,
  *           "foldedLevels": [ 2, 3 ], "toolbarLabels": true, "zoom": 2,
  *           "theme": "system", "singleInstance": false,
  *           "startInTray": false, "hotkey": "Win+Shift+V", "hotkeyEnabled": true,
@@ -67,6 +68,8 @@ struct ViewSettings
     bool formatting = true;  ///< JSON and XML indented, CSV as a table.
     bool wordWrap = true;    ///< Long lines wrap at the window width.
     bool miniMap = true;     ///< CodeWindow shows the minimap.
+    bool statusBar = true;   ///< CodeWindow shows the status bar.
+    int tabWidth = 3;        ///< Columns of a tab in the CodeWindow; see CodeWindow::SetTabWidth.
     unsigned foldedLevels = 0;  ///< Folded nesting levels, bit n-1 for level n; see CodeWindow::SetFoldedLevels.
     bool toolbarLabels = true;  ///< The toolbar buttons show their text.
     int zoom = 0;               ///< Points added to the CodeWindow's font size; see CodeWindow::SetZoom.

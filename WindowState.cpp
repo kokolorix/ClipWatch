@@ -194,6 +194,8 @@ ViewSettings LoadViewSettings()
         settings.formatting = document.value.GetBoolean("view.formatting", settings.formatting);
         settings.wordWrap   = document.value.GetBoolean("view.wordWrap", settings.wordWrap);
         settings.miniMap    = document.value.GetBoolean("view.miniMap", settings.miniMap);
+        settings.statusBar  = document.value.GetBoolean("view.statusBar", settings.statusBar);
+        settings.tabWidth   = document.value.GetInt("view.tabWidth", settings.tabWidth);
         settings.toolbarLabels = document.value.GetBoolean("view.toolbarLabels", settings.toolbarLabels);
         settings.zoom       = document.value.GetInt("view.zoom", settings.zoom);
         settings.singleInstance = document.value.GetBoolean("view.singleInstance", settings.singleInstance);
@@ -259,6 +261,8 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("formatting", settings.formatting);
     view->Set("wordWrap", settings.wordWrap);
     view->Set("miniMap", settings.miniMap);
+    view->Set("statusBar", settings.statusBar);
+    view->Set("tabWidth", settings.tabWidth);
     view->Set("toolbarLabels", settings.toolbarLabels);
     view->Set("zoom", settings.zoom);
     view->Set("theme", Theme::ModeName(settings.theme));
