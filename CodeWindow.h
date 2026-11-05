@@ -13,7 +13,11 @@
  *   on it scrolls the editor;
  * - a search bar (Ctrl+F) above the text: match case, whole word, regular
  *   expression (ECMAScript), all matches marked, "n of m", Enter or F3 for
- *   the next, Shift+Enter or Shift+F3 for the previous match, Escape closes.
+ *   the next, Shift+Enter or Shift+F3 for the previous match, Escape closes;
+ * - a status bar below the text (SetStatusBar): the caret position, or where
+ *   the selection starts and ends with the number of characters and lines it
+ *   spans; on the right the tab width and the language. A click on the tab
+ *   width offers the others (SetTabWidth).
  *
  * The text is read only. Copying is the parent's business, like with
  * ContentWindow: Scintilla's own menu and clipboard keys are not used, the
@@ -39,6 +43,10 @@ constexpr UINT WM_CODE_SELECTION_CHANGED = WM_APP + 21;
 /// Sent to the parent when the zoom changed, also by Ctrl+wheel or Scintilla's
 /// own keys; @c wParam is the new zoom (see CodeWindow::SetZoom), as an @c int.
 constexpr UINT WM_CODE_ZOOM_CHANGED = WM_APP + 22;
+
+/// Sent to the parent when the user chose a tab width in the status bar;
+/// @c wParam is the new width (see CodeWindow::SetTabWidth), as an @c int.
+constexpr UINT WM_CODE_TAB_WIDTH_CHANGED = WM_APP + 23;
 
 /**
  * @brief The code child window; one instance per window handle.
@@ -86,6 +94,20 @@ public:
 
     /// @brief Shows or hides the minimap.
     void SetMiniMap(bool show);
+
+    /// @brief Shows or hides the status bar.
+    void SetStatusBar(bool show);
+
+    /// Smallest, largest and initial tab width, in columns.
+    static constexpr int kMinTabWidth = 1;
+    static constexpr int kMaxTabWidth = 8;
+    static constexpr int kDefaultTabWidth = 3;
+
+    /// @brief Columns a tab advances to; clamped to kMinTabWidth..kMaxTabWidth.
+    void SetTabWidth(int columns);
+
+    /// @brief The tab width in columns.
+    [[nodiscard]] int TabWidth() const;
 
     /// @brief Follows a change of the system font size.
     void UpdateFonts();
@@ -186,6 +208,7 @@ private:
     void Layout();
     void OnNotify(const SCNotification& notification);
     void OnContextMenu(POINT screen);
+    void OnStatusBarClick(POINT client);
     void CreateFindBar();
     void ApplyFindBarTheme();
     void DeleteFindFont() noexcept;
@@ -207,6 +230,21 @@ private:
     void ShowFindControls(bool show);
     void NotifySelection();
 
+    /// @brief Height of a line of text in the bar font, in pixels.
+    [[nodiscard]] int BarTextHeight() const;
+
+    /// @brief The status bar's part of the client area; empty before the first layout.
+    [[nodiscard]] RECT StatusBarRect() const;
+
+    /// @brief Puts the caret or selection, the tab width and the language in
+    ///        the status bar; repaints it if anything changed.
+    void UpdateStatusBar();
+
+    void PaintStatusBar(HDC hdc) const;
+
+    /// @brief Characters (Unicode code points) before @p position in the document.
+    [[nodiscard]] sptr_t CharacterIndex(sptr_t position) const;
+
     /// @brief Positions of a string literal: with and without its quotes.
     struct StringLiteral
     {
@@ -224,9 +262,10 @@ private:
     HWND  m_findEdit = nullptr;    ///< Search text; the other search controls follow it.
     HWND  m_findStatus = nullptr;
     HWND  m_findTips = nullptr;
-    HFONT m_findFont = nullptr;
+    HFONT m_findFont = nullptr;    ///< Font of the search bar and the status bar.
     bool  m_findVisible = false;
     bool  m_miniMapVisible = true;
+    bool  m_statusBarVisible = true;
     bool  m_matchCase = false;
     bool  m_wholeWord = false;
     bool  m_regex = false;
@@ -234,6 +273,12 @@ private:
     bool  m_dragging = false;      ///< The minimap is being dragged.
 
     bool  m_hadSelection = false;  ///< Last reported selection state.
+
+    int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
+    std::wstring m_statusPosition;     ///< Left: caret or selection.
+    std::wstring m_statusTabWidth;     ///< Right: "Tab size: 4".
+    std::wstring m_statusLanguage;     ///< Far right: the language's name.
+    mutable RECT m_tabWidthField{};    ///< Where the tab width was painted; clicks there open its menu.
 
     std::vector<Match> m_matches;  ///< All matches of the search, sorted.
     std::size_t m_current = static_cast<std::size_t>(-1);  ///< Selected match.

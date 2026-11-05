@@ -40,6 +40,11 @@ namespace
     /// Width of the fold margin at 96 DPI.
     constexpr int kFoldMarginWidth = 14;
 
+    /// Space around the texts of the status bar at 96 DPI: left and right of
+    /// each field, and above plus below the text together.
+    constexpr int kStatusPadding = 8;
+    constexpr int kStatusVerticalPadding = 6;
+
     /// Matches beyond this many are neither counted nor marked.
     constexpr std::size_t kMaxMatches = 100000;
 
@@ -160,11 +165,22 @@ bool CodeWindow::OnCreate()
     m_editor(SCI_SETVISIBLEPOLICY, VISIBLE_SLOP | VISIBLE_STRICT, 4);
     m_editor(SCI_SETYCARETPOLICY, CARET_SLOP | CARET_STRICT | CARET_EVEN, 4);
 
+    // Counting the characters of a selection then only walks the lines at
+    // its ends, not the whole selection; the text is read only, so keeping
+    // the index costs nothing after loading.
+    m_editor(SCI_ALLOCATELINECHARACTERINDEX, SC_LINECHARACTERINDEX_UTF32);
+
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        (*sci)(SCI_SETTABWIDTH, kDefaultTabWidth);
+    }
+
     SetWindowSubclass(editor, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
     SetWindowSubclass(miniMap, MiniMapProc, 0, reinterpret_cast<DWORD_PTR>(this));
 
     CreateFindBar();
     UpdateLineNumberWidth();
+    UpdateStatusBar();
     return true;
 }
 
@@ -305,20 +321,17 @@ void CodeWindow::Layout()
     const int height = client.bottom;
     const UINT dpi = GetDpiForWindow(m_hwnd);
 
+    const int textHeight = BarTextHeight();
+    m_statusHeight = m_statusBarVisible
+                         ? std::min(height, textHeight + Scale(kStatusVerticalPadding, dpi) + 1)  // + top line
+                         : 0;
+
     int top = 0;
     if (m_findVisible)
     {
         // One row: search field, option toggles, previous/next, status, close.
-        TEXTMETRICW metrics{};
-        if (HDC hdc = GetDC(m_hwnd))
-        {
-            HGDIOBJ previous = SelectObject(hdc, m_findFont);
-            GetTextMetricsW(hdc, &metrics);
-            SelectObject(hdc, previous);
-            ReleaseDC(m_hwnd, hdc);
-        }
         const int pad = Scale(4, dpi);
-        const int rowHeight = metrics.tmHeight + Scale(8, dpi);
+        const int rowHeight = textHeight + Scale(8, dpi);
         const int button = rowHeight;
         const int gap = Scale(2, dpi);
 
@@ -344,12 +357,29 @@ void CodeWindow::Layout()
     const int miniMapWidth = m_miniMapVisible ? Scale(kMiniMapWidth, dpi) : 0;
     const int separator = m_miniMapVisible ? 1 : 0;  // the background shows through
     const int editorWidth = std::max(0, width - miniMapWidth - separator);
-    MoveWindow(m_editor.Window(), 0, top, editorWidth, std::max(0, height - top), TRUE);
-    MoveWindow(m_miniMap.Window(), editorWidth + separator, top, miniMapWidth, std::max(0, height - top), TRUE);
+    const int editorHeight = std::max(0, height - top - m_statusHeight);
+    MoveWindow(m_editor.Window(), 0, top, editorWidth, editorHeight, TRUE);
+    MoveWindow(m_miniMap.Window(), editorWidth + separator, top, miniMapWidth, editorHeight, TRUE);
     ShowWindow(m_miniMap.Window(), m_miniMapVisible ? SW_SHOWNA : SW_HIDE);
+
+    const RECT bar = StatusBarRect();
+    InvalidateRect(m_hwnd, &bar, FALSE);
 
     m_viewFirst = m_viewLast = -1;
     UpdateMiniMapView();
+}
+
+int CodeWindow::BarTextHeight() const
+{
+    TEXTMETRICW metrics{};
+    if (HDC hdc = GetDC(m_hwnd))
+    {
+        HGDIOBJ previous = SelectObject(hdc, m_findFont);
+        GetTextMetricsW(hdc, &metrics);
+        SelectObject(hdc, previous);
+        ReleaseDC(m_hwnd, hdc);
+    }
+    return metrics.tmHeight;
 }
 
 void CodeWindow::SetContent(const std::wstring& text, Language language, const std::vector<SyntaxRun>& runs)
@@ -412,6 +442,7 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
         Search(false);
     }
     NotifySelection();
+    UpdateStatusBar();
 }
 
 void CodeWindow::Clear()
@@ -433,6 +464,31 @@ void CodeWindow::SetMiniMap(bool show)
         m_miniMapVisible = show;
         Layout();
     }
+}
+
+void CodeWindow::SetStatusBar(bool show)
+{
+    if (m_statusBarVisible != show)
+    {
+        m_statusBarVisible = show;
+        Layout();
+    }
+}
+
+void CodeWindow::SetTabWidth(int columns)
+{
+    // The minimap too, so its lines are as long as the editor's.
+    const int width = std::clamp(columns, kMinTabWidth, kMaxTabWidth);
+    for (const Sci* sci : { &m_editor, &m_miniMap })
+    {
+        (*sci)(SCI_SETTABWIDTH, static_cast<uptr_t>(width));
+    }
+    UpdateStatusBar();
+}
+
+int CodeWindow::TabWidth() const
+{
+    return static_cast<int>(m_editor(SCI_GETTABWIDTH));
 }
 
 void CodeWindow::UpdateFonts()
@@ -838,6 +894,183 @@ void CodeWindow::NotifySelection()
     }
 }
 
+// --- Status bar ----------------------------------------------------------------
+
+sptr_t CodeWindow::CharacterIndex(sptr_t position) const
+{
+    // The index gives the characters before the line; the rest of the way
+    // is counted within the line.
+    const sptr_t line = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position));
+    const sptr_t lineStart = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    return m_editor(SCI_INDEXPOSITIONFROMLINE, static_cast<uptr_t>(line), SC_LINECHARACTERINDEX_UTF32) +
+           m_editor(SCI_COUNTCHARACTERS, static_cast<uptr_t>(lineStart), position);
+}
+
+void CodeWindow::UpdateStatusBar()
+{
+    // Line and column counted from 1, the column in characters (a tab is
+    // one), as VS Code and Visual Studio show them.
+    struct LineColumn
+    {
+        sptr_t line;
+        sptr_t column;
+    };
+    auto lineColumn = [&](sptr_t position)
+    {
+        const sptr_t line = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position));
+        const sptr_t lineStart = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+        return LineColumn{ line + 1, m_editor(SCI_COUNTCHARACTERS, static_cast<uptr_t>(lineStart), position) + 1 };
+    };
+    auto plural = [](sptr_t count, const wchar_t* one, const wchar_t* many)
+    {
+        return std::format(L"{} {}", count, count == 1 ? one : many);
+    };
+
+    // All selections together: a rectangle or Ctrl+click makes several.
+    sptr_t first = -1;
+    sptr_t last = -1;
+    sptr_t characters = 0;
+    sptr_t lines = 0;
+    sptr_t ranges = 0;
+    const sptr_t count = m_editor(SCI_GETSELECTIONS);
+    for (sptr_t i = 0; i < count; ++i)
+    {
+        const sptr_t start = m_editor(SCI_GETSELECTIONNSTART, static_cast<uptr_t>(i));
+        const sptr_t end = m_editor(SCI_GETSELECTIONNEND, static_cast<uptr_t>(i));
+        if (end <= start)
+        {
+            continue;
+        }
+        ++ranges;
+        first = first < 0 ? start : std::min(first, start);
+        last = std::max(last, end);
+        characters += CharacterIndex(end) - CharacterIndex(start);
+
+        // A selection that ends at the start of a line does not span it.
+        const sptr_t startLine = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+        const sptr_t endLine = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end));
+        const bool endsAtLineStart =
+            endLine > startLine && m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(endLine)) == end;
+        lines += endLine - startLine + (endsAtLineStart ? 0 : 1);
+    }
+
+    std::wstring position;
+    if (ranges == 0)
+    {
+        const LineColumn caret = lineColumn(m_editor(SCI_GETCURRENTPOS));
+        position = std::format(L"Ln {}, Col {}", caret.line, caret.column);
+    }
+    else
+    {
+        const LineColumn from = lineColumn(first);
+        const LineColumn to = lineColumn(last);
+        position = from.line == to.line
+                       ? std::format(L"Ln {}, Col {}\u2013{}", from.line, from.column, to.column)
+                       : std::format(L"Ln {}, Col {} \u2013 Ln {}, Col {}", from.line, from.column, to.line,
+                                     to.column);
+        position += L"   (";
+        if (ranges > 1)
+        {
+            position += plural(ranges, L"selection", L"selections") + L", ";
+        }
+        position += plural(characters, L"character", L"characters") + L", " + plural(lines, L"line", L"lines") + L")";
+    }
+
+    std::wstring tabWidth = std::format(L"Tab size: {}", m_editor(SCI_GETTABWIDTH));
+    std::wstring language = LanguageName(m_language);
+
+    if (position != m_statusPosition || tabWidth != m_statusTabWidth || language != m_statusLanguage)
+    {
+        m_statusPosition = std::move(position);
+        m_statusTabWidth = std::move(tabWidth);
+        m_statusLanguage = std::move(language);
+        const RECT bar = StatusBarRect();
+        InvalidateRect(m_hwnd, &bar, FALSE);
+    }
+}
+
+RECT CodeWindow::StatusBarRect() const
+{
+    RECT client{};
+    GetClientRect(m_hwnd, &client);
+    client.top = std::max(client.top, client.bottom - m_statusHeight);
+    return client;
+}
+
+void CodeWindow::PaintStatusBar(HDC hdc) const
+{
+    m_tabWidthField = RECT{};
+    const RECT bar = StatusBarRect();
+    if (IsRectEmpty(&bar))
+    {
+        return;
+    }
+
+    const Palette& colours = Theme::Colors();
+    const UINT dpi = GetDpiForWindow(m_hwnd);
+    const int pad = Scale(kStatusPadding, dpi);
+
+    // Painted off screen, so the texts do not flicker while the caret moves.
+    HDC memory = CreateCompatibleDC(hdc);
+    HBITMAP bitmap = memory != nullptr ? CreateCompatibleBitmap(hdc, bar.right - bar.left, bar.bottom - bar.top)
+                                       : nullptr;
+    if (bitmap == nullptr)
+    {
+        if (memory != nullptr)
+        {
+            DeleteDC(memory);
+        }
+        return;
+    }
+    HGDIOBJ previousBitmap = SelectObject(memory, bitmap);
+    HGDIOBJ previousFont = SelectObject(memory, m_findFont);
+
+    RECT area{ 0, 0, bar.right - bar.left, bar.bottom - bar.top };
+    FillRect(memory, &area, Theme::Brush(colours.face));
+    RECT topLine{ 0, 0, area.right, 1 };
+    FillRect(memory, &topLine, Theme::Brush(colours.shadow));
+
+    SetBkMode(memory, TRANSPARENT);
+    SetTextColor(memory, colours.faceText);
+    constexpr UINT kFormat = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+
+    // The fields on the right first, from the outside in; the position gets
+    // what is left and is shortened with an ellipsis if need be.
+    RECT text{ pad, 1, area.right - pad, area.bottom };
+    const int separatorInset = Scale(4, dpi);
+    for (const std::wstring* field : { &m_statusLanguage, &m_statusTabWidth })
+    {
+        SIZE size{};
+        GetTextExtentPoint32W(memory, field->c_str(), static_cast<int>(field->size()), &size);
+        RECT fieldRect = text;
+        fieldRect.left = std::max(text.left, text.right - size.cx);
+        DrawTextW(memory, field->c_str(), static_cast<int>(field->size()), &fieldRect, kFormat | DT_RIGHT);
+        if (field == &m_statusTabWidth)
+        {
+            // The whole height and the padding count as the field.
+            m_tabWidthField = RECT{ bar.left + fieldRect.left - pad, bar.top, bar.left + fieldRect.right + pad,
+                                    bar.bottom };
+        }
+
+        const int separatorX = fieldRect.left - pad;
+        if (separatorX > text.left)
+        {
+            RECT separator{ separatorX, area.top + separatorInset, separatorX + 1, area.bottom - separatorInset };
+            FillRect(memory, &separator, Theme::Brush(colours.shadow));
+        }
+        text.right = std::max<long>(text.left, separatorX - pad);
+    }
+    DrawTextW(memory, m_statusPosition.c_str(), static_cast<int>(m_statusPosition.size()), &text,
+              kFormat | DT_LEFT | DT_END_ELLIPSIS);
+
+    BitBlt(hdc, bar.left, bar.top, area.right, area.bottom, memory, 0, 0, SRCCOPY);
+
+    SelectObject(memory, previousFont);
+    SelectObject(memory, previousBitmap);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+}
+
 void CodeWindow::OnNotify(const SCNotification& notification)
 {
     if (notification.nmhdr.hwndFrom != m_editor.Window())
@@ -853,6 +1086,7 @@ void CodeWindow::OnNotify(const SCNotification& notification)
             HighlightBraces();
             HighlightSelectedWord();
             NotifySelection();
+            UpdateStatusBar();
         }
         // Scrolling, but also folding, which hides lines.
         UpdateMiniMapView();
@@ -884,6 +1118,43 @@ int CodeWindow::ZoomPercent() const
     const int normal = std::max(PointSize(), 1);
     const int zoomed = std::max(normal + Zoom(), 2);
     return (zoomed * 100 + normal / 2) / normal;
+}
+
+void CodeWindow::OnStatusBarClick(POINT client)
+{
+    if (!PtInRect(&m_tabWidthField, client))
+    {
+        return;
+    }
+
+    HMENU menu = CreatePopupMenu();
+    if (menu == nullptr)
+    {
+        return;
+    }
+    const int current = TabWidth();
+    for (int width = kMinTabWidth; width <= kMaxTabWidth; ++width)
+    {
+        const std::wstring text = std::format(L"Tab size &{}", width);
+        AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(width), text.c_str());
+    }
+    if (current >= kMinTabWidth && current <= kMaxTabWidth)
+    {
+        CheckMenuRadioItem(menu, kMinTabWidth, kMaxTabWidth, static_cast<UINT>(current), MF_BYCOMMAND);
+    }
+
+    // Above the field, like the menus of VS Code's status bar.
+    POINT screen{ m_tabWidthField.left, m_tabWidthField.top };
+    ClientToScreen(m_hwnd, &screen);
+    const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN |
+                                                                 TPM_BOTTOMALIGN | TPM_LEFTBUTTON,
+                                                        screen.x, screen.y, 0, m_hwnd, nullptr));
+    DestroyMenu(menu);
+    if (chosen != 0 && chosen != current)
+    {
+        SetTabWidth(chosen);
+        SendMessageW(GetParent(m_hwnd), WM_CODE_TAB_WIDTH_CHANGED, static_cast<WPARAM>(chosen), 0);
+    }
 }
 
 void CodeWindow::OnContextMenu(POINT screen)
@@ -1349,6 +1620,22 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         Focus();
         return 0;
 
+    case WM_LBUTTONDOWN:
+        OnStatusBarClick(POINT{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) });
+        return 0;
+
+    case WM_SETCURSOR:
+        // A hand over the tab width, which opens a menu.
+        if (reinterpret_cast<HWND>(wParam) == m_hwnd && LOWORD(lParam) == HTCLIENT)
+        {
+            POINT point{};
+            GetCursorPos(&point);
+            ScreenToClient(m_hwnd, &point);
+            SetCursor(LoadCursorW(nullptr, PtInRect(&m_tabWidthField, point) ? IDC_HAND : IDC_ARROW));
+            return TRUE;
+        }
+        break;
+
     case WM_MOUSEWHEEL:
     case WM_MOUSEHWHEEL:
         // Forwarded by the main window, e.g. while the toolbar has the focus.
@@ -1418,6 +1705,18 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             return brush;
         }
         break;
+
+    case WM_PAINT:
+    {
+        // The status bar; the children paint themselves.
+        PAINTSTRUCT paint{};
+        if (HDC hdc = BeginPaint(m_hwnd, &paint))
+        {
+            PaintStatusBar(hdc);
+            EndPaint(m_hwnd, &paint);
+        }
+        return 0;
+    }
 
     case WM_ERASEBKGND:
     {
