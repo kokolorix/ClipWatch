@@ -215,6 +215,8 @@ bool FilterWindow::OnCreate(const FilterViewOptions& options)
     }
     m_code->SetWordWrap(options.wordWrap);
     m_code->SetMiniMap(options.miniMap);
+    m_code->SetStatusBar(options.statusBar);
+    m_code->SetTabWidth(options.tabWidth);
     m_code->SetZoom(options.zoom);
     m_foldedLevels = options.foldedLevels & CodeWindow::kAllFoldLevels;
     m_code->SetFoldedLevels(m_foldedLevels);
@@ -888,6 +890,7 @@ LRESULT FilterWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
     case WM_CODE_SELECTION_CHANGED:
     case WM_CODE_ZOOM_CHANGED:
+    case WM_CODE_TAB_WIDTH_CHANGED:
         return 0;
 
     case WM_CTLCOLORSTATIC:

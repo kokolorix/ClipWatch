@@ -45,6 +45,8 @@ struct FilterViewOptions
 {
     bool wordWrap = true;
     bool miniMap = true;
+    bool statusBar = true;
+    int  tabWidth = 3;         ///< See CodeWindow::SetTabWidth.
     int  zoom = 0;             ///< See CodeWindow::SetZoom.
     unsigned foldedLevels = 0; ///< See CodeWindow::SetFoldedLevels.
 };
