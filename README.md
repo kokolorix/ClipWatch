@@ -27,6 +27,10 @@ installer. You run one EXE.
 - **Text and code:** shown in a read-only [Scintilla](https://www.scintilla.org)
   view with line numbers, folding, a minimap, bracket matching, highlighting of
   the selected word, zoom, and a search bar that supports regular expressions.
+  A status bar shows the caret position, or where the selection starts and
+  ends with the number of characters and lines it spans, plus the tab size and
+  the language. Status bar and tab size (1–8, default 3) are set in the
+  **View** menu; a click on the tab size in the status bar changes it too.
 - **Syntax highlighting with automatic language detection:** JSON/JSONC, XML,
   HTML, C/C++, C#, JavaScript/TypeScript, SQL (T-SQL and ANSI), PowerShell,
   Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS and Delphi

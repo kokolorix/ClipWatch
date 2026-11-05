@@ -103,6 +103,8 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   | Wrap | Alt+Z | Automatischer Zeilenumbruch an/aus. |
   | Find | Ctrl+F, F3, Shift+F3 | Suchleiste der Code-Ansicht (siehe unten). |
   | Minimap (Menü *View*) | – | Minimap der Code-Ansicht ein/aus. |
+  | Status bar (Menü *View*) | – | Statuszeile der Code-Ansicht ein/aus. |
+  | Tab size (Menü *View*, Klick auf *Tab size* in der Statuszeile) | – | Tabulatorbreite der Code-Ansicht, 1 bis 8 Spalten, Standard 3. |
   | Fold all / Unfold all (Menü *View*) | Alt+0 / Alt+Shift+0 | Alle Blöcke der Code-Ansicht zu- bzw. aufklappen. |
   | 1 … 5 (Menü *View → Fold level*) | Alt+1 … Alt+5 | Ebene n der Code-Ansicht zu-/aufklappen (Umschalter, siehe unten). |
   | Toolbar labels (Menü *View*, Rechtsklick auf die Toolbar) | – | Beschriftungen der Toolbar ein/aus. |
@@ -169,6 +171,20 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   hellblau hinterlegt, Suchtreffer orange. Klicken oder Ziehen scrollt den
   Editor dorthin, das Mausrad scrollt den Editor. Ein-/ausblenden über
   *View → Minimap*, die Wahl wird gespeichert.
+- **Statuszeile** unter dem Text, von `CodeWindow` selbst gezeichnet (Farben
+  des Themes): links die Cursorposition (`Ln 6, Col 1`) oder Anfang und Ende
+  der Markierung mit Anzahl Zeichen und Zeilen
+  (`Ln 4, Col 1 – Ln 5, Col 23   (55 characters, 2 lines)`), bei mehreren
+  Markierungen (Rechteck, Ctrl+Klick) über alle zusammen; rechts die
+  Tabulatorbreite und die Sprache. Ein Klick auf *Tab size* öffnet die
+  Breiten 1 bis 8 (wie *View → Tab size*, Standard 3); die Wahl meldet
+  `CodeWindow` mit `WM_CODE_TAB_WIDTH_CHANGED`, das Hauptfenster speichert sie
+  (`view.tabWidth`). Ein-/ausblenden über *View → Status bar*
+  (`view.statusBar`). Spalten und Zeichen zählen Unicode-Zeichen
+  (ein Tab ist eins, CR+LF zwei); eine Markierung, die am Zeilenanfang endet,
+  zählt diese Zeile nicht mit. Damit das Zählen auch bei sehr großen
+  Markierungen schnell bleibt, führt Scintilla einen Zeichenindex
+  (`SCI_ALLOCATELINECHARACTERINDEX`, UTF-32).
 - **Zoom** (Ctrl+Mausrad, Ctrl++ / Ctrl+- / Ctrl+0, *View*): Scintilla
   addiert den Zoom in Punkten zur Schriftgröße (−10 … +60, Minimap
   unverändert); *Reset zoom* zeigt den Faktor in Prozent relativ zur normalen
@@ -564,6 +580,7 @@ WindowState ..> Json.Value : GetInt/GetBoolean/Set
 Unter `%LOCALAPPDATA%\ClipWatch\window.json` liegen zwei Objekte:
 `window` (`WindowState`, Geometrie des zuletzt geschlossenen Fensters) und
 `view` (`ViewSettings`, die Schalter *Format*, *Wrap*, *Minimap*,
+*Status bar* als `statusBar`, die Tabulatorbreite als `tabWidth`,
 *Toolbar labels*, die zugeklappten Ebenen als Liste, der Zoom in Punkten und
 *Allow only one instance* als `singleInstance`, *Start in tray* als
 `startInTray`, der globale Hotkey als Text `hotkey` wie „Win+Shift+V“ und

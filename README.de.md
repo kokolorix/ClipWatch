@@ -26,8 +26,13 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 ### Inhalt der Zwischenablage
 - **Text und Code:** schreibgeschützte
   [Scintilla](https://www.scintilla.org)-Ansicht mit Zeilennummern, Falten,
-  Minimap, Klammer-Markierung, Hervorhebung des markierten Worts, Zoom und
-  Suchleiste, auch mit regulären Ausdrücken.
+  Minimap, Klammer-Markierung, Hervorhebung des markierten Worts, Zoom,
+  Statuszeile (Cursorposition bzw. Anfang und Ende der Markierung mit Anzahl
+  Zeichen und Zeilen, Tabulatorbreite, Sprache; ein-/ausblendbar über
+  **View → Status bar**) und
+  Suchleiste, auch mit regulären Ausdrücken. Die Tabulatorbreite (1–8,
+  Standard 3) lässt sich über **View → Tab size** oder per Klick in der
+  Statuszeile einstellen.
 - **Syntax-Highlighting mit automatischer Spracherkennung:** JSON/JSONC, XML,
   HTML, C/C++, C#, JavaScript/TypeScript, SQL (T-SQL und ANSI), PowerShell,
   Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS und
