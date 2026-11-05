@@ -144,6 +144,17 @@
 #define IDM_COPY_XML_ENCODED	32853
 #define IDM_COPY_XML_DECODED	32854
 
+// View: status bar of the code view, tab width 1..8 (consecutive, for CheckMenuRadioItem)
+#define IDM_STATUS_BAR			32855
+#define IDM_TAB_SIZE_1			32856
+#define IDM_TAB_SIZE_2			32857
+#define IDM_TAB_SIZE_3			32858
+#define IDM_TAB_SIZE_4			32859
+#define IDM_TAB_SIZE_5			32860
+#define IDM_TAB_SIZE_6			32861
+#define IDM_TAB_SIZE_7			32862
+#define IDM_TAB_SIZE_8			32863
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -173,7 +184,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32855
+#define _APS_NEXT_COMMAND_VALUE		32864
 #define _APS_NEXT_CONTROL_VALUE		1012
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
