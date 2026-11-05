@@ -19,10 +19,14 @@
  *   spans; on the right the tab width and the language. A click on the tab
  *   width offers the others (SetTabWidth).
  *
- * The text is read only. Copying is the parent's business, like with
- * ContentWindow: Scintilla's own menu and clipboard keys are not used, the
- * window shows a context menu whose commands go to the top level window.
- * Selection changes are reported with @c WM_CODE_SELECTION_CHANGED.
+ * The text is read only, unless the parent makes it editable (SetEditable;
+ * MainWindow does while its monitoring is paused). Edits stay in the editor:
+ * the next SetContent with another text replaces them, Text returns them.
+ * Copying is the parent's business, like with ContentWindow: Scintilla's own
+ * menu is not used, the window shows a context menu whose commands go to the
+ * top level window; only Undo, Cut, Paste and Delete, offered while editable,
+ * are handled here. Selection changes are reported with
+ * @c WM_CODE_SELECTION_CHANGED.
  */
 
 #pragma once
@@ -88,6 +92,23 @@ public:
 
     /// @brief Removes the text.
     void Clear();
+
+    /**
+     * @brief Lets the user edit the text, or makes it read only again.
+     *
+     * Edits are kept when the text becomes read only again; undo is collected
+     * only while editable. The minimap follows the edits shortly after.
+     */
+    void SetEditable(bool editable);
+
+    /// @brief @c true while the user may edit the text.
+    [[nodiscard]] bool Editable() const noexcept { return m_editable; }
+
+    /// @brief @c true if the user changed the text since the last SetContent.
+    [[nodiscard]] bool Edited() const noexcept { return m_edited; }
+
+    /// @brief The text as the editor has it now, with the user's edits.
+    [[nodiscard]] std::wstring Text() const;
 
     /// @brief Wraps long lines at the window width, or scrolls sideways.
     void SetWordWrap(bool wrap);
@@ -207,6 +228,8 @@ private:
     void OnDestroy();
     void Layout();
     void OnNotify(const SCNotification& notification);
+    void OnTextEdited();
+    void SyncMiniMap();
     void OnContextMenu(POINT screen);
     void OnStatusBarClick(POINT client);
     void CreateFindBar();
@@ -273,6 +296,9 @@ private:
     bool  m_dragging = false;      ///< The minimap is being dragged.
 
     bool  m_hadSelection = false;  ///< Last reported selection state.
+    bool  m_editable = false;      ///< See SetEditable.
+    bool  m_edited = false;        ///< See Edited.
+    bool  m_loading = false;       ///< SetContent is replacing the text; not an edit.
 
     int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
     std::wstring m_statusPosition;     ///< Left: caret or selection.
@@ -283,7 +309,7 @@ private:
     std::vector<Match> m_matches;  ///< All matches of the search, sorted.
     std::size_t m_current = static_cast<std::size_t>(-1);  ///< Selected match.
 
-    std::wstring m_text;           ///< Shown text, to skip identical updates.
+    std::wstring m_text;           ///< Text of the last SetContent, to skip identical updates; without the edits.
     Language     m_language = Language::None;
     std::vector<SyntaxRun> m_runs; ///< CSV only: the scanner's runs, to style again after a theme switch.
     unsigned     m_foldedLevels = 0;     ///< See SetFoldedLevels.

@@ -198,7 +198,13 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   F3 springt zum nächsten, Shift+Enter bzw. Shift+F3 zum vorigen Treffer
   (zyklisch, zugeklappte Blöcke öffnen sich), Escape schließt. Ein ungültiger
   Ausdruck wird rot gemeldet. Mehr als 100 000 Treffer werden nicht gezählt.
-- Der Text ist schreibgeschützt. Markieren wie in einem Editor, auch
+- Der Text ist schreibgeschützt, solange das Fenster der Zwischenablage folgt.
+  Bei pausierter Überwachung ist er editierbar (Ctrl+Z, Ctrl+X, Ctrl+V und im
+  Kontextmenü Rückgängig, Ausschneiden, Einfügen, Löschen); die Minimap folgt
+  kurz danach. Beim Wiedereinschalten kommt der bearbeitete Text in die
+  Zwischenablage; klappt das nicht, bleibt die Überwachung aus. Umschalten von
+  Formatierung oder Sprache zeigt den Originaltext neu und verwirft die
+  Änderungen. Markieren wie in einem Editor, auch
   Rechteck-Markierung (Alt+Ziehen) und mehrere Markierungen (Ctrl+Klick).
   Kopieren läuft über denselben Ablauf wie in der übrigen Ansicht (Überwachung
   aus, Anzeige im anderen Fenster); Scintillas eigenes Kontextmenü ist durch
@@ -313,7 +319,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | SingleInstance.h / .cpp | Namespace `SingleInstance`: benannter Mutex pro Sitzung; ein zweiter Start bittet bei *Allow only one instance* die laufende Instanz, ihre Fenster zu zeigen, und endet. |
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
 | ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
-| CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
+| CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt, bei pausierter Überwachung editierbar) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
 | FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |

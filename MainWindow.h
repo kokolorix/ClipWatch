@@ -9,7 +9,8 @@
  *   single text or code block (the clipboard text, one text file) goes to a
  *   CodeWindow (Scintilla) instead, below what else there is to show,
  * - follows clipboard changes while "Monitor clipboard" is on and keeps
- *   its content while it is off,
+ *   its content while it is off; then its text can be edited, and switching
+ *   monitoring on again puts the edited text on the clipboard first,
  * - copies the selected text or image part. Copying first switches the
  *   window's monitoring off, so it keeps showing the source. If another
  *   window still follows the clipboard, that one shows the copy; otherwise a

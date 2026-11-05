@@ -31,6 +31,16 @@ namespace
     constexpr int kIdStatus = 16;
     constexpr int kIdClose = 17;
 
+    // Context menu commands handled by the window itself, while editable.
+    constexpr UINT kIdUndo = 0x7000;  // apart from the IDM_ commands
+    constexpr UINT kIdCut = 0x7001;
+    constexpr UINT kIdPaste = 0x7002;
+    constexpr UINT kIdDelete = 0x7003;
+
+    /// Copies the edited text to the minimap after the typing paused this long.
+    constexpr UINT_PTR kMiniMapSyncTimer = 1;
+    constexpr UINT kMiniMapSyncDelay = 300;  // ms
+
     /// The search controls after the edit field, in layout order.
     constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext };
 
@@ -166,8 +176,8 @@ bool CodeWindow::OnCreate()
     m_editor(SCI_SETYCARETPOLICY, CARET_SLOP | CARET_STRICT | CARET_EVEN, 4);
 
     // Counting the characters of a selection then only walks the lines at
-    // its ends, not the whole selection; the text is read only, so keeping
-    // the index costs nothing after loading.
+    // its ends, not the whole selection; the text is mostly read only, so
+    // keeping the index costs next to nothing after loading.
     m_editor(SCI_ALLOCATELINECHARACTERINDEX, SC_LINECHARACTERINDEX_UTF32);
 
     for (const Sci* sci : { &m_editor, &m_miniMap })
@@ -186,6 +196,7 @@ bool CodeWindow::OnCreate()
 
 void CodeWindow::OnDestroy()
 {
+    KillTimer(m_hwnd, kMiniMapSyncTimer);
     if (m_findTips != nullptr)
     {
         DestroyWindow(m_findTips);
@@ -384,7 +395,9 @@ int CodeWindow::BarTextHeight() const
 
 void CodeWindow::SetContent(const std::wstring& text, Language language, const std::vector<SyntaxRun>& runs)
 {
-    if (text == m_text && language == m_language)
+    // While editable, the same text again (a relayout) keeps the edits;
+    // read only, the editor shows exactly the text it is given.
+    if (text == m_text && language == m_language && (m_editable || !m_edited))
     {
         return;
     }
@@ -394,6 +407,9 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
     const std::string utf8 = ToUtf8(text);
     const int pointSize = PointSize();
 
+    // The new text replaces the edits; a pending copy to the minimap too.
+    KillTimer(m_hwnd, kMiniMapSyncTimer);
+    m_loading = true;
     for (const Sci* sci : { &m_editor, &m_miniMap })
     {
         (*sci)(SCI_SETREADONLY, 0);
@@ -406,6 +422,9 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
         (*sci)(SCI_SETREADONLY, 1);
         (*sci)(SCI_EMPTYUNDOBUFFER);
     }
+    m_editor(SCI_SETREADONLY, m_editable ? 0 : 1);
+    m_loading = false;
+    m_edited = false;
 
     m_text = text;
     m_language = language;
@@ -448,6 +467,61 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
 void CodeWindow::Clear()
 {
     SetContent(std::wstring(), Language::None, {});
+}
+
+void CodeWindow::SetEditable(bool editable)
+{
+    if (m_editable == editable)
+    {
+        return;
+    }
+    m_editable = editable;
+    m_editor(SCI_SETREADONLY, editable ? 0 : 1);
+
+    // Undo only within one editing session: not back across a pause, and no
+    // history is kept while read only.
+    m_editor(SCI_SETUNDOCOLLECTION, editable ? 1 : 0);
+    m_editor(SCI_EMPTYUNDOBUFFER);
+}
+
+std::wstring CodeWindow::Text() const
+{
+    const sptr_t length = m_editor(SCI_GETLENGTH);
+    return FromUtf8(TextRange(m_editor, 0, length));
+}
+
+void CodeWindow::OnTextEdited()
+{
+    m_edited = true;
+
+    // The scanner's runs (CSV) no longer fit the text; the styles of the
+    // edit stay as they are until the next SetContent.
+    m_runs.clear();
+
+    // Typing should not copy a large text to the minimap at every key.
+    SetTimer(m_hwnd, kMiniMapSyncTimer, kMiniMapSyncDelay, nullptr);
+}
+
+void CodeWindow::SyncMiniMap()
+{
+    KillTimer(m_hwnd, kMiniMapSyncTimer);
+
+    const sptr_t firstLine = m_miniMap(SCI_GETFIRSTVISIBLELINE);
+    // A pointer into the editor's buffer, terminated with a zero byte.
+    const auto* text = reinterpret_cast<const char*>(m_editor(SCI_GETCHARACTERPOINTER));
+    m_miniMap(SCI_SETREADONLY, 0);
+    m_miniMap(SCI_SETTEXT, 0, text);
+    m_miniMap(SCI_SETREADONLY, 1);
+    m_miniMap(SCI_EMPTYUNDOBUFFER);
+    m_miniMap(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(firstLine));
+
+    UpdateLineNumberWidth();
+    if (m_findVisible && GetWindowTextLengthW(m_findEdit) > 0)
+    {
+        Search(false);  // the matches moved, or new ones were typed
+    }
+    m_viewFirst = m_viewLast = -1;  // SETTEXT removed the markers
+    UpdateMiniMapView();
 }
 
 void CodeWindow::SetWordWrap(bool wrap)
@@ -497,7 +571,7 @@ void CodeWindow::UpdateFonts()
     for (const Sci* sci : { &m_editor, &m_miniMap })
     {
         ApplyLanguage(*sci, m_language, pointSize);
-        if (m_language == Language::Csv)
+        if (m_language == Language::Csv && !m_runs.empty())
         {
             StyleFromRuns(*sci, m_text, m_runs);
         }
@@ -1092,6 +1166,13 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         UpdateMiniMapView();
         break;
 
+    case SCN_MODIFIED:
+        if (!m_loading && (notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) != 0)
+        {
+            OnTextEdited();
+        }
+        break;
+
     case SCN_ZOOM:
         UpdateLineNumberWidth();
         SendMessageW(GetParent(m_hwnd), WM_CODE_ZOOM_CHANGED, static_cast<WPARAM>(Zoom()), 0);
@@ -1174,7 +1255,20 @@ void CodeWindow::OnContextMenu(POINT screen)
         return;
     }
     const bool selected = HasSelection();
+    if (m_editable)
+    {
+        const UINT canUndo = m_editor(SCI_CANUNDO) != 0 ? MF_ENABLED : MF_GRAYED;
+        AppendMenuW(menu, MF_STRING | canUndo, kIdUndo, L"&Undo\tCtrl+Z");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), kIdCut, L"Cu&t\tCtrl+X");
+    }
     AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), IDM_COPY, L"&Copy\tCtrl+C");
+    if (m_editable)
+    {
+        const UINT canPaste = m_editor(SCI_CANPASTE) != 0 ? MF_ENABLED : MF_GRAYED;
+        AppendMenuW(menu, MF_STRING | canPaste, kIdPaste, L"&Paste\tCtrl+V");
+        AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), kIdDelete, L"&Delete\tDel");
+    }
     AppendMenuW(menu, MF_STRING, IDM_SELECT_ALL, L"Select &all\tCtrl+A");
     const UINT inString = InStringLiteral() ? MF_ENABLED : MF_GRAYED;
     AppendMenuW(menu, MF_STRING | inString, IDM_SELECT_STRING, L"Select string co&ntent\tCtrl+Shift+A");
@@ -1206,9 +1300,17 @@ void CodeWindow::OnContextMenu(POINT screen)
     const UINT command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
                                                           screen.x, screen.y, 0, m_hwnd, nullptr));
     DestroyMenu(menu);
-    if (command != 0)
+    switch (command)
     {
+    case 0:
+        break;
+    case kIdUndo:   m_editor(SCI_UNDO); break;
+    case kIdCut:    m_editor(SCI_CUT); break;
+    case kIdPaste:  m_editor(SCI_PASTE); break;
+    case kIdDelete: m_editor(SCI_CLEAR); break;
+    default:
         SendMessageW(GetAncestor(m_hwnd, GA_ROOT), WM_COMMAND, MAKEWPARAM(command, 0), 0);
+        break;
     }
 }
 
@@ -1615,6 +1717,14 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_SIZE:
         Layout();
         return 0;
+
+    case WM_TIMER:
+        if (wParam == kMiniMapSyncTimer)
+        {
+            SyncMiniMap();
+            return 0;
+        }
+        break;
 
     case WM_SETFOCUS:
         Focus();

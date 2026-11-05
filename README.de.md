@@ -24,7 +24,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 ## Funktionen
 
 ### Inhalt der Zwischenablage
-- **Text und Code:** schreibgeschützte
+- **Text und Code:** (bei pausierter Überwachung editierbare)
   [Scintilla](https://www.scintilla.org)-Ansicht mit Zeilennummern, Falten,
   Minimap, Klammer-Markierung, Hervorhebung des markierten Worts, Zoom,
   Statuszeile (Cursorposition bzw. Anfang und Ende der Markierung mit Anzahl
@@ -155,6 +155,10 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 - **Beliebig viele Fenster.** Jedes kann die Überwachung pausieren und
   behält dann seinen Inhalt. Beim Kopieren einer Auswahl pausiert das
   Quellfenster, und die Kopie erscheint in einem anderen Fenster.
+- **Editieren im Pausenmodus.** Solange die Überwachung eines Fensters aus
+  ist, lässt sich sein Text bearbeiten (mit Rückgängig, Ausschneiden,
+  Einfügen). Beim Wiedereinschalten kommt der bearbeitete Text in die
+  Zwischenablage und wird von dort angezeigt.
 - **Helles und dunkles Design:** folgt der Windows-Einstellung oder lässt sich
   unter **View → Theme** wählen.
 - Fenstergeometrie und alle Ansichtsoptionen bleiben zwischen den Sitzungen

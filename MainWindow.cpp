@@ -1837,9 +1837,34 @@ void MainWindow::SetMonitoring(bool monitoring)
 {
     if (m_monitoring != monitoring)
     {
+        // Text edited while paused goes to the clipboard, so resuming shows
+        // it instead of throwing it away. If that fails, the window stays
+        // paused and keeps the edits. Text deleted entirely is just dropped:
+        // an empty clipboard text cannot be placed.
+        const std::wstring edited = monitoring && m_codeShown && m_code->Edited() ? m_code->Text() : std::wstring();
+        if (!edited.empty())
+        {
+            if (!SetClipboardTextContent(m_hwnd, edited))
+            {
+                LOG_DETAILED_MESSAGE(Warning, L"Edited text could not be copied, monitoring stays paused",
+                                     DescribeClipboardBlocker());
+                MessageBeep(MB_ICONWARNING);
+                SyncCommandState();  // the toolbar button checked itself
+                return;
+            }
+            LOG_DETAILED_MESSAGE(Info, L"Edited text copied",
+                                 std::to_wstring(edited.size()) + L" characters");
+        }
+
         m_monitoring = monitoring;
         LOG_DETAILED_MESSAGE(Info, monitoring ? L"Monitoring resumed" : L"Monitoring paused",
                              L"#" + std::to_wstring(m_number));
+
+        // Paused, the text can be edited; following the clipboard, it is read only.
+        if (m_code != nullptr)
+        {
+            m_code->SetEditable(!monitoring);
+        }
 
         if (monitoring)
         {
