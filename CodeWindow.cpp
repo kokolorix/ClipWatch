@@ -30,6 +30,12 @@ namespace
     constexpr int kIdNext = 15;
     constexpr int kIdStatus = 16;
     constexpr int kIdClose = 17;
+    constexpr int kIdFilterLines = 18;
+
+    /// Posted on a double-click in the text, to switch between the filtered
+    /// and the whole text once Scintilla is done with the click;
+    /// @c wParam is the clicked line.
+    constexpr UINT WM_APP_TOGGLE_FILTER = WM_APP + 50;
 
     // Context menu commands handled by the window itself, while editable.
     constexpr UINT kIdUndo = 0x7000;  // apart from the IDM_ commands
@@ -42,7 +48,7 @@ namespace
     constexpr UINT kMiniMapSyncDelay = 300;  // ms
 
     /// The search controls after the edit field, in layout order.
-    constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext };
+    constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext };
 
     /// Width of the minimap at 96 DPI.
     constexpr int kMiniMapWidth = 60;
@@ -256,6 +262,7 @@ void CodeWindow::CreateFindBar()
     control(WC_BUTTONW, L"Aa", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdMatchCase);
     control(WC_BUTTONW, L"W", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdWholeWord);
     control(WC_BUTTONW, L".*", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdRegex);
+    control(WC_BUTTONW, L"\u2261", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdFilterLines);
     control(WC_BUTTONW, L"\u25B2", WS_TABSTOP | BS_PUSHBUTTON, kIdPrevious);
     control(WC_BUTTONW, L"\u25BC", WS_TABSTOP | BS_PUSHBUTTON, kIdNext);
     m_findStatus = control(WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX, kIdStatus);
@@ -268,6 +275,8 @@ void CodeWindow::CreateFindBar()
         { kIdMatchCase, L"Match case (Alt+C)" },
         { kIdWholeWord, L"Whole word (Alt+W)" },
         { kIdRegex, L"Regular expression, ECMAScript syntax (Alt+R)" },
+        { kIdFilterLines, L"Show only the lines with matches (Alt+L); a double-click in the text switches between "
+                          L"the filtered and the whole text" },
         { kIdPrevious, L"Previous match (Shift+Enter, Shift+F3)" },
         { kIdNext, L"Next match (Enter, F3)" },
         { kIdClose, L"Close (Escape)" },
@@ -287,7 +296,8 @@ void CodeWindow::CreateFindBar()
 
 void CodeWindow::ApplyFindBarTheme()
 {
-    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext, kIdStatus, kIdClose })
+    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext,
+                          kIdStatus, kIdClose })
     {
         Theme::ApplyToControl(GetDlgItem(m_hwnd, id));
     }
@@ -319,8 +329,8 @@ void CodeWindow::ApplyTheme()
 
 void CodeWindow::ShowFindControls(bool show)
 {
-    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdPrevious, kIdNext, kIdStatus,
-                          kIdClose })
+    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext,
+                          kIdStatus, kIdClose })
     {
         ShowWindow(GetDlgItem(m_hwnd, id), show ? SW_SHOW : SW_HIDE);
     }
@@ -356,7 +366,7 @@ void CodeWindow::Layout()
         {
             MoveWindow(GetDlgItem(m_hwnd, id), x, pad, button, rowHeight, TRUE);
             x += button + gap;
-            if (id == kIdRegex)
+            if (id == kIdFilterLines)
             {
                 x += gap * 3;
             }
@@ -1759,6 +1769,7 @@ LRESULT CALLBACK CodeWindow::FindEditProc(HWND hwnd, UINT message, WPARAM wParam
         case 'C': window->ToggleOption(kIdMatchCase); return 0;
         case 'W': window->ToggleOption(kIdWholeWord); return 0;
         case 'R': window->ToggleOption(kIdRegex); return 0;
+        case 'L': window->ToggleOption(kIdFilterLines); return 0;
         default: break;
         }
         break;
