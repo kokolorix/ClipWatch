@@ -188,6 +188,8 @@ bool CodeWindow::OnCreate()
     SetWindowSubclass(editor, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
     SetWindowSubclass(miniMap, MiniMapProc, 0, reinterpret_cast<DWORD_PTR>(this));
 
+    m_editor(SCI_SETVSCROLLBAR, m_miniMapVisible ? 0 : 1);  // see SetMiniMap
+
     CreateFindBar();
     UpdateLineNumberWidth();
     UpdateStatusBar();
@@ -536,6 +538,9 @@ void CodeWindow::SetMiniMap(bool show)
     if (m_miniMapVisible != show)
     {
         m_miniMapVisible = show;
+        // The minimap shows the position and scrolls; the editor's own
+        // vertical scroll bar beside it would only repeat that.
+        m_editor(SCI_SETVSCROLLBAR, show ? 0 : 1);
         Layout();
     }
 }
