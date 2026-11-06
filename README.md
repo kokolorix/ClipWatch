@@ -27,6 +27,8 @@ installer. You run one EXE.
 - **Text and code:** shown in a [Scintilla](https://www.scintilla.org)
   view with line numbers, folding, a minimap, bracket matching, highlighting of
   the selected word, zoom, and a search bar that supports regular expressions.
+  Its line filter (Alt+L) shows only the lines with a match, with the same
+  options: match case, whole word, regular expression.
   A status bar shows the caret position, or where the selection starts and
   ends with the number of characters and lines it spans, plus the tab size and
   the language. Status bar and tab size (1–8, default 3) are set in the

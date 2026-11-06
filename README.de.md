@@ -30,7 +30,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Statuszeile (Cursorposition bzw. Anfang und Ende der Markierung mit Anzahl
   Zeichen und Zeilen, Tabulatorbreite, Sprache; ein-/ausblendbar über
   **View → Status bar**) und
-  Suchleiste, auch mit regulären Ausdrücken. Die Tabulatorbreite (1–8,
+  Suchleiste, auch mit regulären Ausdrücken; ihr Zeilenfilter (Alt+L) zeigt
+  mit denselben Optionen nur noch die Zeilen mit Treffern. Die Tabulatorbreite (1–8,
   Standard 3) lässt sich über **View → Tab size** oder per Klick in der
   Statuszeile einstellen.
 - **Syntax-Highlighting mit automatischer Spracherkennung:** JSON/JSONC, XML,
