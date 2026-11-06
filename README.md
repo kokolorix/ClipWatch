@@ -180,6 +180,7 @@ installer. You run one EXE.
 | Win+Shift+V *(configurable)* | Show / hide ClipWatch from anywhere |
 | Ctrl+M | Monitor clipboard on/off (this window) |
 | Ctrl+N / Ctrl+W | New window / close window |
+| Ctrl+Q | Exit ClipWatch (all windows) |
 | Ctrl+H | Hide to tray |
 | Ctrl+C, Ctrl+Ins | Copy selection |
 | Ctrl+A | Select all |

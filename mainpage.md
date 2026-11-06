@@ -99,6 +99,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   | Copy | Ctrl+C, Ctrl+Ins | Kopiert die Selektion. |
   | Select all | Ctrl+A | Markiert den ganzen Text. |
   | Close window | Ctrl+W | Schließt dieses Fenster. |
+  | Exit (Menü *File*) | Ctrl+Q | Beendet ClipWatch mit allen Fenstern. |
   | Format | Ctrl+Shift+F | JSON/XML einrücken, CSV als Tabelle (siehe unten). |
   | Wrap | Alt+Z | Automatischer Zeilenumbruch an/aus. |
   | Find | Ctrl+F, F3, Shift+F3 | Suchleiste der Code-Ansicht (siehe unten). |

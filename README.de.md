@@ -195,6 +195,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Win+Shift+V *(einstellbar)* | ClipWatch von überall zeigen / ausblenden |
 | Ctrl+M | Überwachung an/aus (dieses Fenster) |
 | Ctrl+N / Ctrl+W | Neues Fenster / Fenster schließen |
+| Ctrl+Q | ClipWatch beenden (alle Fenster) |
 | Ctrl+H | In den Tray ausblenden |
 | Ctrl+C, Ctrl+Ins | Auswahl kopieren |
 | Ctrl+A | Alles markieren |
