@@ -619,6 +619,8 @@ void FillShortcutList(HWND list)
         { kSearch, { L"Alt+C", L"Match case" } },
         { kSearch, { L"Alt+W", L"Whole word" } },
         { kSearch, { L"Alt+R", L"Regular expression" } },
+        { kSearch, { L"Alt+L", L"Show only the lines with matches" } },
+        { kSearch, { L"Double-click", L"Filtered: whole text and back" } },
         { kSearch, { L"Esc", L"Close the search bar" } },
         { kText, { L"Alt+Drag", L"Rectangular selection" } },
         { kText, { L"Ctrl+Click", L"Add a selection" } },

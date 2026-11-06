@@ -103,6 +103,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   | Format | Ctrl+Shift+F | JSON/XML einrücken, CSV als Tabelle (siehe unten). |
   | Wrap | Alt+Z | Automatischer Zeilenumbruch an/aus. |
   | Find | Ctrl+F, F3, Shift+F3 | Suchleiste der Code-Ansicht (siehe unten). |
+  | Go to line (Menü *Edit*) | Alt+G | Gehe zu Zeile in der Code-Ansicht (siehe unten). |
   | Minimap (Menü *View*) | – | Minimap der Code-Ansicht ein/aus. |
   | Status bar (Menü *View*) | – | Statuszeile der Code-Ansicht ein/aus. |
   | Tab size (Menü *View*, Klick auf *Tab size* in der Statuszeile) | – | Tabulatorbreite der Code-Ansicht, 1 bis 8 Spalten, Standard 3. |
@@ -214,6 +215,13 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   Suchtext, der Schalter oder Escape beenden diese Pause. Umgesetzt mit `SCI_HIDELINES` in
   `CodeWindow::UpdateLineFilter`; unabhängig von SaxonC, also auf allen
   Plattformen.
+- **Gehe zu Zeile** (Alt+G, *Edit → Go to line*, Kontextmenü): eine Zeile
+  unter der Suchleiste mit einem Zahlenfeld, vorbelegt mit der Zeile des
+  Cursors, daneben „of n (1–n)“. Beim Tippen scrollt die Zeile in die
+  Fenstermitte; Enter setzt den Cursor an ihren Anfang, klappt umgebende
+  Blöcke auf und zeigt, falls der Zeilenfilter sie ausblendet, den ganzen
+  Text (wie ein Doppelklick); Escape oder × kehrt zur alten Position zurück.
+  Eine Zahl außerhalb des Texts wird rot gemeldet.
 - Der Text ist schreibgeschützt, solange das Fenster der Zwischenablage folgt.
   Bei pausierter Überwachung ist er editierbar (Ctrl+Z, Ctrl+X, Ctrl+V und im
   Kontextmenü Rückgängig, Ausschneiden, Einfügen, Löschen); die Minimap folgt
