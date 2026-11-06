@@ -194,6 +194,8 @@ installer. You run one EXE.
 | Ctrl+Shift+Q | XPath filter (in it: Enter keeps the expression, Escape closes) |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
+| Alt+L (in the search bar) | Show only the lines with matches |
+| Alt+G | Go to line |
 | Alt+0 / Alt+Shift+0 | Fold all / unfold all |
 | Alt+1 … Alt+5 | Fold level 1 … 5 |
 | Ctrl++ / Ctrl+- / Ctrl+0, Ctrl+Wheel | Zoom in / out / reset |

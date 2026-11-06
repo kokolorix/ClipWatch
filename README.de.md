@@ -208,6 +208,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+Shift+Q | XPath-Filter (darin: Enter merkt den Ausdruck, Escape schließt) |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
+| Alt+L (in der Suchleiste) | Nur Zeilen mit Treffern zeigen |
+| Alt+G | Gehe zu Zeile |
 | Alt+0 / Alt+Shift+0 | Alles zuklappen / aufklappen |
 | Alt+1 … Alt+5 | Ebene 1 … 5 zuklappen |
 | Ctrl++ / Ctrl+- / Ctrl+0, Ctrl+Mausrad | Zoom vergrößern / verkleinern / zurücksetzen |
