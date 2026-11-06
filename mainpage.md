@@ -199,6 +199,21 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   F3 springt zum nächsten, Shift+Enter bzw. Shift+F3 zum vorigen Treffer
   (zyklisch, zugeklappte Blöcke öffnen sich), Escape schließt. Ein ungültiger
   Ausdruck wird rot gemeldet. Mehr als 100 000 Treffer werden nicht gezählt.
+- **Zeilenfilter** (Schalter *≡* in der Suchleiste, Alt+L): zeigt nur noch
+  die Zeilen mit mindestens einem Treffer, mit denselben Optionen wie die
+  Suche; ein mehrzeiliger Treffer eines regulären Ausdrucks behält alle seine
+  Zeilen. Gefiltert wird bei jeder Eingabe neu, die Zeilennummern bleiben die
+  des ganzen Texts, die Suchleiste meldet zusätzlich „k of n lines“. Kopieren
+  übernimmt nur die sichtbaren Zeilen. Solange gefiltert wird, sind alle
+  Blöcke aufgeklappt, der Faltungsrand ausgeblendet und der Text
+  schreibgeschützt; die Minimap zeigt weiter den ganzen Text. Ausschalten,
+  ein leeres Suchfeld oder Escape zeigen wieder alle Zeilen und stellen die
+  gewählten Faltungsebenen her. Ein Doppelklick in den gefilterten Text zeigt
+  den ganzen Text an derselben Stelle (die angeklickte Zeile bleibt in ihrer
+  Bildschirmzeile), ein weiterer Doppelklick filtert dort wieder; ein neuer
+  Suchtext, der Schalter oder Escape beenden diese Pause. Umgesetzt mit `SCI_HIDELINES` in
+  `CodeWindow::UpdateLineFilter`; unabhängig von SaxonC, also auf allen
+  Plattformen.
 - Der Text ist schreibgeschützt, solange das Fenster der Zwischenablage folgt.
   Bei pausierter Überwachung ist er editierbar (Ctrl+Z, Ctrl+X, Ctrl+V und im
   Kontextmenü Rückgängig, Ausschneiden, Einfügen, Löschen); die Minimap folgt
