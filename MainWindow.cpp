@@ -1837,11 +1837,32 @@ void MainWindow::SetMonitoring(bool monitoring)
 {
     if (m_monitoring != monitoring)
     {
-        // Text edited while paused goes to the clipboard, so resuming shows
-        // it instead of throwing it away. If that fails, the window stays
-        // paused and keeps the edits. Text deleted entirely is just dropped:
-        // an empty clipboard text cannot be placed.
-        const std::wstring edited = monitoring && m_codeShown && m_code->Edited() ? m_code->Text() : std::wstring();
+        // Text edited while paused: the user decides whether it goes to the
+        // clipboard (and is shown from there), is dropped, or whether the
+        // window stays paused. Edits are often just trying something out.
+        // If copying fails, the window stays paused and keeps the edits.
+        // Text deleted entirely is just dropped: an empty clipboard text
+        // cannot be placed.
+        std::wstring edited = monitoring && m_codeShown && m_code->Edited() ? m_code->Text() : std::wstring();
+        if (!edited.empty())
+        {
+            const int answer = MessageBoxW(m_hwnd,
+                                           L"The text was edited. Copy the edited text to the clipboard?\n\n"
+                                           L"Yes: copy it, then follow the clipboard.\n"
+                                           L"No: drop the edits, then follow the clipboard.\n"
+                                           L"Cancel: stay paused and keep editing.",
+                                           L"Monitor clipboard", MB_YESNOCANCEL | MB_ICONQUESTION);
+            if (answer == IDCANCEL)
+            {
+                SyncCommandState();  // the toolbar button checked itself
+                return;
+            }
+            if (answer == IDNO)
+            {
+                edited.clear();
+                LOG_MESSAGE(Info, L"Edited text dropped");
+            }
+        }
         if (!edited.empty())
         {
             if (!SetClipboardTextContent(m_hwnd, edited))

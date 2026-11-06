@@ -157,8 +157,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Quellfenster, und die Kopie erscheint in einem anderen Fenster.
 - **Editieren im Pausenmodus.** Solange die Überwachung eines Fensters aus
   ist, lässt sich sein Text bearbeiten (mit Rückgängig, Ausschneiden,
-  Einfügen). Beim Wiedereinschalten kommt der bearbeitete Text in die
-  Zwischenablage und wird von dort angezeigt.
+  Einfügen). Beim Wiedereinschalten fragt ClipWatch, ob der bearbeitete
+  Text in die Zwischenablage soll, die Änderungen verworfen werden oder die
+  Überwachung pausiert bleibt.
 - **Helles und dunkles Design:** folgt der Windows-Einstellung oder lässt sich
   unter **View → Theme** wählen.
 - Fenstergeometrie und alle Ansichtsoptionen bleiben zwischen den Sitzungen

@@ -143,8 +143,9 @@ installer. You run one EXE.
   content. Copying a selection switches the source window to paused and shows
   the copy in another window.
 - **Edit while paused.** While a window's monitoring is off, its text can be
-  edited (undo, cut, paste included). Switching monitoring on again copies the
-  edited text to the clipboard and shows it from there.
+  edited (undo, cut, paste included). Switching monitoring on again asks
+  whether to copy the edited text to the clipboard, drop the edits, or stay
+  paused.
 - **Light and dark theme:** follows the Windows setting, or can be chosen in
   **View → Theme**.
 - Window geometry and all view options are remembered between sessions.

@@ -201,8 +201,10 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 - Der Text ist schreibgeschützt, solange das Fenster der Zwischenablage folgt.
   Bei pausierter Überwachung ist er editierbar (Ctrl+Z, Ctrl+X, Ctrl+V und im
   Kontextmenü Rückgängig, Ausschneiden, Einfügen, Löschen); die Minimap folgt
-  kurz danach. Beim Wiedereinschalten kommt der bearbeitete Text in die
-  Zwischenablage; klappt das nicht, bleibt die Überwachung aus. Umschalten von
+  kurz danach. Beim Wiedereinschalten fragt eine Rückfrage: Ja kopiert den
+  bearbeiteten Text in die Zwischenablage, Nein verwirft die Änderungen,
+  Abbrechen lässt die Überwachung aus. Klappt das Kopieren nicht, bleibt die
+  Überwachung ebenfalls aus. Umschalten von
   Formatierung oder Sprache zeigt den Originaltext neu und verwirft die
   Änderungen. Markieren wie in einem Editor, auch
   Rechteck-Markierung (Alt+Ziehen) und mehrere Markierungen (Ctrl+Klick).
