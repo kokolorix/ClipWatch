@@ -17,6 +17,8 @@
  *   the line filter (Alt+L) hides all lines without a match, see
  *   UpdateLineFilter; a double-click switches between the filtered and the
  *   whole text at the same place;
+ * - a go-to-line bar (Alt+G, ShowGoToLine) below it: the line is shown while
+ *   the number is typed, Enter goes there, Escape back;
  * - a status bar below the text (SetStatusBar): the caret position, or where
  *   the selection starts and ends with the number of characters and lines it
  *   spans; on the right the tab width and the language. A click on the tab
@@ -167,6 +169,15 @@ public:
     /// @brief Selects the next (or previous) match; opens the bar without search text.
     void FindNext(bool forward);
 
+    /**
+     * @brief Opens the go-to-line bar with the caret's line number selected.
+     *
+     * Typing scrolls to the line; Enter puts the caret at its start, opens
+     * the folds around it and, if the line filter hides it, shows the whole
+     * text (as a double-click does); Escape goes back to where it was.
+     */
+    void ShowGoToLine();
+
     /// Nesting levels that can be folded as a whole, 1 to kFoldLevels.
     static constexpr int kFoldLevels = 9;
 
@@ -224,6 +235,8 @@ private:
                                         UINT_PTR id, DWORD_PTR data);
     static LRESULT CALLBACK FindEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
                                          UINT_PTR id, DWORD_PTR data);
+    static LRESULT CALLBACK GoToEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                         UINT_PTR id, DWORD_PTR data);
     static LRESULT CALLBACK EditorProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
                                        UINT_PTR id, DWORD_PTR data);
 
@@ -263,6 +276,19 @@ private:
      * the hidden lines out. The minimap keeps showing the whole text.
      */
     void UpdateLineFilter();
+
+    /// @brief Closes the go-to-line bar; @p goBack restores the selection and scroll position.
+    void HideGoToLine(bool goBack);
+
+    /// @brief The line (0-based) the go-to-line field names, if it is one of the text.
+    [[nodiscard]] std::optional<sptr_t> GoToTarget() const;
+
+    /// @brief Scrolls @p line (0-based) to the middle of the window.
+    void ScrollToLine(sptr_t line);
+
+    void PreviewGoToLine();
+    void CommitGoToLine();
+    void UpdateGoToStatus();
 
     /// @brief The filter toggle is on, the search bar open, the search text valid.
     [[nodiscard]] bool FilterWanted() const;
@@ -323,6 +349,14 @@ private:
     HWND  m_findTips = nullptr;
     HFONT m_findFont = nullptr;    ///< Font of the search bar and the status bar.
     bool  m_findVisible = false;
+    HWND  m_gotoEdit = nullptr;    ///< Line number of the go-to-line bar.
+    HWND  m_gotoStatus = nullptr;
+    bool  m_gotoVisible = false;
+    bool  m_gotoLoading = false;   ///< ShowGoToLine fills the field; not typed.
+    bool  m_gotoInvalid = false;   ///< The field holds no line of the text.
+    sptr_t m_gotoAnchor = 0;       ///< Selection and scroll position before, for Escape.
+    sptr_t m_gotoCaret = 0;
+    sptr_t m_gotoFirstLine = 0;
     bool  m_miniMapVisible = true;
     bool  m_statusBarVisible = true;
     bool  m_matchCase = false;

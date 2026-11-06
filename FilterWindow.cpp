@@ -718,6 +718,9 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
     case IDM_FIND:
         m_code->ShowFind();
         return;
+    case IDM_GOTO_LINE:
+        m_code->ShowGoToLine();
+        return;
     case IDM_FIND_NEXT:
     case IDM_FIND_PREVIOUS:
         m_code->FindNext(id == IDM_FIND_NEXT);

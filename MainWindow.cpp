@@ -1673,8 +1673,8 @@ void MainWindow::SyncCommandState()
         CheckMenuRadioItem(menu, IDM_TAB_SIZE_1, IDM_TAB_SIZE_8,
                            static_cast<UINT>(IDM_TAB_SIZE_1 + m_tabWidth - CodeWindow::kMinTabWidth), MF_BYCOMMAND);
         EnableMenuItem(menu, IDM_COPY, MF_BYCOMMAND | (canCopy ? MF_ENABLED : MF_GRAYED));
-        for (const UINT command : { IDM_FIND, IDM_FIND_NEXT, IDM_FIND_PREVIOUS, IDM_FOLD_ALL, IDM_UNFOLD_ALL,
-                                    IDM_SELECT_STRING, IDM_COPY_STRING })
+        for (const UINT command : { IDM_FIND, IDM_FIND_NEXT, IDM_FIND_PREVIOUS, IDM_GOTO_LINE, IDM_FOLD_ALL,
+                                    IDM_UNFOLD_ALL, IDM_SELECT_STRING, IDM_COPY_STRING })
         {
             EnableMenuItem(menu, command, MF_BYCOMMAND | (m_codeShown ? MF_ENABLED : MF_GRAYED));
         }
@@ -2972,6 +2972,16 @@ void MainWindow::OnCommand(int id)
         if (m_codeShown)
         {
             m_code->ShowFind();
+        }
+        else
+        {
+            MessageBeep(MB_OK);
+        }
+        break;
+    case IDM_GOTO_LINE:
+        if (m_codeShown)
+        {
+            m_code->ShowGoToLine();
         }
         else
         {

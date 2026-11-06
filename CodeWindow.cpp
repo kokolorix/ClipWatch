@@ -31,6 +31,9 @@ namespace
     constexpr int kIdStatus = 16;
     constexpr int kIdClose = 17;
     constexpr int kIdFilterLines = 18;
+    constexpr int kIdGoToEdit = 20;
+    constexpr int kIdGoToStatus = 21;
+    constexpr int kIdGoToClose = 22;
 
     /// Posted on a double-click in the text, to switch between the filtered
     /// and the whole text once Scintilla is done with the click;
@@ -268,6 +271,13 @@ void CodeWindow::CreateFindBar()
     m_findStatus = control(WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX, kIdStatus);
     control(WC_BUTTONW, L"\u00D7", WS_TABSTOP | BS_PUSHBUTTON, kIdClose);
 
+    // The go-to-line bar, a row of its own below the search bar.
+    m_gotoEdit = control(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER, kIdGoToEdit, WS_EX_CLIENTEDGE);
+    SendMessageW(m_gotoEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Line number"));
+    SetWindowSubclass(m_gotoEdit, GoToEditProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    m_gotoStatus = control(WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX, kIdGoToStatus);
+    control(WC_BUTTONW, L"\u00D7", WS_TABSTOP | BS_PUSHBUTTON, kIdGoToClose);
+
     m_findTips = CreateWindowExW(0, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
                                  CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, m_hwnd, nullptr,
                                  instance, nullptr);
@@ -280,6 +290,7 @@ void CodeWindow::CreateFindBar()
         { kIdPrevious, L"Previous match (Shift+Enter, Shift+F3)" },
         { kIdNext, L"Next match (Enter, F3)" },
         { kIdClose, L"Close (Escape)" },
+        { kIdGoToClose, L"Close and go back (Escape)" },
     };
     for (const auto& [id, text] : tips)
     {
@@ -297,7 +308,7 @@ void CodeWindow::CreateFindBar()
 void CodeWindow::ApplyFindBarTheme()
 {
     for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext,
-                          kIdStatus, kIdClose })
+                          kIdStatus, kIdClose, kIdGoToEdit, kIdGoToStatus, kIdGoToClose })
     {
         Theme::ApplyToControl(GetDlgItem(m_hwnd, id));
     }
@@ -350,14 +361,13 @@ void CodeWindow::Layout()
                          : 0;
 
     int top = 0;
+    const int pad = Scale(4, dpi);
+    const int rowHeight = textHeight + Scale(8, dpi);
+    const int button = rowHeight;
+    const int gap = Scale(2, dpi);
     if (m_findVisible)
     {
         // One row: search field, option toggles, previous/next, status, close.
-        const int pad = Scale(4, dpi);
-        const int rowHeight = textHeight + Scale(8, dpi);
-        const int button = rowHeight;
-        const int gap = Scale(2, dpi);
-
         int x = pad;
         const int editWidth = std::clamp(width / 3, Scale(160, dpi), Scale(360, dpi));
         MoveWindow(m_findEdit, x, pad, editWidth, rowHeight, TRUE);
@@ -375,6 +385,18 @@ void CodeWindow::Layout()
         MoveWindow(m_findStatus, x + gap * 2, pad, std::max(0, closeX - x - gap * 4), rowHeight, TRUE);
         MoveWindow(GetDlgItem(m_hwnd, kIdClose), closeX, pad, button, rowHeight, TRUE);
         top = rowHeight + 2 * pad;
+    }
+    if (m_gotoVisible)
+    {
+        // Line number, status, close.
+        const int y = top + pad;
+        const int editWidth = Scale(110, dpi);
+        MoveWindow(m_gotoEdit, pad, y, editWidth, rowHeight, TRUE);
+        const int x = pad + editWidth + gap * 4;
+        const int closeX = std::max(x, width - pad - button);
+        MoveWindow(m_gotoStatus, x, y, std::max(0, closeX - x - gap * 2), rowHeight, TRUE);
+        MoveWindow(GetDlgItem(m_hwnd, kIdGoToClose), closeX, y, button, rowHeight, TRUE);
+        top = y + rowHeight + pad;
     }
 
     const int miniMapWidth = m_miniMapVisible ? Scale(kMiniMapWidth, dpi) : 0;
@@ -471,6 +493,10 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
     if (m_findVisible && GetWindowTextLengthW(m_findEdit) > 0)
     {
         Search(false);
+    }
+    if (m_gotoVisible)
+    {
+        UpdateGoToStatus();  // the number of lines changed
     }
     NotifySelection();
     UpdateStatusBar();
@@ -1339,6 +1365,7 @@ void CodeWindow::OnContextMenu(POINT screen)
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_FIND, L"&Find...\tCtrl+F");
+    AppendMenuW(menu, MF_STRING, IDM_GOTO_LINE, L"&Go to line...\tAlt+G");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const UINT folding = HasLexer(m_language) ? MF_ENABLED : MF_GRAYED;
     AppendMenuW(menu, MF_STRING | folding, IDM_FOLD_ALL, L"F&old all\tAlt+0");
@@ -1571,6 +1598,129 @@ void CodeWindow::SelectMatch(std::size_t index)
     UpdateFindStatus();
 }
 
+// --- Go to line ----------------------------------------------------------------
+
+void CodeWindow::ShowGoToLine()
+{
+    if (!m_gotoVisible)
+    {
+        // Escape comes back here.
+        m_gotoAnchor = m_editor(SCI_GETANCHOR);
+        m_gotoCaret = m_editor(SCI_GETCURRENTPOS);
+        m_gotoFirstLine = m_editor(SCI_GETFIRSTVISIBLELINE);
+
+        m_gotoVisible = true;
+        for (const int id : { kIdGoToEdit, kIdGoToStatus, kIdGoToClose })
+        {
+            ShowWindow(GetDlgItem(m_hwnd, id), SW_SHOW);
+        }
+        Layout();
+
+        // The caret's line to start with, without moving there.
+        const sptr_t line = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(m_gotoCaret)) + 1;
+        m_gotoLoading = true;
+        SetWindowTextW(m_gotoEdit, std::to_wstring(line).c_str());
+        m_gotoLoading = false;
+    }
+    UpdateGoToStatus();
+    SetFocus(m_gotoEdit);
+    SendMessageW(m_gotoEdit, EM_SETSEL, 0, -1);
+}
+
+void CodeWindow::HideGoToLine(bool goBack)
+{
+    if (!m_gotoVisible)
+    {
+        return;
+    }
+    if (goBack)
+    {
+        m_editor(SCI_SETSEL, static_cast<uptr_t>(m_gotoAnchor), m_gotoCaret);
+        m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(m_gotoFirstLine));
+    }
+    m_gotoVisible = false;
+    for (const int id : { kIdGoToEdit, kIdGoToStatus, kIdGoToClose })
+    {
+        ShowWindow(GetDlgItem(m_hwnd, id), SW_HIDE);
+    }
+    Layout();
+    Focus();
+}
+
+std::optional<sptr_t> CodeWindow::GoToTarget() const
+{
+    const std::wstring text = WindowText(m_gotoEdit);
+    if (text.empty() || text.size() > 12)
+    {
+        return std::nullopt;
+    }
+    const long long number = std::wcstoll(text.c_str(), nullptr, 10);  // ES_NUMBER: digits only
+    if (number < 1 || number > m_editor(SCI_GETLINECOUNT))
+    {
+        return std::nullopt;
+    }
+    return static_cast<sptr_t>(number - 1);
+}
+
+void CodeWindow::ScrollToLine(sptr_t line)
+{
+    // The line in the middle of the window; a hidden one: where it would be.
+    const sptr_t visible = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
+    const sptr_t onScreen = m_editor(SCI_LINESONSCREEN);
+    m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, visible - onScreen / 2)));
+}
+
+void CodeWindow::PreviewGoToLine()
+{
+    UpdateGoToStatus();
+    if (const std::optional<sptr_t> line = GoToTarget())
+    {
+        // Only shown lines get the caret; folds and the filter stay until Enter.
+        if (m_editor(SCI_GETLINEVISIBLE, static_cast<uptr_t>(*line)) != 0)
+        {
+            m_editor(SCI_SETEMPTYSELECTION, m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(*line)));
+        }
+        ScrollToLine(*line);
+    }
+}
+
+void CodeWindow::CommitGoToLine()
+{
+    const std::optional<sptr_t> line = GoToTarget();
+    if (!line)
+    {
+        MessageBeep(MB_OK);
+        return;
+    }
+
+    // A line hidden by the filter: the whole text, as after a double-click.
+    if (m_linesFiltered && m_editor(SCI_GETLINEVISIBLE, static_cast<uptr_t>(*line)) == 0)
+    {
+        m_filterSuspended = true;
+        UpdateLineFilter();
+        UpdateFindStatus();
+    }
+    m_editor(SCI_ENSUREVISIBLE, static_cast<uptr_t>(*line));  // opens folds
+    m_editor(SCI_SETEMPTYSELECTION, m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(*line)));
+    ScrollToLine(*line);
+    HideGoToLine(false);
+}
+
+void CodeWindow::UpdateGoToStatus()
+{
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    const std::optional<sptr_t> line = GoToTarget();
+    m_gotoInvalid = !line && GetWindowTextLengthW(m_gotoEdit) > 0;
+
+    std::wstring status = std::format(L"of {} (1\u2013{})", lines, lines);
+    if (line && m_linesFiltered && m_editor(SCI_GETLINEVISIBLE, static_cast<uptr_t>(*line)) == 0)
+    {
+        status = std::format(L"of {}, hidden by the filter: Enter shows all lines", lines);
+    }
+    SetWindowTextW(m_gotoStatus, status.c_str());
+    InvalidateRect(m_gotoStatus, nullptr, TRUE);  // the colour
+}
+
 void CodeWindow::UpdateLineFilter()
 {
     const bool wanted = FilterWanted() && !m_filterSuspended;
@@ -1784,6 +1934,43 @@ LRESULT CALLBACK CodeWindow::FindEditProc(HWND hwnd, UINT message, WPARAM wParam
     return DefSubclassProc(hwnd, message, wParam, lParam);
 }
 
+LRESULT CALLBACK CodeWindow::GoToEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                          UINT_PTR /*id*/, DWORD_PTR data)
+{
+    auto* window = reinterpret_cast<CodeWindow*>(data);
+    switch (message)
+    {
+    case WM_KEYDOWN:
+        if (wParam == VK_RETURN)
+        {
+            window->CommitGoToLine();
+            return 0;
+        }
+        if (wParam == VK_ESCAPE)
+        {
+            window->HideGoToLine(true);
+            return 0;
+        }
+        break;
+
+    case WM_CHAR:
+        // Enter and Escape are handled above; the edit control would beep.
+        if (wParam == L'\r' || wParam == 0x1B)
+        {
+            return 0;
+        }
+        break;
+
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, GoToEditProc, 0);
+        break;
+
+    default:
+        break;
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
 LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
                                         UINT_PTR /*id*/, DWORD_PTR data)
 {
@@ -1970,17 +2157,28 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         case kIdClose:
             HideFind();
             return 0;
+        case kIdGoToEdit:
+            if (HIWORD(wParam) == EN_CHANGE && !m_gotoLoading)
+            {
+                PreviewGoToLine();
+            }
+            return 0;
+        case kIdGoToClose:
+            HideGoToLine(true);
+            return 0;
         default:
             break;
         }
         break;
 
     case WM_CTLCOLORSTATIC:
-        if (reinterpret_cast<HWND>(lParam) == m_findStatus)
+        if (reinterpret_cast<HWND>(lParam) == m_findStatus || reinterpret_cast<HWND>(lParam) == m_gotoStatus)
         {
             HDC hdc = reinterpret_cast<HDC>(wParam);
             const Palette& colours = Theme::Colors();
-            const bool problem = m_invalidRegex || (m_matches.empty() && GetWindowTextLengthW(m_findEdit) > 0);
+            const bool problem = reinterpret_cast<HWND>(lParam) == m_gotoStatus
+                                     ? m_gotoInvalid
+                                     : m_invalidRegex || (m_matches.empty() && GetWindowTextLengthW(m_findEdit) > 0);
             SetTextColor(hdc, problem ? colours.error : colours.faceText);
             SetBkColor(hdc, colours.face);
             return reinterpret_cast<LRESULT>(Theme::Brush(colours.face));
