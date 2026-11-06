@@ -698,7 +698,7 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
         return;
     case IDM_SELECT_STRING:
     case IDM_COPY_STRING:
-        if (m_code->SelectStringLiteral(id == IDM_SELECT_STRING))
+        if (m_code->SelectContent(id == IDM_SELECT_STRING))
         {
             m_code->Focus();
             if (id == IDM_COPY_STRING)
@@ -706,7 +706,7 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
                 CopySelection();
             }
         }
-        else if (id == IDM_COPY_STRING && m_code->InStringLiteral())
+        else if (id == IDM_COPY_STRING && m_code->ContentAtSelection() != CodeWindow::ContentKind::None)
         {
             CopySelection();
         }
