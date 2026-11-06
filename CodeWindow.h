@@ -14,6 +14,9 @@
  * - a search bar (Ctrl+F) above the text: match case, whole word, regular
  *   expression (ECMAScript), all matches marked, "n of m", Enter or F3 for
  *   the next, Shift+Enter or Shift+F3 for the previous match, Escape closes;
+ *   the line filter (Alt+L) hides all lines without a match, see
+ *   UpdateLineFilter; a double-click switches between the filtered and the
+ *   whole text at the same place;
  * - a status bar below the text (SetStatusBar): the caret position, or where
  *   the selection starts and ends with the number of characters and lines it
  *   spans; on the right the tab width and the language. A click on the tab
@@ -248,6 +251,39 @@ private:
     void Search(bool selectMatch);
     void SelectMatch(std::size_t index);
     void UpdateFindStatus();
+
+    /**
+     * @brief Shows only the lines with matches while the filter toggle is on,
+     *        the search bar open and the search text valid; else all lines.
+     *
+     * Folds and hidden lines share Scintilla's line visibility, so while
+     * filtered all folds are open, the fold margin is hidden and the folded
+     * levels (SetFoldedLevels) wait until the filter ends. The editor is read
+     * only meanwhile: a selection may span hidden lines. SelectedText leaves
+     * the hidden lines out. The minimap keeps showing the whole text.
+     */
+    void UpdateLineFilter();
+
+    /// @brief The filter toggle is on, the search bar open, the search text valid.
+    [[nodiscard]] bool FilterWanted() const;
+
+    /**
+     * @brief Double-click in the text: filtered, shows the whole text; whole
+     *        after such a click, filters again.
+     *
+     * @p line, the clicked line, keeps its row in the window. A new search
+     * text, the filter toggle and closing the search bar end the pause.
+     */
+    void ToggleFilterSuspended(sptr_t line);
+
+    /// @brief Hides the lines without a match in m_matches, shows the others.
+    void HideUnmatchedLines();
+
+    /// @brief Fold margin: shown with a lexer, hidden while filtered.
+    void UpdateFoldMargin();
+
+    /// @brief Read only unless editable (SetEditable) and not filtered.
+    void UpdateReadOnly();
     [[nodiscard]] int SearchFlags() const;
     void ToggleOption(int id);
     void ShowFindControls(bool show);
@@ -293,6 +329,9 @@ private:
     bool  m_wholeWord = false;
     bool  m_regex = false;
     bool  m_invalidRegex = false;
+    bool  m_filterLines = false;   ///< The line filter toggle is on.
+    bool  m_linesFiltered = false; ///< Lines are hidden by the filter now; see UpdateLineFilter.
+    bool  m_filterSuspended = false; ///< Whole text shown by a double-click; see ToggleFilterSuspended.
     bool  m_dragging = false;      ///< The minimap is being dragged.
 
     bool  m_hadSelection = false;  ///< Last reported selection state.
@@ -308,6 +347,7 @@ private:
 
     std::vector<Match> m_matches;  ///< All matches of the search, sorted.
     std::size_t m_current = static_cast<std::size_t>(-1);  ///< Selected match.
+    sptr_t      m_shownLines = 0;  ///< Lines left by the filter.
 
     std::wstring m_text;           ///< Text of the last SetContent, to skip identical updates; without the edits.
     Language     m_language = Language::None;

@@ -424,8 +424,9 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
         (*sci)(SCI_SETREADONLY, 1);
         (*sci)(SCI_EMPTYUNDOBUFFER);
     }
-    m_editor(SCI_SETREADONLY, m_editable ? 0 : 1);
     m_loading = false;
+    m_linesFiltered = false;  // SETTEXT showed all lines; Search below filters again
+    UpdateReadOnly();
     m_edited = false;
 
     m_text = text;
@@ -450,8 +451,7 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
         m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(firstLine));
     }
 
-    // Folding needs a lexer; without one the margin would stay empty.
-    m_editor(SCI_SETMARGINWIDTHN, 2, HasLexer(language) ? Scale(kFoldMarginWidth, GetDpiForWindow(m_hwnd)) : 0);
+    UpdateFoldMargin();
     UpdateLineNumberWidth();
     ApplyFoldedLevels();
 
@@ -478,7 +478,7 @@ void CodeWindow::SetEditable(bool editable)
         return;
     }
     m_editable = editable;
-    m_editor(SCI_SETREADONLY, editable ? 0 : 1);
+    UpdateReadOnly();
 
     // Undo only within one editing session: not back across a pause, and no
     // history is kept while read only.
@@ -749,7 +749,25 @@ std::wstring CodeWindow::SelectedText() const
         {
             text += "\r\n";
         }
-        text += TextRange(m_editor, start, end);
+        if (!m_linesFiltered)
+        {
+            text += TextRange(m_editor, start, end);
+            continue;
+        }
+
+        // Filtered: only what is shown, the hidden lines are left out.
+        const sptr_t first = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+        const sptr_t last = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end));
+        for (sptr_t line = first; line <= last; ++line)
+        {
+            if (m_editor(SCI_GETLINEVISIBLE, static_cast<uptr_t>(line)) != 0)
+            {
+                // With the line end, so the shown lines stay apart.
+                const sptr_t from = std::max(start, m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)));
+                const sptr_t to = line < last ? m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line + 1)) : end;
+                text += TextRange(m_editor, from, to);
+            }
+        }
     }
     return FromUtf8(text);
 }
@@ -816,10 +834,16 @@ void CodeWindow::ApplyFoldedLevels()
 
         const unsigned bit = 1u << (depth - 1);
         m_foldableLevels |= bit;
-        if ((m_foldedLevels & bit) != 0)
+        if ((m_foldedLevels & bit) != 0 && !m_linesFiltered)
         {
             m_editor(SCI_FOLDLINE, static_cast<uptr_t>(line), SC_FOLDACTION_CONTRACT);
         }
+    }
+
+    // FOLDALL showed all lines again; the filter keeps the folds open.
+    if (m_linesFiltered)
+    {
+        HideUnmatchedLines();
     }
 
     m_viewFirst = m_viewLast = -1;
@@ -1178,6 +1202,14 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         }
         break;
 
+    case SCN_DOUBLECLICK:
+        // Filtered: the whole text at the same place; there, back again.
+        if (m_linesFiltered || m_filterSuspended)
+        {
+            PostMessageW(m_hwnd, WM_APP_TOGGLE_FILTER, static_cast<WPARAM>(notification.line), 0);
+        }
+        break;
+
     case SCN_ZOOM:
         UpdateLineNumberWidth();
         SendMessageW(GetParent(m_hwnd), WM_CODE_ZOOM_CHANGED, static_cast<WPARAM>(Zoom()), 0);
@@ -1260,7 +1292,8 @@ void CodeWindow::OnContextMenu(POINT screen)
         return;
     }
     const bool selected = HasSelection();
-    if (m_editable)
+    const bool editable = m_editable && !m_linesFiltered;  // see UpdateReadOnly
+    if (editable)
     {
         const UINT canUndo = m_editor(SCI_CANUNDO) != 0 ? MF_ENABLED : MF_GRAYED;
         AppendMenuW(menu, MF_STRING | canUndo, kIdUndo, L"&Undo\tCtrl+Z");
@@ -1268,7 +1301,7 @@ void CodeWindow::OnContextMenu(POINT screen)
         AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), kIdCut, L"Cu&t\tCtrl+X");
     }
     AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), IDM_COPY, L"&Copy\tCtrl+C");
-    if (m_editable)
+    if (editable)
     {
         const UINT canPaste = m_editor(SCI_CANPASTE) != 0 ? MF_ENABLED : MF_GRAYED;
         AppendMenuW(menu, MF_STRING | canPaste, kIdPaste, L"&Paste\tCtrl+V");
@@ -1380,6 +1413,8 @@ void CodeWindow::HideFind()
     }
     m_matches.clear();
     m_current = kNoMatch;
+    m_filterSuspended = false;
+    UpdateLineFilter();
     Focus();
 }
 
@@ -1397,6 +1432,7 @@ void CodeWindow::Search(bool selectMatch)
     const std::string query = ToUtf8(WindowText(m_findEdit));
     if (query.empty())
     {
+        UpdateLineFilter();
         UpdateFindStatus();
         return;
     }
@@ -1448,6 +1484,7 @@ void CodeWindow::Search(bool selectMatch)
             (*sci)(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(start), end - start);
         }
     }
+    UpdateLineFilter();  // before a match is selected and scrolled to
 
     if (!m_matches.empty())
     {
@@ -1524,6 +1561,115 @@ void CodeWindow::SelectMatch(std::size_t index)
     UpdateFindStatus();
 }
 
+void CodeWindow::UpdateLineFilter()
+{
+    const bool wanted = FilterWanted() && !m_filterSuspended;
+    if (wanted)
+    {
+        if (!m_linesFiltered)
+        {
+            // Folding and hiding share the lines' visibility: all folds open,
+            // and no fold margin, whose clicks would show hidden lines again.
+            m_linesFiltered = true;
+            m_editor(SCI_FOLDALL, SC_FOLDACTION_EXPAND);
+            UpdateFoldMargin();
+            UpdateReadOnly();
+        }
+        HideUnmatchedLines();
+    }
+    else if (m_linesFiltered)
+    {
+        m_linesFiltered = false;
+        m_shownLines = 0;
+        m_editor(SCI_SHOWLINES, 0, m_editor(SCI_GETLINECOUNT) - 1);
+        UpdateFoldMargin();
+        UpdateReadOnly();
+        ApplyFoldedLevels();  // the chosen levels closed again
+        m_editor(SCI_SCROLLCARET);
+    }
+}
+
+bool CodeWindow::FilterWanted() const
+{
+    return m_filterLines && m_findVisible && !m_invalidRegex && GetWindowTextLengthW(m_findEdit) > 0;
+}
+
+void CodeWindow::ToggleFilterSuspended(sptr_t line)
+{
+    if (!FilterWanted())
+    {
+        m_filterSuspended = false;
+        return;
+    }
+
+    // The clicked line stays on the same row of the window.
+    m_editor(SCI_ENSUREVISIBLE, static_cast<uptr_t>(line));
+    const sptr_t row = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line)) - m_editor(SCI_GETFIRSTVISIBLELINE);
+
+    m_filterSuspended = !m_filterSuspended;
+    UpdateLineFilter();
+
+    // Unfiltered, a folded level may hide the line; filtered, a line without
+    // a match is hidden and the next shown line takes its place.
+    if (m_filterSuspended)
+    {
+        m_editor(SCI_ENSUREVISIBLE, static_cast<uptr_t>(line));
+    }
+    const sptr_t visible = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
+    m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, visible - row)));
+    UpdateFindStatus();
+}
+
+void CodeWindow::HideUnmatchedLines()
+{
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    std::vector<bool> shown(static_cast<std::size_t>(lines), false);
+    for (const auto& [start, end] : m_matches)
+    {
+        // A match of a regular expression may span lines.
+        const sptr_t first = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+        const sptr_t last = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end - 1));
+        for (sptr_t line = first; line <= last && line < lines; ++line)
+        {
+            shown[static_cast<std::size_t>(line)] = true;
+        }
+    }
+
+    // Runs of equal lines, one message each.
+    m_shownLines = 0;
+    for (sptr_t line = 0; line < lines;)
+    {
+        const bool show = shown[static_cast<std::size_t>(line)];
+        sptr_t last = line;
+        while (last + 1 < lines && shown[static_cast<std::size_t>(last + 1)] == show)
+        {
+            ++last;
+        }
+        m_editor(show ? SCI_SHOWLINES : SCI_HIDELINES, static_cast<uptr_t>(line), last);
+        if (show)
+        {
+            m_shownLines += last - line + 1;
+        }
+        line = last + 1;
+    }
+
+    m_viewFirst = m_viewLast = -1;
+    UpdateMiniMapView();
+}
+
+void CodeWindow::UpdateFoldMargin()
+{
+    // Folding needs a lexer; without one the margin would stay empty.
+    const bool fold = HasLexer(m_language) && !m_linesFiltered;
+    m_editor(SCI_SETMARGINWIDTHN, 2, fold ? Scale(kFoldMarginWidth, GetDpiForWindow(m_hwnd)) : 0);
+}
+
+void CodeWindow::UpdateReadOnly()
+{
+    // Filtered, a selection may span hidden lines; Delete would remove them unseen.
+    m_editor(SCI_SETREADONLY, m_editable && !m_linesFiltered ? 0 : 1);
+}
+
 void CodeWindow::UpdateFindStatus()
 {
     std::wstring status;
@@ -1546,6 +1692,14 @@ void CodeWindow::UpdateFindStatus()
         else
         {
             status = total + (m_matches.size() == 1 ? L" result" : L" results");
+        }
+        if (m_linesFiltered)
+        {
+            status += std::format(L" \u00B7 {} of {} lines", m_shownLines, m_editor(SCI_GETLINECOUNT));
+        }
+        else if (m_filterSuspended)
+        {
+            status += L" \u00B7 all lines (double-click filters)";
         }
     }
     SetWindowTextW(m_findStatus, status.c_str());
@@ -1715,6 +1869,10 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_CREATE:
         return OnCreate() ? 0 : -1;
 
+    case WM_APP_TOGGLE_FILTER:
+        ToggleFilterSuspended(static_cast<sptr_t>(wParam));
+        return 0;
+
     case WM_DESTROY:
         OnDestroy();
         return 0;
@@ -1777,15 +1935,19 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         case kIdFindEdit:
             if (HIWORD(wParam) == EN_CHANGE)
             {
+                m_filterSuspended = false;  // a new search text: its lines
                 Search(true);
             }
             return 0;
         case kIdMatchCase:
         case kIdWholeWord:
         case kIdRegex:
+        case kIdFilterLines:
             m_matchCase = IsDlgButtonChecked(m_hwnd, kIdMatchCase) == BST_CHECKED;
             m_wholeWord = IsDlgButtonChecked(m_hwnd, kIdWholeWord) == BST_CHECKED;
             m_regex = IsDlgButtonChecked(m_hwnd, kIdRegex) == BST_CHECKED;
+            m_filterLines = IsDlgButtonChecked(m_hwnd, kIdFilterLines) == BST_CHECKED;
+            m_filterSuspended = false;
             Search(true);
             SetFocus(m_findEdit);
             return 0;
