@@ -40,6 +40,7 @@
 #include "SyntaxHighlighter.h"
 #include <windows.h>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -146,22 +147,39 @@ public:
     [[nodiscard]] std::wstring SelectedText() const;
     void SelectAll();
 
-    /// @brief @c true if the selection or the caret is within a string literal.
-    [[nodiscard]] bool InStringLiteral() const;
+    /// @brief What SelectContent selects around the selection.
+    enum class ContentKind : std::uint8_t
+    {
+        None,
+        String,   ///< A string literal; in XML and HTML an attribute value.
+        Element,  ///< An XML or HTML element.
+    };
+
+    /// @brief What the selection or the caret is within, see SelectContent.
+    [[nodiscard]] ContentKind ContentAtSelection() const;
 
     /**
-     * @brief Selects the content of the string literal around the selection.
+     * @brief Selects the content of the string literal or element around the selection.
      *
      * For long Base64 strings in JSON and the like, which are tedious to
      * select by hand. The literal is found on the selection's line: double
      * quotes first, then also single quotes; a backslash escapes the next
      * character. A literal that is not closed on the line ends with it.
      *
-     * @param expand @c true: if the content is already selected, the quotes
-     *               are added.
-     * @return @c false if there is no literal, or nothing more to select.
+     * In XML and HTML, quotes count only within a tag (attribute values);
+     * otherwise the content of the element around the selection is taken,
+     * between its start and end tag. A caret in a tag takes that tag's
+     * element. An element without content (@c <a/>, @c <a></a>) is taken
+     * as a whole.
+     *
+     * @param expand @c true: if the content is already selected, the next
+     *               larger range: the literal with its quotes, then the
+     *               element of its tag; the element with its tags, then the
+     *               parent's content, and so on to the root.
+     * @return @c false if there is nothing around the selection, or nothing
+     *         more to select.
      */
-    bool SelectStringLiteral(bool expand);
+    bool SelectContent(bool expand);
 
     /// @brief Opens the search bar, with the selected word as the search text.
     void ShowFind();
@@ -330,15 +348,24 @@ private:
     /// @brief Characters (Unicode code points) before @p position in the document.
     [[nodiscard]] sptr_t CharacterIndex(sptr_t position) const;
 
-    /// @brief Positions of a string literal: with and without its quotes.
-    struct StringLiteral
+    /// @brief Positions of a string literal or element: with and without its quotes or tags.
+    struct Enclosure
     {
-        sptr_t start = 0;         ///< The opening quote.
-        sptr_t end = 0;           ///< After the closing quote, or the line end.
-        sptr_t contentStart = 0;  ///< After the opening quote.
-        sptr_t contentEnd = 0;    ///< The closing quote, or the line end.
+        sptr_t start = 0;         ///< The opening quote, or the '<' of the start tag.
+        sptr_t end = 0;           ///< After the closing quote (or the line end), or after the end tag.
+        sptr_t contentStart = 0;  ///< After the opening quote or the start tag.
+        sptr_t contentEnd = 0;    ///< The closing quote (or the line end), or the end tag.
     };
-    [[nodiscard]] std::optional<StringLiteral> StringLiteralAtSelection() const;
+    [[nodiscard]] std::optional<Enclosure> StringLiteralAtSelection() const;
+
+    /**
+     * @brief XML or HTML: the elements around the selection, the innermost first.
+     * @param[out] inTag @c true if the selection is within a tag.
+     */
+    [[nodiscard]] std::vector<Enclosure> ElementsAtSelection(bool& inTag) const;
+
+    /// @brief Selects [@p from, @p to) with the caret at the start, and shows it.
+    void SelectRange(sptr_t from, sptr_t to);
 
     HWND m_hwnd = nullptr;
     Sci  m_editor;

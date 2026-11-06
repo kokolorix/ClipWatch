@@ -1979,15 +1979,15 @@ void MainWindow::CopySelectionConverted(TextCoding coding, bool encode)
     const std::wstring title = std::wstring(L"Copy ") + kNames[static_cast<int>(coding)] +
                                (encode ? L" encoded" : L" decoded");
 
-    // Nothing selected: the content of the string the caret is in, e.g. a JSON value.
+    // Nothing selected: the content of the string or element the caret is in, e.g. a JSON value.
     if (m_content == nullptr)
     {
         return;
     }
     const bool anySelection = (m_codeShown && m_code->HasSelection()) || m_content->HasSelection();
-    if (!anySelection && m_codeShown && m_code->InStringLiteral())
+    if (!anySelection && m_codeShown && m_code->ContentAtSelection() != CodeWindow::ContentKind::None)
     {
-        m_code->SelectStringLiteral(false);
+        m_code->SelectContent(false);
         m_code->Focus();
     }
     const std::wstring selected = SelectedTextOfPanes();
@@ -2895,8 +2895,8 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_SELECT_STRING:
     case IDM_COPY_STRING:
-        // Copying takes the content; selecting again adds the quotes.
-        if (m_codeShown && m_code->SelectStringLiteral(id == IDM_SELECT_STRING))
+        // Copying takes the content; selecting again adds the quotes or tags.
+        if (m_codeShown && m_code->SelectContent(id == IDM_SELECT_STRING))
         {
             m_code->Focus();  // CopySelection copies from the pane with the focus
             if (id == IDM_COPY_STRING)
@@ -2904,7 +2904,8 @@ void MainWindow::OnCommand(int id)
                 CopySelection();
             }
         }
-        else if (id == IDM_COPY_STRING && m_codeShown && m_code->InStringLiteral())
+        else if (id == IDM_COPY_STRING && m_codeShown &&
+                 m_code->ContentAtSelection() != CodeWindow::ContentKind::None)
         {
             m_code->Focus();  // the content was selected already
             CopySelection();

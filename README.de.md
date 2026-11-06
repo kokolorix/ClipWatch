@@ -61,16 +61,21 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Editor oder der Quelltextansicht eines Browsers kopiert), erscheint als Bild
   über seinem Quelltext. **Ctrl+Shift+F** zeigt nur den Text;
   **Zwischenablage in Datei speichern** bietet eine `.svg`-Datei an.
-- **String-Literale:** **Select string content** (Ctrl+Shift+A, nochmals für
-  die Anführungszeichen dazu) und **Copy string content** (Ctrl+Shift+C), auch
-  im Kontextmenü der Textansicht, nehmen den String, in dem der Cursor steht,
-  etwa einen langen Base64-Wert in JSON. Die Kopie erscheint dekodiert in einem
-  anderen Fenster.
+- **String-Literale und XML-Elemente:** **Select string/element content**
+  (Ctrl+Shift+A, nochmals für die Anführungszeichen dazu) und **Copy
+  string/element content** (Ctrl+Shift+C), auch im Kontextmenü der
+  Textansicht, nehmen den String, in dem der Cursor steht, etwa einen langen
+  Base64-Wert in JSON. Die Kopie erscheint dekodiert in einem anderen Fenster.
+  In XML und HTML nehmen sie den Inhalt des Elements, in dem der Cursor steht
+  (zwischen seinen Tags; ein Cursor in einem Tag nimmt dessen Element),
+  Anführungszeichen nur in Attributwerten. Nochmals Ctrl+Shift+A wählt das
+  Element mit seinen Tags, dann den Inhalt des Elternelements und so weiter
+  bis zur Wurzel.
 - **Copy as Base64** (Ctrl+Shift+B) und **Copy as data URI**: eine kopierte
   Datei, das Bild der Zwischenablage (als PNG) oder dekodierte Base64-Daten als
   eine Zeile Base64.
 - **Copy encoded / Copy decoded** (Menü Edit und Kontextmenüs) wandeln die
-  Auswahl um, sonst den String, in dem der Cursor steht, und kopieren das
+  Auswahl um, sonst den String oder das XML-Element, in dem der Cursor steht, und kopieren das
   Ergebnis:
   - **Base64:** der Text als UTF-8; dekodiert zurück in Text (UTF-8, UTF-16
     mit Byte Order Mark oder Windows-1252). Dekodierte Binärdaten werden nicht
@@ -202,7 +207,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+A | Alles markieren |
 | Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
 | Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild |
-| Ctrl+Shift+A / Ctrl+Shift+C | String-Inhalt auswählen / kopieren |
+| Ctrl+Shift+A / Ctrl+Shift+C | Inhalt von String oder XML-Element auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |
 | Ctrl+Shift+Q | XPath-Filter (darin: Enter merkt den Ausdruck, Escape schließt) |

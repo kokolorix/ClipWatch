@@ -58,14 +58,18 @@ installer. You run one EXE.
   a browser's source view) is shown as the picture above its source.
   **Ctrl+Shift+F** shows the text alone; **Save clipboard to file** offers an
   `.svg` file.
-- **String literals:** **Select string content** (Ctrl+Shift+A, again for the
-  quotes too) and **Copy string content** (Ctrl+Shift+C), also in the text
-  view's context menu, take the string the caret is in, e.g. a long Base64
-  value in JSON. The copy appears in another window, decoded.
+- **String literals and XML elements:** **Select string/element content**
+  (Ctrl+Shift+A, again for the quotes too) and **Copy string/element content**
+  (Ctrl+Shift+C), also in the text view's context menu, take the string the
+  caret is in, e.g. a long Base64 value in JSON. The copy appears in another
+  window, decoded. In XML and HTML they take the content of the element the
+  caret is in (between its tags; a caret in a tag takes that element), quotes
+  only in attribute values. Ctrl+Shift+A again selects the element with its
+  tags, then the parent's content, and so on up to the root.
 - **Copy as Base64** (Ctrl+Shift+B) and **Copy as data URI**: a copied file,
   the clipboard image (as PNG) or decoded Base64 data as one line of Base64.
 - **Copy encoded / Copy decoded** (Edit menu and context menus) convert the
-  selection, or else the string the caret is in, and copy the result:
+  selection, or else the string or XML element the caret is in, and copy the result:
   - **Base64:** the text as UTF-8; decoded back to text (UTF-8, UTF-16 with
     byte order mark or Windows-1252). Decoded binary data is not copied; a
     message names what it is.
@@ -188,7 +192,7 @@ installer. You run one EXE.
 | Ctrl+A | Select all |
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
 | Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image |
-| Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string content |
+| Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |
 | Ctrl+Shift+Q | XPath filter (in it: Enter keeps the expression, Escape closes) |

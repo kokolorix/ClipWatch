@@ -12,7 +12,9 @@
 #include <cwchar>
 #include <format>
 #include <optional>
+#include <iterator>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -680,9 +682,260 @@ namespace
         }
         return std::nullopt;
     }
+
+    /// @brief An XML or HTML element, as byte offsets in the text.
+    struct ElementOffsets
+    {
+        std::size_t start;         ///< The '<' of the start tag.
+        std::size_t contentStart;  ///< After the start tag; @c start if the element has no content.
+        std::size_t contentEnd;    ///< The '<' of the end tag; @c end if the element has no content.
+        std::size_t end;           ///< After the end tag.
+    };
+
+    /// @brief What ScanMarkup finds around a range.
+    struct MarkupScan
+    {
+        std::vector<ElementOffsets> elements;  ///< The elements around the range, the innermost first.
+        bool inTag = false;                    ///< The range is within a tag, e.g. in an attribute value.
+    };
+
+    [[nodiscard]] bool IsNameChar(char c) noexcept
+    {
+        const auto u = static_cast<unsigned char>(c);
+        return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || c == '_' ||
+               c == '-' || c == '.' || c == ':' || u >= 0x80;
+    }
+
+    [[nodiscard]] char AsciiLower(char c) noexcept
+    {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+
+    [[nodiscard]] bool EqualNames(std::string_view a, std::string_view b, bool ignoreCase) noexcept
+    {
+        if (!ignoreCase)
+        {
+            return a == b;
+        }
+        return a.size() == b.size() &&
+               std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return AsciiLower(x) == AsciiLower(y); });
+    }
+
+    /// @brief HTML elements without an end tag, like @c br.
+    [[nodiscard]] bool IsVoidHtmlElement(std::string_view name) noexcept
+    {
+        static constexpr std::string_view kVoid[] = { "area", "base", "br",   "col",   "embed",  "hr",    "img",
+                                                      "input", "link", "meta", "param", "source", "track", "wbr" };
+        return std::any_of(std::begin(kVoid), std::end(kVoid),
+                           [name](std::string_view v) { return EqualNames(name, v, true); });
+    }
+
+    /// @brief HTML elements whose end tag may be left out before a sibling, like @c li.
+    [[nodiscard]] bool EndsBySibling(std::string_view name) noexcept
+    {
+        static constexpr std::string_view kNames[] = { "dd", "dt", "li", "option", "p", "td", "th", "tr" };
+        return std::any_of(std::begin(kNames), std::end(kNames),
+                           [name](std::string_view n) { return EqualNames(name, n, true); });
+    }
+
+    /// @brief Offset after the first @p what at or after @p from, or the text's end.
+    [[nodiscard]] std::size_t After(std::string_view text, std::string_view what, std::size_t from) noexcept
+    {
+        const std::size_t found = text.find(what, from);
+        return found == std::string_view::npos ? text.size() : found + what.size();
+    }
+
+    /**
+     * @brief The elements of XML or HTML @p text around [@p from, @p to).
+     *
+     * Not a parser, a tolerant scan: comments, CDATA sections, processing
+     * instructions and declarations are skipped, a '>' in quotes does not end
+     * a tag. An end tag closes the innermost open element of its name, the
+     * ones opened inside it end where it starts (HTML's @c li, @c p, ...); an
+     * end tag without a start tag is ignored, an element without an end tag
+     * ends with the text. HTML: names in any case, void elements, the content
+     * of @c script and @c style is text.
+     */
+    [[nodiscard]] MarkupScan ScanMarkup(std::string_view text, std::size_t from, std::size_t to, bool html)
+    {
+        struct Open
+        {
+            std::string_view name;
+            std::size_t start;
+            std::size_t contentStart;
+        };
+        std::vector<Open> open;
+        MarkupScan scan;
+
+        // A caret at the end of an element is in front of what follows it.
+        const auto add = [&](std::size_t start, std::size_t contentStart, std::size_t contentEnd, std::size_t end)
+        {
+            if (start <= from && to <= end && from < end)
+            {
+                if (contentStart == contentEnd)
+                {
+                    contentStart = start;  // nothing between the tags: the element is its content
+                    contentEnd = end;
+                }
+                scan.elements.push_back({ start, contentStart, contentEnd, end });
+            }
+        };
+        const auto tag = [&](std::size_t start, std::size_t end)
+        {
+            if (from > start && to < end)
+            {
+                scan.inTag = true;
+            }
+        };
+
+        std::size_t i = 0;
+        while (i < text.size())
+        {
+            const std::size_t lt = text.find('<', i);
+            if (lt == std::string_view::npos || (lt > from && open.empty()))
+            {
+                break;  // nothing further on can contain the range
+            }
+            const std::string_view rest = text.substr(lt);
+            if (rest.starts_with("<!--"))
+            {
+                i = After(text, "-->", lt + 4);
+                continue;
+            }
+            if (rest.starts_with("<![CDATA["))
+            {
+                i = After(text, "]]>", lt + 9);
+                continue;
+            }
+            if (rest.starts_with("<?"))
+            {
+                i = After(text, "?>", lt + 2);
+                tag(lt, i);
+                continue;
+            }
+
+            // To the '>', past quoted values; a DOCTYPE's internal subset is in brackets.
+            const bool declaration = rest.starts_with("<!");
+            std::size_t gt = lt + 1;
+            char quote = 0;
+            int brackets = 0;
+            for (; gt < text.size(); ++gt)
+            {
+                const char c = text[gt];
+                if (quote != 0)
+                {
+                    if (c == quote)
+                    {
+                        quote = 0;
+                    }
+                }
+                else if (c == '"' || c == '\'')
+                {
+                    quote = c;
+                }
+                else if (declaration && c == '[')
+                {
+                    ++brackets;
+                }
+                else if (declaration && c == ']')
+                {
+                    --brackets;
+                }
+                else if (c == '>' && brackets <= 0)
+                {
+                    break;
+                }
+                else if (c == '<' && !declaration)
+                {
+                    break;  // a tag without '>': it ends where the next one starts
+                }
+            }
+            const bool closed = gt < text.size() && text[gt] == '>';
+            const std::size_t end = closed ? gt + 1 : gt;
+
+            const bool closing = rest.size() > 1 && rest[1] == '/';
+            const std::size_t nameStart = lt + (closing ? 2 : 1);
+            std::size_t nameEnd = nameStart;
+            while (nameEnd < text.size() && IsNameChar(text[nameEnd]))
+            {
+                ++nameEnd;
+            }
+            if (declaration || nameEnd == nameStart)
+            {
+                if (declaration)
+                {
+                    tag(lt, end);
+                    i = end;
+                }
+                else
+                {
+                    i = lt + 1;  // a lone '<', e.g. "a < b" in HTML
+                }
+                continue;
+            }
+            tag(lt, end);
+            const std::string_view name = text.substr(nameStart, nameEnd - nameStart);
+
+            if (closing)
+            {
+                const auto match = std::find_if(open.rbegin(), open.rend(),
+                                                [&](const Open& o) { return EqualNames(o.name, name, html); });
+                if (match != open.rend())
+                {
+                    const auto first = match.base() - 1;  // the matching element
+                    for (auto inner = open.end(); inner != first + 1;)
+                    {
+                        --inner;
+                        add(inner->start, inner->contentStart, lt, lt);
+                    }
+                    add(first->start, first->contentStart, lt, end);
+                    open.erase(first, open.end());
+                }
+            }
+            else if ((closed && text[gt - 1] == '/') || (html && IsVoidHtmlElement(name)))
+            {
+                add(lt, lt, end, end);
+            }
+            else
+            {
+                // HTML: a second li, p, td, ... ends the one before, which has no end tag.
+                if (html && !open.empty() && EqualNames(open.back().name, name, true) && EndsBySibling(name))
+                {
+                    add(open.back().start, open.back().contentStart, lt, lt);
+                    open.pop_back();
+                }
+                open.push_back({ name, lt, end });
+                if (html && (EqualNames(name, "script", true) || EqualNames(name, "style", true)))
+                {
+                    // Raw text: to the end tag, whatever is in between.
+                    std::size_t next = end;
+                    for (;;)
+                    {
+                        next = text.find("</", next);
+                        if (next == std::string_view::npos ||
+                            EqualNames(text.substr(next + 2, name.size()), name, true))
+                        {
+                            break;
+                        }
+                        next += 2;
+                    }
+                    i = next == std::string_view::npos ? text.size() : next;
+                    continue;
+                }
+            }
+            i = end;
+        }
+
+        // Elements without an end tag end with the text.
+        for (auto it = open.rbegin(); it != open.rend(); ++it)
+        {
+            add(it->start, it->contentStart, text.size(), text.size());
+        }
+        return scan;
+    }
 }
 
-std::optional<CodeWindow::StringLiteral> CodeWindow::StringLiteralAtSelection() const
+std::optional<CodeWindow::Enclosure> CodeWindow::StringLiteralAtSelection() const
 {
     if (m_editor(SCI_GETSELECTIONS) != 1)
     {
@@ -713,7 +966,7 @@ std::optional<CodeWindow::StringLiteral> CodeWindow::StringLiteralAtSelection() 
     {
         if (const std::optional<LiteralOffsets> found = FindStringLiteral(lineText, from, to, singleQuotes))
         {
-            return StringLiteral{ lineStart + static_cast<sptr_t>(found->open),
+            return Enclosure{ lineStart + static_cast<sptr_t>(found->open),
                                   lineStart + static_cast<sptr_t>(found->end),
                                   lineStart + static_cast<sptr_t>(found->open) + 1,
                                   lineStart + static_cast<sptr_t>(found->close) };
@@ -722,38 +975,116 @@ std::optional<CodeWindow::StringLiteral> CodeWindow::StringLiteralAtSelection() 
     return std::nullopt;
 }
 
-bool CodeWindow::InStringLiteral() const
+std::vector<CodeWindow::Enclosure> CodeWindow::ElementsAtSelection(bool& inTag) const
 {
-    return StringLiteralAtSelection().has_value();
+    inTag = false;
+    if ((m_language != Language::Xml && m_language != Language::Html) || m_editor(SCI_GETSELECTIONS) != 1)
+    {
+        return {};
+    }
+    const auto* text = reinterpret_cast<const char*>(m_editor(SCI_GETCHARACTERPOINTER));
+    if (text == nullptr)
+    {
+        return {};
+    }
+
+    // Byte offsets, like Scintilla's positions; the markup's characters are ASCII in UTF-8.
+    const std::string_view document(text, static_cast<std::size_t>(m_editor(SCI_GETLENGTH)));
+    const auto from = static_cast<std::size_t>(m_editor(SCI_GETSELECTIONSTART));
+    const auto to = static_cast<std::size_t>(m_editor(SCI_GETSELECTIONEND));
+    const MarkupScan scan = ScanMarkup(document, from, to, m_language == Language::Html);
+    inTag = scan.inTag;
+
+    std::vector<Enclosure> elements;
+    elements.reserve(scan.elements.size());
+    for (const ElementOffsets& element : scan.elements)
+    {
+        elements.push_back({ static_cast<sptr_t>(element.start), static_cast<sptr_t>(element.end),
+                             static_cast<sptr_t>(element.contentStart), static_cast<sptr_t>(element.contentEnd) });
+    }
+    return elements;
 }
 
-bool CodeWindow::SelectStringLiteral(bool expand)
+CodeWindow::ContentKind CodeWindow::ContentAtSelection() const
 {
-    const std::optional<StringLiteral> literal = StringLiteralAtSelection();
-    if (!literal)
+    bool inTag = false;
+    const std::vector<Enclosure> elements = ElementsAtSelection(inTag);
+    // In markup, quotes count only in tags: in text they are just characters.
+    const bool markup = m_language == Language::Xml || m_language == Language::Html;
+    if ((!markup || inTag) && StringLiteralAtSelection())
     {
-        return false;
+        return ContentKind::String;
     }
+    return elements.empty() ? ContentKind::None : ContentKind::Element;
+}
 
-    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
-    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
-    sptr_t from = literal->contentStart;
-    sptr_t to = literal->contentEnd;
-    if (expand && start == from && end == to)
-    {
-        from = literal->start;
-        to = literal->end;
-    }
-    if (start == from && end == to)
-    {
-        return false;
-    }
-
+void CodeWindow::SelectRange(sptr_t from, sptr_t to)
+{
     // The caret at the start: a long string is shown from its beginning.
     m_editor(SCI_SETSELECTION, static_cast<uptr_t>(from), to);
     m_editor(SCI_SCROLLCARET);
     NotifySelection();
-    return true;
+}
+
+bool CodeWindow::SelectContent(bool expand)
+{
+    bool inTag = false;
+    const std::vector<Enclosure> elements = ElementsAtSelection(inTag);
+    const bool markup = m_language == Language::Xml || m_language == Language::Html;
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+
+    if (const std::optional<Enclosure> literal = (!markup || inTag) ? StringLiteralAtSelection() : std::nullopt)
+    {
+        sptr_t from = literal->contentStart;
+        sptr_t to = literal->contentEnd;
+        if (expand && start == from && end == to)
+        {
+            from = literal->start;
+            to = literal->end;
+        }
+        if (start != from || end != to)
+        {
+            SelectRange(from, to);
+            return true;
+        }
+        if (!expand)
+        {
+            return false;
+        }
+        // The attribute value with its quotes: on to the element of the tag.
+    }
+
+    // From the innermost element outwards: its content, then the whole element.
+    for (const Enclosure& element : elements)
+    {
+        if (start >= element.contentStart && end <= element.contentEnd)
+        {
+            if (start != element.contentStart || end != element.contentEnd)
+            {
+                SelectRange(element.contentStart, element.contentEnd);
+                return true;
+            }
+            if (!expand)
+            {
+                return false;
+            }
+            if (element.start != element.contentStart || element.end != element.contentEnd)
+            {
+                SelectRange(element.start, element.end);
+                return true;
+            }
+            continue;  // no content of its own: on to the parent
+        }
+        if (expand && start == element.start && end == element.end)
+        {
+            continue;  // the whole element: on to the parent's content
+        }
+        // In a tag, or across one.
+        SelectRange(element.contentStart, element.contentEnd);
+        return true;
+    }
+    return false;
 }
 
 bool CodeWindow::HasSelection() const
@@ -1344,12 +1675,16 @@ void CodeWindow::OnContextMenu(POINT screen)
         AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), kIdDelete, L"&Delete\tDel");
     }
     AppendMenuW(menu, MF_STRING, IDM_SELECT_ALL, L"Select &all\tCtrl+A");
-    const UINT inString = InStringLiteral() ? MF_ENABLED : MF_GRAYED;
-    AppendMenuW(menu, MF_STRING | inString, IDM_SELECT_STRING, L"Select string co&ntent\tCtrl+Shift+A");
-    AppendMenuW(menu, MF_STRING | inString, IDM_COPY_STRING, L"Cop&y string content\tCtrl+Shift+C");
+    const ContentKind content = ContentAtSelection();
+    const UINT inContent = content != ContentKind::None ? MF_ENABLED : MF_GRAYED;
+    const bool element = content == ContentKind::Element;
+    AppendMenuW(menu, MF_STRING | inContent, IDM_SELECT_STRING,
+                element ? L"Select element co&ntent\tCtrl+Shift+A" : L"Select string co&ntent\tCtrl+Shift+A");
+    AppendMenuW(menu, MF_STRING | inContent, IDM_COPY_STRING,
+                element ? L"Cop&y element content\tCtrl+Shift+C" : L"Cop&y string content\tCtrl+Shift+C");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    // The selection, or else the string the caret is in.
-    const UINT coding = selected || inString == MF_ENABLED ? MF_ENABLED : MF_GRAYED;
+    // The selection, or else the string or element the caret is in.
+    const UINT coding = selected || inContent == MF_ENABLED ? MF_ENABLED : MF_GRAYED;
     for (const bool encode : { true, false })
     {
         if (HMENU sub = CreatePopupMenu())
