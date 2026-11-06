@@ -15,7 +15,8 @@
  *   expression (ECMAScript), all matches marked, "n of m", Enter or F3 for
  *   the next, Shift+Enter or Shift+F3 for the previous match, Escape closes;
  *   the line filter (Alt+L) hides all lines without a match, see
- *   UpdateLineFilter;
+ *   UpdateLineFilter; a double-click switches between the filtered and the
+ *   whole text at the same place;
  * - a status bar below the text (SetStatusBar): the caret position, or where
  *   the selection starts and ends with the number of characters and lines it
  *   spans; on the right the tab width and the language. A click on the tab
@@ -263,6 +264,18 @@ private:
      */
     void UpdateLineFilter();
 
+    /// @brief The filter toggle is on, the search bar open, the search text valid.
+    [[nodiscard]] bool FilterWanted() const;
+
+    /**
+     * @brief Double-click in the text: filtered, shows the whole text; whole
+     *        after such a click, filters again.
+     *
+     * @p line, the clicked line, keeps its row in the window. A new search
+     * text, the filter toggle and closing the search bar end the pause.
+     */
+    void ToggleFilterSuspended(sptr_t line);
+
     /// @brief Hides the lines without a match in m_matches, shows the others.
     void HideUnmatchedLines();
 
@@ -318,6 +331,7 @@ private:
     bool  m_invalidRegex = false;
     bool  m_filterLines = false;   ///< The line filter toggle is on.
     bool  m_linesFiltered = false; ///< Lines are hidden by the filter now; see UpdateLineFilter.
+    bool  m_filterSuspended = false; ///< Whole text shown by a double-click; see ToggleFilterSuspended.
     bool  m_dragging = false;      ///< The minimap is being dragged.
 
     bool  m_hadSelection = false;  ///< Last reported selection state.

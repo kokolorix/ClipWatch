@@ -208,7 +208,10 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   Blöcke aufgeklappt, der Faltungsrand ausgeblendet und der Text
   schreibgeschützt; die Minimap zeigt weiter den ganzen Text. Ausschalten,
   ein leeres Suchfeld oder Escape zeigen wieder alle Zeilen und stellen die
-  gewählten Faltungsebenen her. Umgesetzt mit `SCI_HIDELINES` in
+  gewählten Faltungsebenen her. Ein Doppelklick in den gefilterten Text zeigt
+  den ganzen Text an derselben Stelle (die angeklickte Zeile bleibt in ihrer
+  Bildschirmzeile), ein weiterer Doppelklick filtert dort wieder; ein neuer
+  Suchtext, der Schalter oder Escape beenden diese Pause. Umgesetzt mit `SCI_HIDELINES` in
   `CodeWindow::UpdateLineFilter`; unabhängig von SaxonC, also auf allen
   Plattformen.
 - Der Text ist schreibgeschützt, solange das Fenster der Zwischenablage folgt.

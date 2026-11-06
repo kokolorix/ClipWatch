@@ -32,6 +32,11 @@ namespace
     constexpr int kIdClose = 17;
     constexpr int kIdFilterLines = 18;
 
+    /// Posted on a double-click in the text, to switch between the filtered
+    /// and the whole text once Scintilla is done with the click;
+    /// @c wParam is the clicked line.
+    constexpr UINT WM_APP_TOGGLE_FILTER = WM_APP + 50;
+
     // Context menu commands handled by the window itself, while editable.
     constexpr UINT kIdUndo = 0x7000;  // apart from the IDM_ commands
     constexpr UINT kIdCut = 0x7001;
@@ -270,7 +275,8 @@ void CodeWindow::CreateFindBar()
         { kIdMatchCase, L"Match case (Alt+C)" },
         { kIdWholeWord, L"Whole word (Alt+W)" },
         { kIdRegex, L"Regular expression, ECMAScript syntax (Alt+R)" },
-        { kIdFilterLines, L"Show only the lines with matches (Alt+L)" },
+        { kIdFilterLines, L"Show only the lines with matches (Alt+L); a double-click in the text switches between "
+                          L"the filtered and the whole text" },
         { kIdPrevious, L"Previous match (Shift+Enter, Shift+F3)" },
         { kIdNext, L"Next match (Enter, F3)" },
         { kIdClose, L"Close (Escape)" },
@@ -1206,6 +1212,14 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         }
         break;
 
+    case SCN_DOUBLECLICK:
+        // Filtered: the whole text at the same place; there, back again.
+        if (m_linesFiltered || m_filterSuspended)
+        {
+            PostMessageW(m_hwnd, WM_APP_TOGGLE_FILTER, static_cast<WPARAM>(notification.line), 0);
+        }
+        break;
+
     case SCN_ZOOM:
         UpdateLineNumberWidth();
         SendMessageW(GetParent(m_hwnd), WM_CODE_ZOOM_CHANGED, static_cast<WPARAM>(Zoom()), 0);
@@ -1409,6 +1423,7 @@ void CodeWindow::HideFind()
     }
     m_matches.clear();
     m_current = kNoMatch;
+    m_filterSuspended = false;
     UpdateLineFilter();
     Focus();
 }
@@ -1558,7 +1573,7 @@ void CodeWindow::SelectMatch(std::size_t index)
 
 void CodeWindow::UpdateLineFilter()
 {
-    const bool wanted = m_filterLines && m_findVisible && !m_invalidRegex && GetWindowTextLengthW(m_findEdit) > 0;
+    const bool wanted = FilterWanted() && !m_filterSuspended;
     if (wanted)
     {
         if (!m_linesFiltered)
@@ -1582,6 +1597,37 @@ void CodeWindow::UpdateLineFilter()
         ApplyFoldedLevels();  // the chosen levels closed again
         m_editor(SCI_SCROLLCARET);
     }
+}
+
+bool CodeWindow::FilterWanted() const
+{
+    return m_filterLines && m_findVisible && !m_invalidRegex && GetWindowTextLengthW(m_findEdit) > 0;
+}
+
+void CodeWindow::ToggleFilterSuspended(sptr_t line)
+{
+    if (!FilterWanted())
+    {
+        m_filterSuspended = false;
+        return;
+    }
+
+    // The clicked line stays on the same row of the window.
+    m_editor(SCI_ENSUREVISIBLE, static_cast<uptr_t>(line));
+    const sptr_t row = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line)) - m_editor(SCI_GETFIRSTVISIBLELINE);
+
+    m_filterSuspended = !m_filterSuspended;
+    UpdateLineFilter();
+
+    // Unfiltered, a folded level may hide the line; filtered, a line without
+    // a match is hidden and the next shown line takes its place.
+    if (m_filterSuspended)
+    {
+        m_editor(SCI_ENSUREVISIBLE, static_cast<uptr_t>(line));
+    }
+    const sptr_t visible = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
+    m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, visible - row)));
+    UpdateFindStatus();
 }
 
 void CodeWindow::HideUnmatchedLines()
@@ -1660,6 +1706,10 @@ void CodeWindow::UpdateFindStatus()
         if (m_linesFiltered)
         {
             status += std::format(L" \u00B7 {} of {} lines", m_shownLines, m_editor(SCI_GETLINECOUNT));
+        }
+        else if (m_filterSuspended)
+        {
+            status += L" \u00B7 all lines (double-click filters)";
         }
     }
     SetWindowTextW(m_findStatus, status.c_str());
@@ -1830,6 +1880,10 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_CREATE:
         return OnCreate() ? 0 : -1;
 
+    case WM_APP_TOGGLE_FILTER:
+        ToggleFilterSuspended(static_cast<sptr_t>(wParam));
+        return 0;
+
     case WM_DESTROY:
         OnDestroy();
         return 0;
@@ -1892,6 +1946,7 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         case kIdFindEdit:
             if (HIWORD(wParam) == EN_CHANGE)
             {
+                m_filterSuspended = false;  // a new search text: its lines
                 Search(true);
             }
             return 0;
@@ -1903,6 +1958,7 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             m_wholeWord = IsDlgButtonChecked(m_hwnd, kIdWholeWord) == BST_CHECKED;
             m_regex = IsDlgButtonChecked(m_hwnd, kIdRegex) == BST_CHECKED;
             m_filterLines = IsDlgButtonChecked(m_hwnd, kIdFilterLines) == BST_CHECKED;
+            m_filterSuspended = false;
             Search(true);
             SetFocus(m_findEdit);
             return 0;
