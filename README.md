@@ -24,7 +24,7 @@ installer. You run one EXE.
 ## Features
 
 ### Clipboard content
-- **Text and code:** shown in a read-only [Scintilla](https://www.scintilla.org)
+- **Text and code:** shown in a [Scintilla](https://www.scintilla.org)
   view with line numbers, folding, a minimap, bracket matching, highlighting of
   the selected word, zoom, and a search bar that supports regular expressions.
   A status bar shows the caret position, or where the selection starts and
@@ -142,6 +142,10 @@ installer. You run one EXE.
 - **Any number of windows.** Every window can pause monitoring and keep its
   content. Copying a selection switches the source window to paused and shows
   the copy in another window.
+- **Edit while paused.** While a window's monitoring is off, its text can be
+  edited (undo, cut, paste included). Switching monitoring on again asks
+  whether to copy the edited text to the clipboard, drop the edits, or stay
+  paused.
 - **Light and dark theme:** follows the Windows setting, or can be chosen in
   **View → Theme**.
 - Window geometry and all view options are remembered between sessions.
