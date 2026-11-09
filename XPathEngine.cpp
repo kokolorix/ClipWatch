@@ -81,7 +81,7 @@ namespace
      * The language detection of the main window first; otherwise the first
      * character: @c < is XML, @c { or @c [ JSON, anything else text.
      */
-    [[nodiscard]] XPathInput ResolveInput(XPathInput input, Language language, std::wstring_view text) noexcept
+    [[nodiscard]] XPathInput ResolveAuto(XPathInput input, Language language, std::wstring_view text) noexcept
     {
         if (input != XPathInput::Auto)
         {
@@ -371,7 +371,7 @@ namespace
         void Evaluate(const XPathQuery& query, XPathResult& result)
         {
             const auto started = std::chrono::steady_clock::now();
-            result.input = ResolveInput(query.input, query.sourceLanguage, *query.source);
+            result.input = ResolveAuto(query.input, query.sourceLanguage, *query.source);
 
             try
             {
@@ -816,6 +816,11 @@ namespace
 
 namespace XPathEngine
 {
+    XPathInput ResolveInput(XPathInput input, Language language, std::wstring_view text) noexcept
+    {
+        return ResolveAuto(input, language, text);
+    }
+
     bool IsCompiledIn() noexcept
     {
 #if CLIPWATCH_SAXON
