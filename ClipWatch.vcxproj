@@ -296,8 +296,8 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="Clipboard.h">
       <DependentUpon>Clipboard.cpp</DependentUpon>
     </ClInclude>
-    <ClInclude Include="ClipboardImage.h" >
-    <DependentUpon>ClipboardImage.cpp</DependentUpon>
+    <ClInclude Include="ClipboardImage.h">
+      <DependentUpon>ClipboardImage.cpp</DependentUpon>
     </ClInclude>
     <ClInclude Include="CodeStyles.h">
       <DependentUpon>CodeStyles.cpp</DependentUpon>
@@ -335,9 +335,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="Formatter.h">
       <DependentUpon>Formatter.cpp</DependentUpon>
     </ClInclude>
-    <ClInclude Include="ClipWatch.h" >
-    <DependentUpon>ClipWatch.cpp</DependentUpon>
-    <!-- <DependentUpon>ClipWatch.ico</DependentUpon>
+    <ClInclude Include="ClipWatch.h">
+      <DependentUpon>ClipWatch.cpp</DependentUpon>
+      <!-- <DependentUpon>ClipWatch.ico</DependentUpon>
     <DependentUpon>ClipWatch.rc</DependentUpon> -->
     </ClInclude>
     <ClInclude Include="framework.h" />
@@ -423,21 +423,23 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="ClipWatch.rc" >
+    <ResourceCompile Include="ClipWatch.rc">
       <DependentUpon>ClipWatch.cpp</DependentUpon>
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="ClipWatch.ico" >
+    <Image Include="ClipWatch.ico">
       <DependentUpon>ClipWatch.cpp</DependentUpon>
     </Image>
-    <Image Include="ClipWatch.png" >
+    <Image Include="ClipWatch.png">
       <DependentUpon>ClipWatch.cpp</DependentUpon>
     </Image>
   </ItemGroup>
   <ItemGroup>
     <None Include="Debug-Log.cmd" />
     <None Include="Debug-Log.ps1" />
+    <None Include="README.de.md" />
+    <None Include="README.md" />
     <None Include="Tools\GenerateVersion.ps1" />
     <None Include="Version.txt" />
     <None Include="packages.config" />
@@ -460,9 +462,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
       <SaxonCDll Include="$(SaxonCCoreDir)bin\saxonc-core-he.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(SaxonCDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
-    <Copy Condition="'$(Configuration)'=='Release' And Exists('P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)')"
-          SourceFiles="@(SaxonCDll)" DestinationFolder="P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
-          SkipUnchangedFiles="true" ContinueOnError="true" />
+    <Copy Condition="'$(Configuration)'=='Release' And Exists('P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)')" SourceFiles="@(SaxonCDll)" DestinationFolder="P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" SkipUnchangedFiles="true" ContinueOnError="true" />
     <Message Importance="normal" Text="saxonc-core-he.dll copied next to $(TargetFileName)" />
   </Target>
   <Target Name="ReportSaxonC" BeforeTargets="ClCompile">
