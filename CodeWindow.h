@@ -181,6 +181,34 @@ public:
      */
     bool SelectContent(bool expand);
 
+    /// An XPath to the element or value at the caret, see XPathAtSelection.
+    struct ElementPath
+    {
+        std::wstring expression;  ///< XPath 3.1.
+        bool json = false;        ///< For JSON (lookups from the parsed value), otherwise for XML.
+    };
+
+    /**
+     * @brief XML or JSON: an XPath 3.1 expression for the element or value at the caret.
+     *
+     * XML: the path of element names from the root, e.g.
+     * @c /catalog/book[2]/title; a position only where siblings have the
+     * same name. A caret on an attribute of a start tag adds @c /@name. The
+     * elements are found as by SelectContent; names keep their prefixes.
+     *
+     * JSON: lookups from the parsed value, as the XPath filter takes JSON,
+     * e.g. @c ?store?book?2?title (arrays count from 1); a key that is no
+     * NCName as a string literal, @c ?("first name"). The caret on a key
+     * stands for its value; @c . is the whole value.
+     *
+     * @return @c std::nullopt for other languages, several selections, or
+     *         XML outside the root element.
+     */
+    [[nodiscard]] std::optional<ElementPath> XPathAtSelection() const;
+
+    /// @brief Offers "XPath of element to filter" (IDM_XPATH_OF_ELEMENT) in the context menu.
+    void SetXPathCommand(bool enabled) noexcept { m_xpathCommand = enabled; }
+
     /// @brief Opens the search bar, with the selected word as the search text.
     void ShowFind();
 
@@ -399,6 +427,7 @@ private:
     bool  m_editable = false;      ///< See SetEditable.
     bool  m_edited = false;        ///< See Edited.
     bool  m_loading = false;       ///< SetContent is replacing the text; not an edit.
+    bool  m_xpathCommand = false;  ///< See SetXPathCommand.
 
     int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
     std::wstring m_statusPosition;     ///< Left: caret or selection.
