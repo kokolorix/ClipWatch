@@ -14,6 +14,12 @@
  * - The rest is a CodeWindow with the result: highlighted, foldable,
  *   searchable (Ctrl+F) like the text in the main window.
  *
+ * Ctrl+Space in the expression lists what may come at the caret: names
+ * of elements, attributes or JSON keys of the text that fit there,
+ * axes, functions, operators (see XPathCompletion.h). Typing narrows the
+ * list; Enter or Tab inserts the selected item, Escape closes the list.
+ * A single match is inserted at once.
+ *
  * The expression is evaluated while typing, a moment after the last key;
  * Enter evaluates at once and keeps the expression in the list. The filter
  * follows its window: when that shows new text (it follows the clipboard,
@@ -29,6 +35,7 @@
 #pragma once
 
 #include "SyntaxHighlighter.h"
+#include "XPathCompletion.h"
 #include "XPathEngine.h"
 #include <windows.h>
 #include <memory>
@@ -104,6 +111,10 @@ private:
     static LRESULT CALLBACK ExpressionEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
                                                UINT_PTR id, DWORD_PTR data);
 
+    static LRESULT CALLBACK CompletionProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK CompletionListProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                               UINT_PTR id, DWORD_PTR data);
+
     bool OnCreate(const FilterViewOptions& options);
     void OnDestroy();
     void OnCommand(int id, int code, HWND control);
@@ -131,6 +142,25 @@ private:
     /// @brief Copies the selected result text, as MainWindow does with its own selection.
     void CopySelection();
 
+    /**
+     * @brief Shows the suggestions for the caret in the expression (Ctrl+Space), or updates them.
+     *
+     * @param invoked @c true for Ctrl+Space: a single match is inserted at
+     *                once, and no match beeps. @c false after typing: the
+     *                list closes when the word it completes is left.
+     */
+    void ShowCompletion(bool invoked);
+    void HideCompletion() noexcept;
+    void DestroyCompletion() noexcept;
+    [[nodiscard]] bool CompletionVisible() const noexcept;
+    /// @brief Replaces the word before the caret with suggestion @p index.
+    void AcceptCompletion(std::size_t index);
+    void MoveCompletionSelection(int delta);
+    bool CreateCompletion();
+    void DrawCompletionItem(const DRAWITEMSTRUCT& item) const;
+    /// @brief The names of the text, scanned again only when text or input changed.
+    [[nodiscard]] const XPathCompletion::Names& DocumentNames();
+
     HWND        m_hwnd = nullptr;
     HWND        m_label = nullptr;       ///< "XPath 3.1".
     HWND        m_expression = nullptr;  ///< Combo box with edit field.
@@ -142,6 +172,17 @@ private:
     CodeWindow* m_code = nullptr;
     HFONT       m_font = nullptr;
     HWND        m_lastFocus = nullptr;   ///< Had the focus when the window was deactivated.
+    HWND        m_expressionEdit = nullptr;  ///< The edit field of m_expression.
+
+    HWND        m_completion = nullptr;      ///< Popup with the suggestions; created on first use.
+    HWND        m_completionList = nullptr;  ///< Its list box (owner-drawn, no data).
+    int         m_completionItemHeight = 0;
+    XPathCompletion::Result m_completionResult;  ///< What the list shows.
+    bool        m_swallowSpace = false;      ///< The WM_CHAR of Ctrl+Space is still to come.
+    bool        m_inserting = false;         ///< AcceptCompletion is changing the text.
+    std::unique_ptr<XPathCompletion::Names> m_names;  ///< Names of m_namesSource.
+    std::shared_ptr<const std::wstring>     m_namesSource;
+    XPathInput  m_namesInput = XPathInput::Auto;
 
     std::shared_ptr<const std::wstring> m_source;  ///< Text to filter.
     Language     m_sourceLanguage = Language::None;

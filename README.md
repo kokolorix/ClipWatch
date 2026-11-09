@@ -165,6 +165,12 @@ installer. You run one EXE.
   attributes as `name="value"`, other values as their string. The status line
   shows the number of items and the time, or the error of the expression.
   Errors keep the last result on the screen.
+- **Ctrl+Space** lists what may come at the caret: the names of elements,
+  attributes or JSON keys of the text that fit there (after `//book/` the
+  children and attributes of `book`, after `?store?` the keys of `store`),
+  axes, functions, operators after a complete operand, types after
+  `cast as`. Typing narrows the list, Enter or Tab inserts, Escape closes;
+  a single match is inserted at once.
 - **Enter** keeps the expression in the list (Alt+Down, the last 25).
   **Ctrl+C** copies the selection, or the whole result without one; like
   any copy in ClipWatch, the source window pauses and another window shows
@@ -227,7 +233,7 @@ installer. You run one EXE.
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |
-| Ctrl+Shift+Q | XPath filter (in it: Enter keeps the expression, Escape closes) |
+| Ctrl+Shift+Q | XPath filter (in it: Ctrl+Space suggests, Enter keeps the expression, Escape closes) |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
 | Alt+L (in the search bar) | Show only the lines with matches |
@@ -316,6 +322,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath filter window; XPath 3.1 with SaxonC-HE on a worker thread |
+| `XPathCompletion.*` | Suggestions for the XPath filter (Ctrl+Space): names of the text, axes, functions, operators |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |

@@ -179,6 +179,13 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   JSON, Attribute als `name="value"`, andere Werte als ihr String. Die
   Statuszeile nennt Anzahl und Zeit oder den Fehler im Ausdruck; bei einem
   Fehler bleibt das letzte Ergebnis stehen.
+- **Ctrl+Space** zeigt, was an der Schreibmarke folgen kann: die Namen von
+  Elementen, Attributen oder JSON-Schlüsseln des Textes, die dort passen
+  (nach `//book/` die Kinder und Attribute von `book`, nach `?store?` die
+  Schlüssel von `store`), Achsen, Funktionen, nach einem vollständigen
+  Operanden die Operatoren, nach `cast as` die Typen. Weitertippen grenzt
+  die Liste ein, Enter oder Tab fügt ein, Escape schließt; ein einziger
+  Treffer wird gleich eingefügt.
 - **Enter** merkt sich den Ausdruck in der Liste (Alt+Unten, die letzten 25).
   **Ctrl+C** kopiert die Auswahl, ohne Auswahl das ganze Ergebnis; wie bei
   jedem Kopieren in ClipWatch pausiert das Quellfenster, und ein anderes
@@ -243,7 +250,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+Shift+A / Ctrl+Shift+C | Inhalt von String oder XML-Element auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |
-| Ctrl+Shift+Q | XPath-Filter (darin: Enter merkt den Ausdruck, Escape schließt) |
+| Ctrl+Shift+Q | XPath-Filter (darin: Ctrl+Space schlägt vor, Enter merkt den Ausdruck, Escape schließt) |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
 | Alt+L (in der Suchleiste) | Nur Zeilen mit Treffern zeigen |
@@ -334,6 +341,7 @@ zum Beispiel als lesbarer Text:
 | `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath-Filterfenster; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
+| `XPathCompletion.*` | Vorschläge im XPath-Filter (Ctrl+Space): Namen des Textes, Achsen, Funktionen, Operatoren |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |

@@ -380,6 +380,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="WindowState.h">
       <DependentUpon>WindowState.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="XPathCompletion.h">
+      <DependentUpon>XPathCompletion.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="XPathEngine.h">
       <DependentUpon>XPathEngine.cpp</DependentUpon>
     </ClInclude>
@@ -412,6 +415,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="WebPreview.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
+    <ClCompile Include="XPathCompletion.cpp" />
     <ClCompile Include="XPathEngine.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>

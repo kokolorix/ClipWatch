@@ -57,6 +57,9 @@
     <ClInclude Include="FilterWindow.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="XPathCompletion.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="XPathEngine.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -165,6 +168,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="FilterWindow.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="XPathCompletion.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="XPathEngine.cpp">

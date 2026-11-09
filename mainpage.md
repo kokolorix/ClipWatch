@@ -349,6 +349,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
 | FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |
+| XPathCompletion.h / .cpp | Namespace `XPathCompletion`: Vorschläge im XPath-Filter (Ctrl+Space). `Names::Scan` sammelt Element-, Attribut- und JSON-Schlüsselnamen des Textes, `Complete` liest den Ausdruck vor der Schreibmarke und liefert, was dort passt. Ohne Windows und Saxon. |
 | XPathEngine.h / .cpp | Namespace `XPathEngine`: XPath 3.1 mit SaxonC-HE in einem Worker-Thread; pro Fenster nur die neueste Abfrage, Ergebnis per `PostMessage`. SaxonC ist optional und per `/DELAYLOAD` gelinkt. |
 | ThirdParty/ | Scintilla und Lexilla (Quellcode, Lizenzen) mit den Projekten `Scintilla.vcxproj` und `Lexilla.vcxproj` für statische Bibliotheken. |
 | Formatter.h / .cpp | Einrücken von JSON und XML, RFC-4180-Parser für CSV. |
@@ -691,6 +692,19 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
 - Die Ausgabe erzeugt ein zweiter XPath-Ausdruck (`kSerializer`) mit
   `serialize()`: Knoten als XML, Maps und Arrays als JSON, Attribute als
   `name="value"`, höchstens 10 000 Items.
+- **Vorschläge (Ctrl+Space):** `XPathCompletion` braucht kein Saxon. Der
+  Text wird einmal flach nach Namen durchsucht (XML: Element → Kinder,
+  Attribute, Eltern; JSON: Schlüssel → Schlüssel der Objekte darunter,
+  Array-Inhalte unter `key` + `\x1F[]`) und neu, wenn Text oder Eingabeart
+  wechseln. Der Ausdruck bis zur Schreibmarke wird in Tokens zerlegt und
+  von hinten gelesen: nach `/`, `//`, `@`, `::` wird der Pfad davor über
+  die Namen verfolgt (Prädikate übersprungen, unbekannte Schritte ergeben
+  alle Namen), nach `?` die Lookup-Kette, nach einem vollständigen Operanden
+  kommen Operatoren, sonst Namen des Kontexts (im Prädikat dessen Element),
+  Funktionen und `for`/`let`/`if`. In Strings und Kommentaren nichts.
+  Die Liste ist ein eigenes Popup (`WS_EX_NOACTIVATE`) mit einer
+  owner-drawn `LBS_NODATA`-Listbox; der Fokus bleibt im Eingabefeld, dessen
+  Subclass Pfeile, Bild auf/ab, Enter, Tab und Escape umleitet.
 - Ohne SDK (`CLIPWATCH_SAXON` fehlt) bleibt nur die Oberfläche mit einem
   Hinweis. Fehlt `saxonc-core-he.dll` zur Laufzeit, meldet das Ergebnis
   `unavailable`; beim nächsten Versuch wird erneut gesucht.

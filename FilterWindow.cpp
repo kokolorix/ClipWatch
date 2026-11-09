@@ -10,6 +10,7 @@
 #include "Log.h"
 #include "MainWindow.h"
 #include "Theme.h"
+#include "XPathCompletion.h"
 #include "WindowState.h"
 #include <commctrl.h>
 #include <algorithm>
@@ -21,6 +22,12 @@ namespace
 {
     /// Window class name of the filter window.
     constexpr wchar_t kClassName[] = L"CLIPWATCH_FILTER";
+
+    /// Window class of the popup with the suggestions (Ctrl+Space).
+    constexpr wchar_t kCompletionClassName[] = L"CLIPWATCH_XPATH_COMPLETION";
+
+    /// Suggestions shown at once; more scroll.
+    constexpr int kCompletionRows = 12;
 
     /// Posted by XPathEngine; @c lParam owns an XPathResult.
     constexpr UINT WM_APP_XPATH_RESULT = WM_APP + 40;
@@ -114,7 +121,19 @@ bool FilterWindow::Register(HINSTANCE instance)
     windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     windowClass.lpszClassName = kClassName;
     windowClass.hIconSm       = LoadIconW(instance, MAKEINTRESOURCEW(IDI_CLIPWATCH));
-    return RegisterClassExW(&windowClass) != 0;
+    if (RegisterClassExW(&windowClass) == 0)
+    {
+        return false;
+    }
+
+    WNDCLASSEXW completionClass{};
+    completionClass.cbSize        = sizeof(completionClass);
+    completionClass.style         = CS_DROPSHADOW;
+    completionClass.lpfnWndProc   = CompletionProc;
+    completionClass.hInstance     = instance;
+    completionClass.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
+    completionClass.lpszClassName = kCompletionClassName;
+    return RegisterClassExW(&completionClass) != 0;
 }
 
 HWND FilterWindow::Create(HWND owner, const FilterViewOptions& options)
@@ -256,6 +275,7 @@ bool FilterWindow::OnCreate(const FilterViewOptions& options)
 
 void FilterWindow::OnDestroy()
 {
+    DestroyCompletion();
     XPathEngine::Cancel(m_hwnd);
     KillTimer(m_hwnd, kEvaluateTimer);
     KillTimer(m_hwnd, kBusyTimer);
@@ -314,6 +334,7 @@ void FilterWindow::CreateControls()
     if (m_expression != nullptr)
     {
         // A new font for controls that exist: after a change of the system font.
+        DestroyCompletion();
         for (HWND control : { m_label, m_expression, m_input, m_anyNamespace, m_status })
         {
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(m_font), TRUE);
@@ -349,6 +370,7 @@ void FilterWindow::CreateControls()
     info.cbSize = sizeof(info);
     if (GetComboBoxInfo(m_expression, &info) && info.hwndItem != nullptr)
     {
+        m_expressionEdit = info.hwndItem;
         SendMessageW(info.hwndItem, EM_SETCUEBANNER, TRUE,
                      reinterpret_cast<LPARAM>(L"XPath 3.1, e.g. //book[price > 10]/title or ?store?book?*?title"));
         SetWindowSubclass(info.hwndItem, ExpressionEditProc, 0, reinterpret_cast<DWORD_PTR>(this));
@@ -368,7 +390,8 @@ void FilterWindow::CreateControls()
     SendMessageW(m_tips, TTM_SETMAXTIPWIDTH, 0, 480);
     const std::pair<HWND, const wchar_t*> tips[] = {
         { m_expression, L"Evaluated while you type; Enter evaluates at once and keeps the expression in the list "
-                        L"(Alt+Down). Escape closes the window." },
+                        L"(Alt+Down). Ctrl+Space lists the names, axes, functions and operators that may come "
+                        L"at the caret. Escape closes the window." },
         { m_input, L"What the text is parsed as. XML: the context item is the document node. JSON: the value "
                    L"parse-json gives, use ? to look up keys (?name, ?items?*, ?1). Text: the text as one "
                    L"string. Auto takes XML or JSON by the content, otherwise text." },
@@ -672,6 +695,14 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
             if (code == CBN_EDITCHANGE)
             {
                 SetTimer(m_hwnd, kEvaluateTimer, kEvaluateDelay, nullptr);
+                if (CompletionVisible() && !m_inserting)
+                {
+                    ShowCompletion(false);  // narrows the list to what was typed
+                }
+            }
+            else if (code == CBN_DROPDOWN)
+            {
+                HideCompletion();
             }
             else if (code == CBN_SELCHANGE)
             {
@@ -781,6 +812,336 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
     }
 }
 
+// ---------------------------------------------------------------------------- suggestions (Ctrl+Space)
+
+const XPathCompletion::Names& FilterWindow::DocumentNames()
+{
+    static const std::wstring empty;
+    const std::wstring& text = m_source != nullptr ? *m_source : empty;
+    const XPathInput input = XPathEngine::ResolveInput(Input(), m_sourceLanguage, text);
+    if (m_names == nullptr || m_namesSource != m_source || m_namesInput != input)
+    {
+        const XPathCompletion::Source source = input == XPathInput::Xml    ? XPathCompletion::Source::Xml
+                                               : input == XPathInput::Json ? XPathCompletion::Source::Json
+                                                                           : XPathCompletion::Source::Text;
+        m_names = std::make_unique<XPathCompletion::Names>(XPathCompletion::Names::Scan(text, source));
+        m_namesSource = m_source;
+        m_namesInput = input;
+    }
+    return *m_names;
+}
+
+bool FilterWindow::CompletionVisible() const noexcept
+{
+    return m_completion != nullptr && IsWindowVisible(m_completion);
+}
+
+bool FilterWindow::CreateCompletion()
+{
+    if (m_completion != nullptr)
+    {
+        return true;
+    }
+    // Not activated: the focus stays in the expression, which takes the keys.
+    m_completion = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kCompletionClassName, nullptr,
+                                   WS_POPUP | WS_BORDER, 0, 0, 0, 0, m_hwnd, nullptr, hInst, nullptr);
+    if (m_completion == nullptr)
+    {
+        return false;
+    }
+    SetWindowLongPtrW(m_completion, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    m_completionList = CreateWindowExW(0, WC_LISTBOXW, nullptr,
+                                       WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_NODATA |
+                                           LBS_NOINTEGRALHEIGHT,
+                                       0, 0, 0, 0, m_completion, nullptr, hInst, nullptr);
+    if (m_completionList == nullptr)
+    {
+        DestroyCompletion();
+        return false;
+    }
+    SendMessageW(m_completionList, WM_SETFONT, reinterpret_cast<WPARAM>(m_font), FALSE);
+    SetWindowSubclass(m_completionList, CompletionListProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    Theme::ApplyToControl(m_completionList);
+
+    HDC hdc = GetDC(m_completionList);
+    HGDIOBJ old = SelectObject(hdc, m_font);
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(hdc, &metrics);
+    SelectObject(hdc, old);
+    ReleaseDC(m_completionList, hdc);
+    m_completionItemHeight = metrics.tmHeight + Scale(4, GetDpiForWindow(m_hwnd));
+    SendMessageW(m_completionList, LB_SETITEMHEIGHT, 0, m_completionItemHeight);
+    return true;
+}
+
+void FilterWindow::HideCompletion() noexcept
+{
+    if (m_completion != nullptr)
+    {
+        ShowWindow(m_completion, SW_HIDE);
+    }
+}
+
+void FilterWindow::DestroyCompletion() noexcept
+{
+    if (m_completion != nullptr)
+    {
+        DestroyWindow(m_completion);  // and its list
+        m_completion = nullptr;
+        m_completionList = nullptr;
+    }
+}
+
+void FilterWindow::ShowCompletion(bool invoked)
+{
+    if (m_expressionEdit == nullptr)
+    {
+        return;
+    }
+    DWORD selectionStart = 0;
+    DWORD caret = 0;
+    SendMessageW(m_expressionEdit, EM_GETSEL, reinterpret_cast<WPARAM>(&selectionStart), reinterpret_cast<LPARAM>(&caret));
+    const std::wstring expression = Expression();
+
+    XPathCompletion::Result result = XPathCompletion::Complete(expression, caret, DocumentNames());
+    const bool visible = CompletionVisible();
+    if (result.items.empty() || (!invoked && visible && result.start != m_completionResult.start))
+    {
+        // Nothing fits, or the word the list was for is left ("/" typed after a name).
+        HideCompletion();
+        if (invoked)
+        {
+            MessageBeep(MB_OK);
+        }
+        return;
+    }
+
+    // The selected item stays selected while typing, if it still matches.
+    std::wstring selectedLabel;
+    if (visible)
+    {
+        const LRESULT selected = SendMessageW(m_completionList, LB_GETCURSEL, 0, 0);
+        if (selected >= 0 && static_cast<std::size_t>(selected) < m_completionResult.items.size())
+        {
+            selectedLabel = m_completionResult.items[static_cast<std::size_t>(selected)].label;
+        }
+    }
+    m_completionResult = std::move(result);
+    if (invoked && m_completionResult.items.size() == 1)
+    {
+        AcceptCompletion(0);
+        return;
+    }
+    if (!CreateCompletion())
+    {
+        return;
+    }
+
+    const auto& items = m_completionResult.items;
+    std::size_t selected = 0;
+    if (!selectedLabel.empty())
+    {
+        const auto it = std::find_if(items.begin(), items.end(),
+                                     [&](const XPathCompletion::Item& item) { return item.label == selectedLabel; });
+        selected = it != items.end() ? static_cast<std::size_t>(it - items.begin()) : 0;
+    }
+    SendMessageW(m_completionList, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(m_completionList, LB_SETCOUNT, items.size(), 0);
+    SendMessageW(m_completionList, LB_SETCURSEL, selected, 0);
+    SendMessageW(m_completionList, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(m_completionList, nullptr, TRUE);
+
+    // As wide as the longest label with its kind.
+    const UINT dpi = GetDpiForWindow(m_hwnd);
+    HDC hdc = GetDC(m_completionList);
+    HGDIOBJ old = SelectObject(hdc, m_font);
+    int labelWidth = 0;
+    int kindWidth = 0;
+    for (const XPathCompletion::Item& item : items)
+    {
+        SIZE size{};
+        GetTextExtentPoint32W(hdc, item.label.c_str(), static_cast<int>(item.label.size()), &size);
+        labelWidth = std::max(labelWidth, static_cast<int>(size.cx));
+        const wchar_t* kind = XPathCompletion::KindName(item.kind);
+        GetTextExtentPoint32W(hdc, kind, static_cast<int>(std::wcslen(kind)), &size);
+        kindWidth = std::max(kindWidth, static_cast<int>(size.cx));
+    }
+    SelectObject(hdc, old);
+    ReleaseDC(m_completionList, hdc);
+
+    const int rows = std::min(static_cast<int>(items.size()), kCompletionRows);
+    const int border = GetSystemMetricsForDpi(SM_CXBORDER, dpi);
+    const int scrollBar = static_cast<int>(items.size()) > kCompletionRows ? GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) : 0;
+    const int width = std::min(Scale(560, dpi), labelWidth + kindWidth + Scale(32, dpi)) + scrollBar + 2 * border;
+    const int height = rows * m_completionItemHeight + 2 * border;
+
+    // Under the start of the word, below the expression; above it if there is no room.
+    POINT at{};
+    const LRESULT position = SendMessageW(m_expressionEdit, EM_POSFROMCHAR, m_completionResult.start, 0);
+    if (m_completionResult.start < expression.size() && position != -1)
+    {
+        at.x = static_cast<short>(LOWORD(position));
+    }
+    else
+    {
+        GetCaretPos(&at);
+    }
+    ClientToScreen(m_expressionEdit, &at);
+    RECT combo{};
+    GetWindowRect(m_expression, &combo);  // the field only; the drop-down list is a window of its own
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    GetMonitorInfoW(MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+    const RECT& work = monitor.rcWork;
+    int x = std::clamp(static_cast<int>(at.x) - Scale(4, dpi), static_cast<int>(work.left),
+                       std::max(static_cast<int>(work.left), static_cast<int>(work.right) - width));
+    int y = combo.bottom;
+    if (y + height > work.bottom && combo.top - height >= work.top)
+    {
+        y = combo.top - height;
+    }
+    SetWindowPos(m_completion, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SendMessageW(m_completionList, LB_SETTOPINDEX,
+                 selected >= static_cast<std::size_t>(rows) ? selected - static_cast<std::size_t>(rows) + 1 : 0, 0);
+}
+
+void FilterWindow::MoveCompletionSelection(int delta)
+{
+    const LRESULT count = SendMessageW(m_completionList, LB_GETCOUNT, 0, 0);
+    if (count <= 0)
+    {
+        return;
+    }
+    const LRESULT current = SendMessageW(m_completionList, LB_GETCURSEL, 0, 0);
+    LRESULT next = current + delta;
+    if (delta == 1 || delta == -1)
+    {
+        next = (next + count) % count;  // round, as in other lists of this kind
+    }
+    SendMessageW(m_completionList, LB_SETCURSEL, std::clamp<LRESULT>(next, 0, count - 1), 0);
+}
+
+void FilterWindow::AcceptCompletion(std::size_t index)
+{
+    if (index >= m_completionResult.items.size() || m_expressionEdit == nullptr)
+    {
+        HideCompletion();
+        return;
+    }
+    const XPathCompletion::Item item = m_completionResult.items[index];
+    const std::size_t start = m_completionResult.start;
+    HideCompletion();
+
+    DWORD selectionStart = 0;
+    DWORD caret = 0;
+    SendMessageW(m_expressionEdit, EM_GETSEL, reinterpret_cast<WPARAM>(&selectionStart), reinterpret_cast<LPARAM>(&caret));
+    m_inserting = true;
+    SendMessageW(m_expressionEdit, EM_SETSEL, start, std::max<std::size_t>(start, caret));
+    SendMessageW(m_expressionEdit, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(item.insert.c_str()));
+    m_inserting = false;
+    const std::size_t position = start + item.caret;
+    SendMessageW(m_expressionEdit, EM_SETSEL, position, position);
+
+    // After an axis the name comes next: offer it right away.
+    if (item.kind == XPathCompletion::Kind::Axis)
+    {
+        ShowCompletion(false);
+    }
+}
+
+void FilterWindow::DrawCompletionItem(const DRAWITEMSTRUCT& item) const
+{
+    if (item.itemID == static_cast<UINT>(-1) || item.itemID >= m_completionResult.items.size())
+    {
+        return;
+    }
+    const XPathCompletion::Item& suggestion = m_completionResult.items[item.itemID];
+    const Palette& colours = Theme::Colors();
+    const bool selected = (item.itemState & ODS_SELECTED) != 0;
+    const COLORREF back = selected ? colours.selection : colours.window;
+    const COLORREF fore = selected ? colours.selectionText : colours.text;
+
+    HDC hdc = item.hDC;
+    FillRect(hdc, &item.rcItem, Theme::Brush(back));
+    HGDIOBJ old = SelectObject(hdc, m_font);
+    SetBkMode(hdc, TRANSPARENT);
+    const int padding = Scale(6, GetDpiForWindow(m_hwnd));
+
+    RECT text = item.rcItem;
+    text.left += padding;
+    text.right -= padding;
+    SetTextColor(hdc, selected ? colours.selectionText : colours.grayText);
+    const wchar_t* kind = XPathCompletion::KindName(suggestion.kind);
+    DrawTextW(hdc, kind, -1, &text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SIZE kindSize{};
+    GetTextExtentPoint32W(hdc, kind, static_cast<int>(std::wcslen(kind)), &kindSize);
+    text.right -= kindSize.cx + padding;
+    SetTextColor(hdc, fore);
+    DrawTextW(hdc, suggestion.label.c_str(), static_cast<int>(suggestion.label.size()), &text,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(hdc, old);
+}
+
+LRESULT CALLBACK FilterWindow::CompletionProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    auto* window = reinterpret_cast<FilterWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    switch (message)
+    {
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_SIZE:
+        if (window != nullptr && window->m_completionList != nullptr)
+        {
+            MoveWindow(window->m_completionList, 0, 0, LOWORD(lParam), HIWORD(lParam), TRUE);
+        }
+        return 0;
+    case WM_DRAWITEM:
+        if (window != nullptr)
+        {
+            window->DrawCompletionItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+            return TRUE;
+        }
+        break;
+    case WM_CTLCOLORLISTBOX:
+        return reinterpret_cast<LRESULT>(Theme::Brush(Theme::Colors().window));
+    default:
+        break;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+LRESULT CALLBACK FilterWindow::CompletionListProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                                  UINT_PTR /*id*/, DWORD_PTR data)
+{
+    auto* window = reinterpret_cast<FilterWindow*>(data);
+    switch (message)
+    {
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    {
+        // Handled here, so the list does not take the focus from the expression.
+        const LRESULT hit = SendMessageW(hwnd, LB_ITEMFROMPOINT, 0, lParam);
+        if (HIWORD(hit) == 0)
+        {
+            SendMessageW(hwnd, LB_SETCURSEL, LOWORD(hit), 0);
+            if (message == WM_LBUTTONDBLCLK)
+            {
+                window->AcceptCompletion(LOWORD(hit));
+            }
+        }
+        return 0;
+    }
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, CompletionListProc, 0);
+        break;
+    default:
+        break;
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
 LRESULT CALLBACK FilterWindow::ExpressionEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
                                                   UINT_PTR /*id*/, DWORD_PTR data)
 {
@@ -788,6 +1149,52 @@ LRESULT CALLBACK FilterWindow::ExpressionEditProc(HWND hwnd, UINT message, WPARA
     switch (message)
     {
     case WM_KEYDOWN:
+        window->m_swallowSpace = false;
+        if (wParam == VK_SPACE && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0)
+        {
+            window->m_swallowSpace = true;  // Ctrl+Space also sends a space as WM_CHAR
+            window->ShowCompletion(true);
+            return 0;
+        }
+        if (window->CompletionVisible())
+        {
+            switch (wParam)
+            {
+            case VK_DOWN:
+            case VK_UP:
+                window->MoveCompletionSelection(wParam == VK_DOWN ? 1 : -1);
+                return 0;
+            case VK_NEXT:
+            case VK_PRIOR:
+                window->MoveCompletionSelection(wParam == VK_NEXT ? kCompletionRows - 1 : 1 - kCompletionRows);
+                return 0;
+            case VK_RETURN:
+            case VK_TAB:
+            {
+                const LRESULT selected = SendMessageW(window->m_completionList, LB_GETCURSEL, 0, 0);
+                if (selected >= 0)
+                {
+                    window->AcceptCompletion(static_cast<std::size_t>(selected));
+                }
+                else
+                {
+                    window->HideCompletion();
+                }
+                return 0;
+            }
+            case VK_ESCAPE:
+                window->HideCompletion();
+                return 0;
+            case VK_LEFT:
+            case VK_RIGHT:
+            case VK_HOME:
+            case VK_END:
+                window->HideCompletion();
+                break;
+            default:
+                break;
+            }
+        }
         switch (wParam)
         {
         case VK_RETURN:
@@ -834,6 +1241,24 @@ LRESULT CALLBACK FilterWindow::ExpressionEditProc(HWND hwnd, UINT message, WPARA
         {
             return 0;
         }
+        if (window->m_swallowSpace && wParam == L' ')
+        {
+            window->m_swallowSpace = false;
+            return 0;
+        }
+        break;
+
+    case WM_KILLFOCUS:
+    case WM_LBUTTONDOWN:
+        window->HideCompletion();
+        break;
+
+    case WM_MOUSEWHEEL:
+        if (window->CompletionVisible())
+        {
+            SendMessageW(window->m_completionList, message, wParam, lParam);
+            return 0;
+        }
         break;
 
     case WM_NCDESTROY:
@@ -855,8 +1280,13 @@ LRESULT FilterWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_SIZE:
+        HideCompletion();
         Layout();
         return 0;
+
+    case WM_MOVE:
+        HideCompletion();
+        break;
 
     case WM_GETMINMAXINFO:
     {
@@ -871,6 +1301,7 @@ LRESULT FilterWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         // Back to where the focus was when the window was left, as dialogs do.
         if (LOWORD(wParam) == WA_INACTIVE)
         {
+            HideCompletion();
             const HWND focus = GetFocus();
             m_lastFocus = focus != nullptr && IsChild(m_hwnd, focus) ? focus : nullptr;
         }

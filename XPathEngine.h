@@ -43,6 +43,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 
 /// What the source text is parsed as.
 enum class XPathInput
@@ -87,6 +88,15 @@ namespace XPathEngine
 {
     /// @brief @c true if this build contains the SaxonC binding (x64 with the SDK).
     [[nodiscard]] bool IsCompiledIn() noexcept;
+
+    /**
+     * @brief What @p input stands for with this text: XPathInput::Auto resolved, never Auto.
+     *
+     * Auto follows the language detection of the main window (JSON; XML
+     * or HTML), otherwise the first character: @c < is XML, @c { or @c [
+     * JSON, anything else text.
+     */
+    [[nodiscard]] XPathInput ResolveInput(XPathInput input, Language language, std::wstring_view text) noexcept;
 
     /**
      * @brief Queues a query; the result comes back as a posted message.
