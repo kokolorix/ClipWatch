@@ -52,7 +52,7 @@ struct WindowState
  *
  * Stored in the same file as the geometry, in an object of its own:
  * @code
- * "view": { "formatting": true, "wordWrap": true, "miniMap": true,
+ * "view": { "formatting": true, "webPages": false, "wordWrap": true, "miniMap": true,
  *           "statusBar": true, "tabWidth": 3,
  *           "foldedLevels": [ 2, 3 ], "toolbarLabels": true, "zoom": 2,
  *           "theme": "system", "singleInstance": false,
@@ -66,6 +66,7 @@ struct WindowState
 struct ViewSettings
 {
     bool formatting = true;  ///< JSON and XML indented, CSV as a table.
+    bool webPages = false;   ///< Clipboard text that is a web address shows the page (WebPreview).
     bool wordWrap = true;    ///< Long lines wrap at the window width.
     bool miniMap = true;     ///< CodeWindow shows the minimap.
     bool statusBar = true;   ///< CodeWindow shows the status bar.

@@ -72,6 +72,12 @@ installer. You run one EXE.
   **Ctrl+Shift+F** shows the source in the code view, as it does when the
   WebView2 runtime is missing; **Save clipboard to file** offers an `.md` or
   `.html` file.
+- **Web pages:** with **View > Preview web pages (URLs)** (**Ctrl+Shift+W**)
+  switched on, clipboard text that is a single http or https address shows
+  that page, loaded like in a browser, with scripts. It is muted, gets no
+  downloads and no permissions such as camera or location, and links that
+  open a new window go to the default browser. The option is off at first,
+  since loading the page contacts the site; it is remembered.
 - **String literals and XML elements:** **Select string/element content**
   (Ctrl+Shift+A, again for the quotes too) and **Copy string/element content**
   (Ctrl+Shift+C), also in the text view's context menu, take the string the
@@ -210,6 +216,7 @@ installer. You run one EXE.
 | Ctrl+A | Select all |
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
 | Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image; Markdown and HTML as a web page |
+| Ctrl+Shift+W | Show web addresses as the page (on/off) |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |

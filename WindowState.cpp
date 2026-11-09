@@ -192,6 +192,7 @@ ViewSettings LoadViewSettings()
     if (document)
     {
         settings.formatting = document.value.GetBoolean("view.formatting", settings.formatting);
+        settings.webPages   = document.value.GetBoolean("view.webPages", settings.webPages);
         settings.wordWrap   = document.value.GetBoolean("view.wordWrap", settings.wordWrap);
         settings.miniMap    = document.value.GetBoolean("view.miniMap", settings.miniMap);
         settings.statusBar  = document.value.GetBoolean("view.statusBar", settings.statusBar);
@@ -259,6 +260,7 @@ bool SaveViewSettings(const ViewSettings& settings)
     }
 
     view->Set("formatting", settings.formatting);
+    view->Set("webPages", settings.webPages);
     view->Set("wordWrap", settings.wordWrap);
     view->Set("miniMap", settings.miniMap);
     view->Set("statusBar", settings.statusBar);

@@ -390,6 +390,7 @@ struct WebPreview::Browser
     ComPtr<ICoreWebView2Environment> environment;
     ComPtr<ICoreWebView2Controller>  controller;
     ComPtr<ICoreWebView2>            webView;
+    ComPtr<ICoreWebView2Settings>    settings;
     HACCEL                           accelerators = nullptr;  ///< The main window's, for keys the page passes on.
 };
 
@@ -524,11 +525,12 @@ void WebPreview::ShowHtml(std::wstring_view html, const std::filesystem::path& f
 void WebPreview::Show(std::wstring_view source, bool markdown, const std::filesystem::path& file)
 {
     const std::filesystem::path folder = file.empty() ? std::filesystem::path() : file.parent_path();
-    if (!m_document.empty() && markdown == m_markdown && source == m_source && folder == m_folder)
+    if (!m_web && !m_document.empty() && markdown == m_markdown && source == m_source && folder == m_folder)
     {
         return;  // keeps the scroll position and the selection
     }
     m_source.assign(source);
+    m_web = false;
     m_markdown = markdown;
     m_folder = folder;
     const std::wstring name =
@@ -548,12 +550,39 @@ void WebPreview::Show(std::wstring_view source, bool markdown, const std::filesy
     }
 }
 
-void WebPreview::Clear()
+void WebPreview::ShowWebPage(std::wstring_view url)
 {
-    if (m_document.empty())
+    if (m_web && url == m_source)
     {
         return;
     }
+    m_source.assign(url);
+    m_web = true;
+    m_markdown = false;
+    m_folder.clear();
+    m_document.clear();
+    m_documentPath.clear();
+    ++m_generation;
+    LOG_DETAILED_MESSAGE(Info, L"Web page preview", m_source);
+
+    if (m_state == State::Idle)
+    {
+        Start();
+    }
+    else if (m_state == State::Ready)
+    {
+        ApplyColours();
+        Navigate();
+    }
+}
+
+void WebPreview::Clear()
+{
+    if (m_source.empty())
+    {
+        return;
+    }
+    m_web = false;
     m_source.clear();
     m_document.clear();
     m_documentPath.clear();
@@ -691,6 +720,7 @@ void WebPreview::OnController(void* created)
     ComPtr<ICoreWebView2Settings> settings;
     if (SUCCEEDED(browser.webView->get_Settings(&settings)))
     {
+        browser.settings = settings;
         settings->put_IsScriptEnabled(FALSE);
         settings->put_AreDefaultScriptDialogsEnabled(FALSE);
         settings->put_IsWebMessageEnabled(FALSE);
@@ -736,6 +766,11 @@ void WebPreview::OnController(void* created)
                 args->get_Uri(&raw);
                 const std::wstring uri = TakeString(raw);
                 if (uri == L"about:blank" || (!m_documentPath.empty() && PathOfOwnUrl(uri) == m_documentPath))
+                {
+                    return S_OK;
+                }
+                // A web page may follow its links and redirects, like a browser.
+                if (m_web && (_wcsnicmp(uri.c_str(), L"https:", 6) == 0 || _wcsnicmp(uri.c_str(), L"http:", 5) == 0))
                 {
                     return S_OK;
                 }
@@ -839,6 +874,35 @@ void WebPreview::OnController(void* created)
         settings->put_AreDefaultContextMenusEnabled(FALSE);
     }
 
+    // Web pages get no camera, location, notifications or downloads, and stay silent.
+    browser.webView->add_PermissionRequested(
+        MakeHandler<ICoreWebView2PermissionRequestedEventHandler>(
+            [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT
+            {
+                args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                return S_OK;
+            })
+            .Get(),
+        &token);
+    ComPtr<ICoreWebView2_4> webView4;
+    if (SUCCEEDED(browser.webView.As(&webView4)))
+    {
+        webView4->add_DownloadStarting(
+            MakeHandler<ICoreWebView2DownloadStartingEventHandler>(
+                [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT
+                {
+                    args->put_Cancel(TRUE);
+                    return S_OK;
+                })
+                .Get(),
+            &token);
+    }
+    ComPtr<ICoreWebView2_8> webView8;
+    if (SUCCEEDED(browser.webView.As(&webView8)))
+    {
+        webView8->put_IsMuted(TRUE);
+    }
+
     browser.webView->add_ProcessFailed(
         MakeHandler<ICoreWebView2ProcessFailedEventHandler>(
             [this, alive](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT
@@ -874,7 +938,7 @@ void WebPreview::OnController(void* created)
     {
         browser.controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     }
-    if (!m_document.empty())
+    if (!m_source.empty())
     {
         Navigate();
     }
@@ -899,6 +963,7 @@ void WebPreview::Release()
     }
     if (m_browser)
     {
+        m_browser->settings.Reset();
         m_browser->webView.Reset();
         m_browser->controller.Reset();
         m_browser->environment.Reset();
@@ -907,8 +972,19 @@ void WebPreview::Release()
 
 void WebPreview::Navigate()
 {
-    if (m_state != State::Ready || m_document.empty())
+    if (m_state != State::Ready || m_source.empty())
     {
+        return;
+    }
+    // Scripts only for web pages: they need them, and they come from where
+    // they belong. The setting applies from the next navigation on.
+    if (m_browser->settings)
+    {
+        m_browser->settings->put_IsScriptEnabled(m_web ? TRUE : FALSE);
+    }
+    if (m_web)
+    {
+        m_browser->webView->Navigate(m_source.c_str());
         return;
     }
     // A new URL for each page, so it starts at the top; the query keeps
@@ -920,7 +996,7 @@ void WebPreview::Navigate()
 
 void WebPreview::Reload()
 {
-    if (m_state == State::Ready && !m_document.empty())
+    if (m_state == State::Ready && !m_source.empty())
     {
         m_browser->webView->Reload();  // keeps the scroll position
     }
@@ -1102,7 +1178,8 @@ void WebPreview::CopySelection(CopyHandler handler) const
                 std::wstring fragment = html != nullptr && html->AsString() != nullptr ? FromUtf8(*html->AsString())
                                                                                          : std::wstring();
                 const std::wstring own = std::wstring(kOrigin) + L"/";
-                for (std::size_t at = fragment.find(own); at != std::wstring::npos;
+                for (std::size_t at = folderUrl.empty() ? std::wstring::npos : fragment.find(own);
+                     at != std::wstring::npos;
                      at = fragment.find(own, at + folderUrl.size()))
                 {
                     fragment.replace(at, own.size(), folderUrl);

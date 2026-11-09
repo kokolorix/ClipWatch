@@ -53,6 +53,30 @@ namespace
     constexpr wchar_t kClassName[] = L"CLIPWATCH";
 
     /**
+     * @brief The web address the text consists of: http or https, one line,
+     *        no spaces; surrounding white space is ignored.
+     *
+     * @return The address, or empty if the text is anything else.
+     */
+    std::wstring_view WebAddress(std::wstring_view text)
+    {
+        const std::size_t first = text.find_first_not_of(L" \t\r\n");
+        if (first == std::wstring_view::npos)
+        {
+            return {};
+        }
+        text = text.substr(first, text.find_last_not_of(L" \t\r\n") - first + 1);
+        const bool https = text.size() > 8 && _wcsnicmp(text.data(), L"https://", 8) == 0;
+        const bool http = text.size() > 7 && _wcsnicmp(text.data(), L"http://", 7) == 0;
+        if ((!https && !http) || text.size() > 4096 ||
+            std::any_of(text.begin(), text.end(), [](wchar_t c) { return c <= L' ' || c == 0x7F; }))
+        {
+            return {};
+        }
+        return text;
+    }
+
+    /**
      * @brief Formats a GUID as 8-4-4-4-12 hex digits.
      *
      * @param guid      The GUID.
@@ -1181,6 +1205,7 @@ bool MainWindow::OnCreate()
     m_number = s_nextNumber++;
     s_windows.push_back(this);
     m_formatting = s_settings.formatting;
+    m_webPages = s_settings.webPages;
     m_wordWrap = s_settings.wordWrap;
     m_miniMap = s_settings.miniMap;
     m_statusBar = s_settings.statusBar;
@@ -1564,10 +1589,12 @@ void MainWindow::UpdateCodePane()
     // Markdown and HTML with Format on: as a web page instead of the source.
     // Not while the source has edits, which the switch would drop, nor
     // without the WebView2 runtime.
+    // A web address, if the user wants web pages shown.
     const Language language = hosted ? m_content->HostedLanguage() : Language::None;
-    const bool page = hosted && m_preview != nullptr && m_preview->Available() && m_formatting &&
-                      (language == Language::Markdown || language == Language::Html) &&
-                      !(m_codeShown && m_code->Edited());
+    const bool canShow = hosted && m_preview != nullptr && m_preview->Available() && !(m_codeShown && m_code->Edited());
+    const std::wstring_view address = canShow && m_webPages ? WebAddress(m_content->HostedText()) : std::wstring_view();
+    const bool page = canShow && (!address.empty() || (m_formatting && (language == Language::Markdown ||
+                                                                         language == Language::Html)));
     const bool show = hosted && !page;
     if (show)
     {
@@ -1578,7 +1605,11 @@ void MainWindow::UpdateCodePane()
         m_code->Clear();
         m_codeHasSelection = false;
     }
-    if (page)
+    if (page && !address.empty())
+    {
+        m_preview->ShowWebPage(address);
+    }
+    else if (page)
     {
         // A file's folder holds what its relative paths point to.
         const std::filesystem::path file = m_files.paths.size() == 1 ? m_files.paths.front() : std::filesystem::path();
@@ -1736,6 +1767,9 @@ void MainWindow::SyncCommandState()
     {
         CheckMenuItem(menu, IDM_MONITOR, MF_BYCOMMAND | (m_monitoring ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_FORMAT, MF_BYCOMMAND | (m_formatting ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(menu, IDM_WEB_PAGES, MF_BYCOMMAND | (m_webPages ? MF_CHECKED : MF_UNCHECKED));
+        EnableMenuItem(menu, IDM_WEB_PAGES,
+                       MF_BYCOMMAND | (m_preview != nullptr && m_preview->Available() ? MF_ENABLED : MF_GRAYED));
         CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_miniMap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_STATUS_BAR, MF_BYCOMMAND | (m_statusBar ? MF_CHECKED : MF_UNCHECKED));
@@ -1983,6 +2017,7 @@ void MainWindow::SetMonitoring(bool monitoring)
 void MainWindow::RememberViewSettings()
 {
     s_settings.formatting = m_formatting;
+    s_settings.webPages = m_webPages;
     s_settings.wordWrap = m_wordWrap;
     s_settings.miniMap = m_miniMap;
     s_settings.statusBar = m_statusBar;
@@ -2978,6 +3013,13 @@ void MainWindow::OnCommand(int id)
             RebuildTextSection();
         }
         LOG_MESSAGE(Debug, m_formatting ? L"Formatting on" : L"Formatting off");
+        RememberViewSettings();
+        UpdateCodePane();
+        break;
+    case IDM_WEB_PAGES:
+        // Off by default: showing the page contacts the site.
+        m_webPages = !m_webPages;
+        LOG_MESSAGE(Debug, m_webPages ? L"Web page preview on" : L"Web page preview off");
         RememberViewSettings();
         UpdateCodePane();
         break;

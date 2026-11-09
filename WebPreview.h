@@ -14,6 +14,10 @@
  * Clicked links open in the default browser, links to local files in the
  * program for their type.
  *
+ * A web address can be shown too (ShowWebPage): then the page is loaded
+ * from the web, with scripts, but muted and without downloads or
+ * permissions. MainWindow does that only when the user asked for it.
+ *
  * WebView2 is the Edge runtime that Windows 10 and 11 bring along; the
  * loader is linked statically, so ClipWatch stays a single file. The
  * runtime starts when the first page is shown, asynchronously; until then
@@ -75,6 +79,15 @@ public:
 
     /// @brief Shows an HTML document or fragment as it is, without scripts; see ShowMarkdown.
     void ShowHtml(std::wstring_view html, const std::filesystem::path& file);
+
+    /**
+     * @brief Loads a web page, with scripts, like a browser; silent, without
+     *        downloads or permissions. Does nothing if it is the page shown already.
+     *
+     * Links on the page are followed in the view; new windows open in the
+     * default browser.
+     */
+    void ShowWebPage(std::wstring_view url);
 
     /// @brief Empties the view and forgets its page.
     void Clear();
@@ -153,6 +166,7 @@ private:
     std::shared_ptr<bool>    m_alive;            ///< Expires with the view; callbacks check it.
     std::wstring             m_source;           ///< Markdown or HTML shown.
     bool                     m_markdown = false; ///< m_source is Markdown.
+    bool                     m_web = false;      ///< m_source is the address of a web page.
     std::filesystem::path    m_folder;           ///< Folder relative paths are read from; empty for none.
     std::string              m_document;         ///< The page served, UTF-8.
     std::wstring             m_documentPath;     ///< Its path below the made-up host, e.g. "/README.md".

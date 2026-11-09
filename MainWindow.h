@@ -311,6 +311,7 @@ private:
 
     bool            m_monitoring = true;         ///< Follows clipboard changes.
     bool            m_formatting = true;         ///< JSON/XML re-indented, CSV as table.
+    bool            m_webPages = false;          ///< Clipboard text that is a web address shows the page.
     bool            m_wordWrap = true;           ///< Long lines wrap at the window width.
     bool            m_miniMap = true;            ///< The CodeWindow shows its minimap.
     bool            m_statusBar = true;          ///< The CodeWindow shows its status bar.

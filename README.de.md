@@ -75,6 +75,13 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   **Ctrl++ / Ctrl+-** zoomen. **Ctrl+Shift+F** zeigt den Quelltext in der
   Code-Ansicht, ebenso, wenn die WebView2-Runtime fehlt; **Zwischenablage in
   Datei speichern** bietet eine `.md`- bzw. `.html`-Datei an.
+- **Webseiten:** Ist **View > Preview web pages (URLs)** (**Ctrl+Shift+W**)
+  eingeschaltet, zeigt Text in der Zwischenablage, der aus einer einzigen
+  http- oder https-Adresse besteht, diese Seite, geladen wie im Browser, mit
+  Skripten. Sie bleibt stumm, bekommt keine Downloads und keine
+  Berechtigungen wie Kamera oder Standort, und Links, die ein neues Fenster
+  öffnen, gehen an den Standardbrowser. Die Option ist anfangs aus, weil das
+  Laden die Seite kontaktiert; sie wird gespeichert.
 - **String-Literale und XML-Elemente:** **Select string/element content**
   (Ctrl+Shift+A, nochmals für die Anführungszeichen dazu) und **Copy
   string/element content** (Ctrl+Shift+C), auch im Kontextmenü der
@@ -225,6 +232,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+A | Alles markieren |
 | Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
 | Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild; Markdown und HTML als Webseite |
+| Ctrl+Shift+W | Webadressen als Seite zeigen (ein/aus) |
 | Ctrl+Shift+A / Ctrl+Shift+C | Inhalt von String oder XML-Element auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |
