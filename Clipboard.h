@@ -59,9 +59,12 @@
  * @param hWnd  Window that becomes the clipboard owner.
  * @param text  Text to place; ignored when empty.
  * @param image Image to place; may be @c nullptr or empty.
+ * @param html  The same as an HTML fragment, placed as "HTML Format" for
+ *              Word, Outlook and the like; ignored when empty.
  * @return @c true if everything requested was placed.
  */
-bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image);
+bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image,
+                         std::wstring_view html = {});
 
 /**
  * @brief Places Unicode text on the clipboard.

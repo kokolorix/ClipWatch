@@ -53,14 +53,40 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   dekodierte Datei an.
 - **Rich Text:** Was Word, WordPad oder Outlook kopieren („Rich Text Format“),
   erscheint als Seiten, umbrochen auf das Papierformat des Dokuments wie in
-  einer Druckvorschau, mit Seitenzahl und Seitenformat. Text, der Code oder
-  CSV ist, bleibt in der Code-Ansicht bzw. Tabelle, weil auch Visual Studio und
-  Excel RTF dort ablegen. **Ctrl+Shift+F** zeigt den reinen Text;
+  einer Druckvorschau, mit Seitenzahl und Seitenformat. Text, der Code, CSV
+  oder Markdown ist, bleibt in der Code-Ansicht, der Tabelle bzw. der
+  Markdown-Vorschau, weil auch Visual Studio und Excel RTF dort ablegen. **Ctrl+Shift+F** zeigt den reinen Text;
   **Zwischenablage in Datei speichern** bietet eine `.rtf`-Datei an.
 - **SVG:** Text in der Zwischenablage, der ein SVG-Dokument ist (aus einem
   Editor oder der Quelltextansicht eines Browsers kopiert), erscheint als Bild
   über seinem Quelltext. **Ctrl+Shift+F** zeigt nur den Text;
   **Zwischenablage in Datei speichern** bietet eine `.svg`-Datei an.
+- **Markdown und HTML:** Text in der Zwischenablage, der als Markdown oder
+  HTML erkannt wird (oder im Menü **Language** darauf gestellt ist), erscheint
+  als Webseite im ganzen Fenster, mit WebView2, der in Windows eingebauten
+  Edge-Engine. Markdown (CommonMark mit GitHubs Tabellen, Aufgabenlisten,
+  Durchstreichen und Autolinks) sieht aus wie auf GitHub, in den Farben des
+  Themes: Bilder, HTML-Blöcke wie ein zentriertes Logo, Badges und
+  Code-Blöcke, hervorgehoben wie in der Code-Ansicht. HTML erscheint, wie es
+  ist, auf Weiß wie im Browser. Skripte laufen nicht, Frames und Formulare
+  werden nicht geladen. Der Text lässt sich markieren und kopieren; **Copy**
+  legt ihn als reinen Text und als HTML ab, sodass Word oder Outlook die
+  Formatierung behalten. Links öffnen sich im Browser, **Ctrl+Mausrad** und
+  **Ctrl++ / Ctrl+-** zoomen. **Ctrl+Shift+F** zeigt den Quelltext in der
+  Code-Ansicht, ebenso, wenn die WebView2-Runtime fehlt; **Zwischenablage in
+  Datei speichern** bietet eine `.md`- bzw. `.html`-Datei an.
+- **Webseiten:** Ist **View > Preview web pages (URLs)** (**Ctrl+Shift+W**)
+  eingeschaltet, zeigt Text in der Zwischenablage, der aus einer einzigen
+  http- oder https-Adresse besteht, diese Seite, geladen wie im Browser, mit
+  Skripten. Sie bleibt stumm, bekommt keine Downloads und keine
+  Berechtigungen wie Kamera oder Standort, und Links, die ein neues Fenster
+  öffnen, gehen an den Standardbrowser. Die Option ist anfangs aus, weil das
+  Laden die Seite kontaktiert; sie wird gespeichert.
+- **In Webseiten navigieren:** Solange eine Seite angezeigt wird (Markdown,
+  HTML oder eine Webadresse), zeigt die Toolbar **Back**, **Forward** und
+  **Reload**, ebenso **View > Navigate web page** und in der Seite **Alt+Links**,
+  **Alt+Rechts** und **F5**. Der Verlauf beginnt mit jedem neuen Inhalt der
+  Zwischenablage neu; Back führt also nie zu einem früheren.
 - **String-Literale und XML-Elemente:** **Select string/element content**
   (Ctrl+Shift+A, nochmals für die Anführungszeichen dazu) und **Copy
   string/element content** (Ctrl+Shift+C), auch im Kontextmenü der
@@ -115,6 +141,10 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   - SVG-Dateien zeigen das gerenderte Bild (mit [lunasvg](https://github.com/sammycage/lunasvg),
     auf Weiß, in der Größe des Dokuments), Größe und viewBox und darunter den
     Quelltext.
+  - Eine einzelne Markdown- oder HTML-Datei (`.md`, `.markdown`, `.html`,
+    `.htm` ... oder als solche erkannter Text) erscheint als Webseite wie in
+    der Zwischenablage; Bilder mit relativen Pfaden kommen aus dem Ordner der
+    Datei. Links auf andere Dateien öffnen diese in ihrem Programm.
   - Textdateien werden am Inhalt erkannt (BOM, UTF-16- und UTF-8-Heuristik)
     und mit Encoding und Zeilenenden angezeigt.
   - Andere Dateien zeigen Typ, zugeordnetes Programm, MIME-Typ,
@@ -206,7 +236,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+C, Ctrl+Ins | Auswahl kopieren |
 | Ctrl+A | Alles markieren |
 | Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
-| Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild |
+| Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild; Markdown und HTML als Webseite |
+| Ctrl+Shift+W | Webadressen als Seite zeigen (ein/aus) |
+| Alt+Links / Alt+Rechts / F5 | Zurück, vor, neu laden in der Webseiten-Ansicht |
 | Ctrl+Shift+A / Ctrl+Shift+C | Inhalt von String oder XML-Element auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |
@@ -243,6 +275,8 @@ git clone https://github.com/kokolorix/ClipWatch.git
    wählen.
 3. Bauen. Zuerst entstehen Scintilla, Lexilla und lunasvg als statische
    Bibliotheken aus den Quellen in `ThirdParty/`. Sie werden in `ClipWatch.exe`
+   gelinkt. Das WebView2-SDK kommt aus NuGet (`packages.config`, von Visual
+   Studio nach `packages/` wiederhergestellt); sein Loader wird statisch
    gelinkt.
 
 Das Ergebnis ist eine einzige, eigenständige `ClipWatch.exe`.
@@ -300,7 +334,7 @@ zum Beispiel als lesbarer Text:
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath-Filterfenster; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 und lunasvg 3.5.0 (Quellen, Lizenzen, Projekte) |
