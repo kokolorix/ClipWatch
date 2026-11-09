@@ -1250,6 +1250,7 @@ bool MainWindow::OnCreate()
         m_code->SetTabWidth(m_tabWidth);
         m_code->SetFoldedLevels(m_foldedLevels);
         m_code->SetZoom(m_zoom);
+        m_code->SetXPathCommand(true);
         m_content->SetCodeHosting(true);
     }
     else
@@ -1733,6 +1734,22 @@ void MainWindow::UpdateFilterSource()
     }
 }
 
+void MainWindow::XPathOfElementToFilter()
+{
+    const std::optional<CodeWindow::ElementPath> path =
+        m_codeShown ? m_code->XPathAtSelection() : std::nullopt;
+    if (!path)
+    {
+        MessageBeep(MB_OK);
+        return;
+    }
+    OpenFilter();
+    if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
+    {
+        filter->SetExpression(path->expression, path->json ? XPathInput::Json : XPathInput::Xml);
+    }
+}
+
 bool MainWindow::ZoomTargetsImages() const
 {
     return m_content != nullptr && !m_previewShown && m_content->HasImages() &&
@@ -1811,7 +1828,7 @@ void MainWindow::SyncCommandState()
                            static_cast<UINT>(IDM_TAB_SIZE_1 + m_tabWidth - CodeWindow::kMinTabWidth), MF_BYCOMMAND);
         EnableMenuItem(menu, IDM_COPY, MF_BYCOMMAND | (canCopy ? MF_ENABLED : MF_GRAYED));
         for (const UINT command : { IDM_FIND, IDM_FIND_NEXT, IDM_FIND_PREVIOUS, IDM_GOTO_LINE, IDM_FOLD_ALL,
-                                    IDM_UNFOLD_ALL, IDM_SELECT_STRING, IDM_COPY_STRING })
+                                    IDM_UNFOLD_ALL, IDM_SELECT_STRING, IDM_COPY_STRING, IDM_XPATH_OF_ELEMENT })
         {
             EnableMenuItem(menu, command, MF_BYCOMMAND | (m_codeShown ? MF_ENABLED : MF_GRAYED));
         }
@@ -3167,6 +3184,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_XPATH_FILTER:
         OpenFilter();
+        break;
+    case IDM_XPATH_OF_ELEMENT:
+        XPathOfElementToFilter();
         break;
     case IDM_FIND:
         if (m_codeShown)

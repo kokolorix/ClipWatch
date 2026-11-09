@@ -178,6 +178,12 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   JSON, Attribute als `name="value"`, andere Werte als ihr String. Die
   Statuszeile nennt Anzahl und Zeit oder den Fehler im Ausdruck; bei einem
   Fehler bleibt das letzte Ergebnis stehen.
+- **Edit → XPath of element to filter** (Ctrl+Shift+X, auch im
+  Kontextmenü des Texts) setzt den Pfad zum XML-Element oder JSON-Wert am
+  Cursor in den Filter, der sich nötigenfalls öffnet: `/catalog/book[2]/title`,
+  auf einem Attribut mit `/@id`; bei JSON `?store?book?2?title` (Arrays
+  zählen ab 1, andere Schlüssel als `?("first name")`). Eine Position nur,
+  wo Geschwister gleich heißen.
 - **Enter** merkt sich den Ausdruck in der Liste (Alt+Unten, die letzten 25).
   **Ctrl+C** kopiert die Auswahl, ohne Auswahl das ganze Ergebnis; wie bei
   jedem Kopieren in ClipWatch pausiert das Quellfenster, und ein anderes
@@ -243,6 +249,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |
 | Ctrl+Shift+Q | XPath-Filter (darin: Enter merkt den Ausdruck, Escape schließt) |
+| Ctrl+Shift+X | XPath des XML-Elements oder JSON-Werts am Cursor in den Filter |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
 | Alt+L (in der Suchleiste) | Nur Zeilen mit Treffern zeigen |

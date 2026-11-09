@@ -690,6 +690,9 @@ namespace
         std::size_t contentStart;  ///< After the start tag; @c start if the element has no content.
         std::size_t contentEnd;    ///< The '<' of the end tag; @c end if the element has no content.
         std::size_t end;           ///< After the end tag.
+        std::string_view name;     ///< The element's name, as in the start tag.
+        std::size_t index = 0;     ///< Among the siblings of the same name, from 1.
+        std::size_t sameNamed = 0; ///< Siblings of that name, itself included; 0 at the top level (not counted).
     };
 
     /// @brief What ScanMarkup finds around a range.
@@ -755,20 +758,39 @@ namespace
      * end tag without a start tag is ignored, an element without an end tag
      * ends with the text. HTML: names in any case, void elements, the content
      * of @c script and @c style is text.
+     *
+     * Each element comes with its name and its position among the siblings
+     * of the same name, for an XPath to it (see ElementXPath).
      */
     [[nodiscard]] MarkupScan ScanMarkup(std::string_view text, std::size_t from, std::size_t to, bool html)
     {
+        /// Child elements per name, for the positions in an XPath.
+        using NameCounts = std::vector<std::pair<std::string_view, std::size_t>>;
         struct Open
         {
             std::string_view name;
             std::size_t start;
             std::size_t contentStart;
+            std::size_t index;    ///< Among the siblings of the same name, from 1.
+            NameCounts children;
         };
         std::vector<Open> open;
+        NameCounts topLevel;
         MarkupScan scan;
 
+        const auto find = [html](NameCounts& counts, std::string_view name) -> std::size_t&
+        {
+            const auto it = std::find_if(counts.begin(), counts.end(),
+                                         [&](const auto& c) { return EqualNames(c.first, name, html); });
+            return it != counts.end() ? it->second : counts.emplace_back(name, 0).second;
+        };
+        // One more child of the innermost open element; its position among those of its name.
+        const auto count = [&](std::string_view name) -> std::size_t
+        { return ++find(open.empty() ? topLevel : open.back().children, name); };
+
         // A caret at the end of an element is in front of what follows it.
-        const auto add = [&](std::size_t start, std::size_t contentStart, std::size_t contentEnd, std::size_t end)
+        const auto add = [&](std::string_view name, std::size_t index, NameCounts* children, std::size_t start,
+                             std::size_t contentStart, std::size_t contentEnd, std::size_t end)
         {
             if (start <= from && to <= end && from < end)
             {
@@ -777,7 +799,12 @@ namespace
                     contentStart = start;  // nothing between the tags: the element is its content
                     contentEnd = end;
                 }
-                scan.elements.push_back({ start, contentStart, contentEnd, end });
+                // The element added before is a child of this one, all of whose children are known now.
+                if (!scan.elements.empty() && children != nullptr)
+                {
+                    scan.elements.back().sameNamed = find(*children, scan.elements.back().name);
+                }
+                scan.elements.push_back({ start, contentStart, contentEnd, end, name, index });
             }
         };
         const auto tag = [&](std::size_t start, std::size_t end)
@@ -886,25 +913,27 @@ namespace
                     for (auto inner = open.end(); inner != first + 1;)
                     {
                         --inner;
-                        add(inner->start, inner->contentStart, lt, lt);
+                        add(inner->name, inner->index, &inner->children, inner->start, inner->contentStart, lt, lt);
                     }
-                    add(first->start, first->contentStart, lt, end);
+                    add(first->name, first->index, &first->children, first->start, first->contentStart, lt, end);
                     open.erase(first, open.end());
                 }
             }
             else if ((closed && text[gt - 1] == '/') || (html && IsVoidHtmlElement(name)))
             {
-                add(lt, lt, end, end);
+                add(name, count(name), nullptr, lt, lt, end, end);
             }
             else
             {
                 // HTML: a second li, p, td, ... ends the one before, which has no end tag.
                 if (html && !open.empty() && EqualNames(open.back().name, name, true) && EndsBySibling(name))
                 {
-                    add(open.back().start, open.back().contentStart, lt, lt);
+                    Open& sibling = open.back();
+                    add(sibling.name, sibling.index, &sibling.children, sibling.start, sibling.contentStart, lt, lt);
                     open.pop_back();
                 }
-                open.push_back({ name, lt, end });
+                const std::size_t index = count(name);
+                open.push_back({ name, lt, end, index, {} });
                 if (html && (EqualNames(name, "script", true) || EqualNames(name, "style", true)))
                 {
                     // Raw text: to the end tag, whatever is in between.
@@ -929,9 +958,401 @@ namespace
         // Elements without an end tag end with the text.
         for (auto it = open.rbegin(); it != open.rend(); ++it)
         {
-            add(it->start, it->contentStart, text.size(), text.size());
+            add(it->name, it->index, &it->children, it->start, it->contentStart, text.size(), text.size());
         }
         return scan;
+    }
+}
+
+namespace
+{
+    /// @brief Offset after the '>' of the tag that starts at @p lt, quoted values skipped; or the text's end.
+    [[nodiscard]] std::size_t TagEnd(std::string_view text, std::size_t lt) noexcept
+    {
+        char quote = 0;
+        for (std::size_t i = lt + 1; i < text.size(); ++i)
+        {
+            const char c = text[i];
+            if (quote != 0)
+            {
+                quote = c == quote ? 0 : quote;
+            }
+            else if (c == '"' || c == '\'')
+            {
+                quote = c;
+            }
+            else if (c == '>')
+            {
+                return i + 1;
+            }
+            else if (c == '<')
+            {
+                return i;
+            }
+        }
+        return text.size();
+    }
+
+    /**
+     * @brief The name of the attribute of the start tag [@p lt, @p tagEnd) at @p offset,
+     *        on its name, its '=' or its value; empty if there is none.
+     */
+    [[nodiscard]] std::string_view AttributeAt(std::string_view text, std::size_t lt, std::size_t tagEnd,
+                                               std::size_t offset) noexcept
+    {
+        const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+        std::size_t i = lt + 1;
+        while (i < tagEnd && IsNameChar(text[i]))
+        {
+            ++i;  // the element's name
+        }
+        while (i < tagEnd)
+        {
+            if (!IsNameChar(text[i]))
+            {
+                ++i;  // space, '/', '>'
+                continue;
+            }
+            const std::size_t nameStart = i;
+            while (i < tagEnd && IsNameChar(text[i]))
+            {
+                ++i;
+            }
+            const std::string_view name = text.substr(nameStart, i - nameStart);
+            std::size_t j = i;
+            while (j < tagEnd && space(text[j]))
+            {
+                ++j;
+            }
+            if (j < tagEnd && text[j] == '=')
+            {
+                ++j;
+                while (j < tagEnd && space(text[j]))
+                {
+                    ++j;
+                }
+                if (j < tagEnd && (text[j] == '"' || text[j] == '\''))
+                {
+                    const std::size_t close = text.find(text[j], j + 1);
+                    j = close == std::string_view::npos || close >= tagEnd ? tagEnd : close + 1;
+                }
+                else
+                {
+                    while (j < tagEnd && !space(text[j]) && text[j] != '>')
+                    {
+                        ++j;  // unquoted, as HTML allows
+                    }
+                }
+                i = j;
+            }
+            if (offset >= nameStart && offset < i)
+            {
+                return name;
+            }
+        }
+        return {};
+    }
+
+    /**
+     * @brief XPath to the innermost of @p scan's elements, e.g. @c /catalog/book[2]/title;
+     *        with @c /@name if @p offset is on an attribute of its start tag.
+     *
+     * A position only where siblings have the same name; the root has none.
+     */
+    [[nodiscard]] std::string ElementXPath(std::string_view text, const MarkupScan& scan, std::size_t offset)
+    {
+        std::string path;
+        for (auto it = scan.elements.rbegin(); it != scan.elements.rend(); ++it)
+        {
+            path += '/';
+            path += it->name;
+            if (it->sameNamed > 1)
+            {
+                path += std::format("[{}]", it->index);
+            }
+        }
+        if (scan.inTag && !scan.elements.empty())
+        {
+            const ElementOffsets& element = scan.elements.front();
+            const std::size_t tagEnd = TagEnd(text, element.start);
+            if (offset > element.start && offset < tagEnd)
+            {
+                const std::string_view attribute = AttributeAt(text, element.start, tagEnd, offset);
+                if (!attribute.empty() && !attribute.starts_with("xmlns"))
+                {
+                    path += "/@";
+                    path += attribute;
+                }
+            }
+        }
+        return path;
+    }
+
+    /// @brief Appends code point @p cp to @p out as UTF-8.
+    void AppendUtf8(std::string& out, char32_t cp)
+    {
+        if (cp < 0x80)
+        {
+            out += static_cast<char>(cp);
+        }
+        else if (cp < 0x800)
+        {
+            out += static_cast<char>(0xC0 | (cp >> 6));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        }
+        else if (cp < 0x10000)
+        {
+            out += static_cast<char>(0xE0 | (cp >> 12));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        }
+        else
+        {
+            out += static_cast<char>(0xF0 | (cp >> 18));
+            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        }
+    }
+
+    /// @brief The four hex digits at @p at, or @c std::nullopt.
+    [[nodiscard]] std::optional<char32_t> Hex4(std::string_view text, std::size_t at) noexcept
+    {
+        if (at + 4 > text.size())
+        {
+            return std::nullopt;
+        }
+        char32_t value = 0;
+        for (std::size_t i = at; i < at + 4; ++i)
+        {
+            const char c = text[i];
+            const int digit = c >= '0' && c <= '9'   ? c - '0'
+                              : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                              : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                                     : -1;
+            if (digit < 0)
+            {
+                return std::nullopt;
+            }
+            value = value * 16 + static_cast<char32_t>(digit);
+        }
+        return value;
+    }
+
+    /**
+     * @brief The JSON string whose opening quote is at @p open, unescaped, as UTF-8.
+     * @param[out] end After the closing quote, or the text's end if it has none.
+     */
+    [[nodiscard]] std::string JsonString(std::string_view text, std::size_t open, std::size_t& end)
+    {
+        std::string value;
+        std::size_t i = open + 1;
+        while (i < text.size() && text[i] != '"')
+        {
+            if (text[i] != '\\' || i + 1 >= text.size())
+            {
+                value += text[i++];
+                continue;
+            }
+            const char escaped = text[i + 1];
+            i += 2;
+            switch (escaped)
+            {
+            case 'b': value += '\b'; break;
+            case 'f': value += '\f'; break;
+            case 'n': value += '\n'; break;
+            case 'r': value += '\r'; break;
+            case 't': value += '\t'; break;
+            case 'u':
+                if (std::optional<char32_t> cp = Hex4(text, i))
+                {
+                    i += 4;
+                    // A surrogate pair is one code point.
+                    if (*cp >= 0xD800 && *cp < 0xDC00 && text.substr(i, 2) == "\\u")
+                    {
+                        if (const std::optional<char32_t> low = Hex4(text, i + 2); low && *low >= 0xDC00 && *low < 0xE000)
+                        {
+                            cp = 0x10000 + ((*cp - 0xD800) << 10) + (*low - 0xDC00);
+                            i += 6;
+                        }
+                    }
+                    AppendUtf8(value, *cp);
+                }
+                else
+                {
+                    value += 'u';
+                }
+                break;
+            default:  // '"', '\\', '/'
+                value += escaped;
+                break;
+            }
+        }
+        end = i < text.size() ? i + 1 : i;
+        return value;
+    }
+
+    /// @brief @c true if @p key can follow '?' as it is: an NCName (non-ASCII taken as letters).
+    [[nodiscard]] bool IsNcName(std::string_view key) noexcept
+    {
+        if (key.empty())
+        {
+            return false;
+        }
+        const auto letter = [](char c)
+        {
+            const auto u = static_cast<unsigned char>(c);
+            return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || c == '_' || u >= 0x80;
+        };
+        return letter(key.front()) &&
+               std::all_of(key.begin() + 1, key.end(), [&](char c)
+                           { return letter(c) || (c >= '0' && c <= '9') || c == '-' || c == '.'; });
+    }
+
+    /**
+     * @brief XPath 3.1 lookups from the JSON value of @p text to the value at
+     *        @p offset, e.g. @c ?store?book?2?title; @c . for the whole value.
+     *
+     * A tolerant scan, not a parser: strings, brackets, commas and colons.
+     * The caret on a key, or in front of it on its line, stands for that
+     * member's value; in front of an array item for that item. Array
+     * positions count from 1; keys that are no NCName are string literals,
+     * @c ?("first name").
+     */
+    [[nodiscard]] std::string JsonXPath(std::string_view text, std::size_t offset)
+    {
+        struct Frame
+        {
+            bool object = false;
+            std::string key;
+            bool hasKey = false;     ///< Object: a key was read since '{' or the last ','.
+            std::size_t index = 0;   ///< Array: items begun so far.
+            bool inItem = false;     ///< Array: an item has begun since '[' or the last ','.
+        };
+        std::vector<Frame> frames;
+        // A value starts: in an array, the next item.
+        const auto value = [&]
+        {
+            if (!frames.empty() && !frames.back().object && !frames.back().inItem)
+            {
+                ++frames.back().index;
+                frames.back().inItem = true;
+            }
+        };
+
+        std::size_t i = 0;
+        while (i < offset && i < text.size())
+        {
+            const char c = text[i];
+            switch (c)
+            {
+            case '"':
+            {
+                std::size_t end = 0;
+                std::string string = JsonString(text, i, end);
+                if (!frames.empty() && frames.back().object && !frames.back().hasKey)
+                {
+                    frames.back().key = std::move(string);
+                    frames.back().hasKey = true;
+                }
+                else
+                {
+                    value();
+                }
+                i = end;  // a caret in the string: past it
+                continue;
+            }
+            case '{':
+            case '[':
+                value();
+                frames.emplace_back().object = c == '{';
+                break;
+            case '}':
+            case ']':
+                if (!frames.empty())
+                {
+                    frames.pop_back();
+                }
+                break;
+            case ',':
+                if (!frames.empty())
+                {
+                    frames.back().hasKey = false;
+                    frames.back().inItem = false;
+                }
+                break;
+            case ':':
+            case ' ':
+            case '\t':
+            case '\r':
+            case '\n':
+                break;
+            default:
+                value();  // a number, true, false, null
+                break;
+            }
+            ++i;
+        }
+
+        // In front of a key or an item on the same line: that one.
+        if (i == offset && !frames.empty())
+        {
+            std::size_t next = offset;
+            while (next < text.size() && (text[next] == ' ' || text[next] == '\t'))
+            {
+                ++next;
+            }
+            if (next < text.size())
+            {
+                Frame& frame = frames.back();
+                const char c = text[next];
+                if (frame.object && !frame.hasKey && c == '"')
+                {
+                    std::size_t end = 0;
+                    frame.key = JsonString(text, next, end);
+                    frame.hasKey = true;
+                }
+                else if (!frame.object && !frame.inItem && c != ']' && c != ',' && c != '\r' && c != '\n')
+                {
+                    ++frame.index;
+                    frame.inItem = true;
+                }
+            }
+        }
+
+        std::string path;
+        for (const Frame& frame : frames)
+        {
+            if (frame.object && frame.hasKey)
+            {
+                if (IsNcName(frame.key))
+                {
+                    path += '?' + frame.key;
+                }
+                else
+                {
+                    path += "?(\"";
+                    for (const char c : frame.key)
+                    {
+                        path += c;
+                        if (c == '"')
+                        {
+                            path += '"';  // doubled in an XPath string literal
+                        }
+                    }
+                    path += "\")";
+                }
+            }
+            else if (!frame.object && frame.inItem)
+            {
+                path += std::format("?{}", frame.index);
+            }
+            else
+            {
+                break;  // at the container itself
+            }
+        }
+        return path.empty() ? "." : path;
     }
 }
 
@@ -1003,6 +1424,39 @@ std::vector<CodeWindow::Enclosure> CodeWindow::ElementsAtSelection(bool& inTag) 
                              static_cast<sptr_t>(element.contentStart), static_cast<sptr_t>(element.contentEnd) });
     }
     return elements;
+}
+
+std::optional<CodeWindow::ElementPath> CodeWindow::XPathAtSelection() const
+{
+    const bool json = m_language == Language::Json;
+    if ((!json && m_language != Language::Xml) || m_editor(SCI_GETSELECTIONS) != 1)
+    {
+        return std::nullopt;
+    }
+    const auto* text = reinterpret_cast<const char*>(m_editor(SCI_GETCHARACTERPOINTER));
+    if (text == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    // Byte offsets, like Scintilla's positions; the syntax is ASCII in UTF-8.
+    const std::string_view document(text, static_cast<std::size_t>(m_editor(SCI_GETLENGTH)));
+    const auto from = static_cast<std::size_t>(m_editor(SCI_GETSELECTIONSTART));
+    const auto to = static_cast<std::size_t>(m_editor(SCI_GETSELECTIONEND));
+    std::string path;
+    if (json)
+    {
+        path = JsonXPath(document, from);
+    }
+    else
+    {
+        path = ElementXPath(document, ScanMarkup(document, from, to, false), from);
+        if (path.empty())
+        {
+            return std::nullopt;  // before or after the root element
+        }
+    }
+    return ElementPath{ FromUtf8(path), json };
 }
 
 CodeWindow::ContentKind CodeWindow::ContentAtSelection() const
@@ -1682,6 +2136,11 @@ void CodeWindow::OnContextMenu(POINT screen)
                 element ? L"Select element co&ntent\tCtrl+Shift+A" : L"Select string co&ntent\tCtrl+Shift+A");
     AppendMenuW(menu, MF_STRING | inContent, IDM_COPY_STRING,
                 element ? L"Cop&y element content\tCtrl+Shift+C" : L"Cop&y string content\tCtrl+Shift+C");
+    if (m_xpathCommand && (m_language == Language::Xml || m_language == Language::Json))
+    {
+        AppendMenuW(menu, MF_STRING | (XPathAtSelection() ? MF_ENABLED : MF_GRAYED), IDM_XPATH_OF_ELEMENT,
+                    L"XPath of ele&ment to filter\tCtrl+Shift+X");
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     // The selection, or else the string or element the caret is in.
     const UINT coding = selected || inContent == MF_ENABLED ? MF_ENABLED : MF_GRAYED;

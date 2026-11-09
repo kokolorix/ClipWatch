@@ -20,6 +20,10 @@
  * or Format was switched), the expression is evaluated again on the new
  * text. An expression with an error keeps the last result on the screen.
  *
+ * MainWindow puts the XPath of the element at its caret into the
+ * expression with SetExpression (Edit > XPath of element to filter,
+ * Ctrl+Shift+X).
+ *
  * Copying a selection of the result (Ctrl+C) behaves as in the main
  * window: the source window pauses, so it keeps the text the filter works
  * on, and another window shows the copy. Commands the filter window does
@@ -91,6 +95,14 @@ public:
 
     /// @brief Puts the keyboard focus into the expression.
     void FocusExpression() const;
+
+    /**
+     * @brief Replaces the expression with @p expression and evaluates it, the caret at its end.
+     *
+     * If the input is set to something other than Auto or @p input, it
+     * becomes @p input. The expression goes into the list only with Enter.
+     */
+    void SetExpression(const std::wstring& expression, XPathInput input);
 
 private:
     explicit FilterWindow(HWND hwnd) noexcept : m_hwnd(hwnd) {}
