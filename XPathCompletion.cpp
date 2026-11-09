@@ -540,6 +540,12 @@ namespace XPathCompletion
             { L"xs:double", true }, { L"xs:integer", true }, { L"xs:string", true },
         };
 
+        /// Functions whose argument defaults to the context item: name() is complete as it is.
+        constexpr std::wstring_view kContextFunctions[] = {
+            L"base-uri", L"data", L"generate-id", L"has-children", L"local-name", L"name", L"namespace-uri",
+            L"node-name", L"normalize-space", L"number", L"path", L"root", L"string", L"string-length"
+        };
+
         constexpr const wchar_t* kAxes[] = {
             L"ancestor", L"ancestor-or-self", L"attribute", L"child", L"descendant", L"descendant-or-self",
             L"following", L"following-sibling", L"parent", L"preceding", L"preceding-sibling", L"self"
@@ -1188,6 +1194,8 @@ namespace XPathCompletion
             {
                 items.push_back(Item{ test, test, std::wcslen(test), Kind::NodeTest });
             }
+            // XPath 3 allows a function as the last step: /name(), /string(), /data().
+            AddFunctions(items);
         }
 
         void Completer::AddFunctions(std::vector<Item>& items)
@@ -1198,7 +1206,9 @@ namespace XPathCompletion
                 item.kind = Kind::Function;
                 item.label = std::wstring(function.name) + L"()";
                 item.insert = item.label;
-                item.caret = item.insert.size() - (function.arguments ? 1 : 0);
+                const bool context = std::find(std::begin(kContextFunctions), std::end(kContextFunctions),
+                                               std::wstring_view(function.name)) != std::end(kContextFunctions);
+                item.caret = item.insert.size() - (function.arguments && !context ? 1 : 0);
                 items.push_back(std::move(item));
             }
         }

@@ -181,7 +181,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Fehler bleibt das letzte Ergebnis stehen.
 - **Ctrl+Space** zeigt, was an der Schreibmarke folgen kann: die Namen von
   Elementen, Attributen oder JSON-Schlüsseln des Textes, die dort passen
-  (nach `//book/` die Kinder und Attribute von `book`, nach `?store?` die
+  (nach `//book/` die Kinder und Attribute von `book` sowie Funktionen wie `name()`, nach `?store?` die
   Schlüssel von `store`), Achsen, Funktionen, nach einem vollständigen
   Operanden die Operatoren, nach `cast as` die Typen. Weitertippen grenzt
   die Liste ein, Enter oder Tab fügt ein, Escape schließt; ein einziger

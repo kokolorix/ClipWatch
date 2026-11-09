@@ -17,7 +17,7 @@
  *
  * | Before the caret | Suggested |
  * |---|---|
- * | @c / or @c // after a path | child elements of what the path selects (@c //: all below), their attributes as @c \@name, axes, node tests |
+ * | @c / or @c // after a path | child elements of what the path selects (@c //: all below), their attributes as @c \@name, axes, node tests, functions (@c /name()) |
  * | @c \@ or @c attribute:: | attributes of the elements the path selects |
  * | @c ? after a value (JSON) | keys of the objects the lookup chain selects, and @c * |
  * | @c ? at the start or in a predicate | keys of the context item |

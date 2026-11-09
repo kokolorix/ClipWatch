@@ -167,7 +167,7 @@ installer. You run one EXE.
   Errors keep the last result on the screen.
 - **Ctrl+Space** lists what may come at the caret: the names of elements,
   attributes or JSON keys of the text that fit there (after `//book/` the
-  children and attributes of `book`, after `?store?` the keys of `store`),
+  children and attributes of `book` and functions such as `name()`, after `?store?` the keys of `store`),
   axes, functions, operators after a complete operand, types after
   `cast as`. Typing narrows the list, Enter or Tab inserts, Escape closes;
   a single match is inserted at once.
