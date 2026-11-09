@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -370,7 +371,46 @@ std::wstring DescribeClipboardBlocker()
     return name + L" (PID " + std::to_wstring(processId) + L")";
 }
 
-bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image, std::string_view rtf)
+namespace
+{
+    /**
+     * @brief Wraps an HTML fragment in the clipboard's "HTML Format": a
+     *        header with the byte offsets of the document and the fragment.
+     */
+    std::string MakeClipboardHtml(std::wstring_view fragment)
+    {
+        std::string utf8;
+        if (const int length = WideCharToMultiByte(CP_UTF8, 0, fragment.data(), static_cast<int>(fragment.size()),
+                                                   nullptr, 0, nullptr, nullptr);
+            length > 0)
+        {
+            utf8.resize(static_cast<std::size_t>(length));
+            WideCharToMultiByte(CP_UTF8, 0, fragment.data(), static_cast<int>(fragment.size()), utf8.data(), length,
+                                nullptr, nullptr);
+        }
+        constexpr char kHeader[] =
+            "Version:0.9\r\nStartHTML:%010zu\r\nEndHTML:%010zu\r\nStartFragment:%010zu\r\nEndFragment:%010zu\r\n";
+        constexpr std::string_view kBefore = "<html><head><meta charset=\"utf-8\"></head><body>\r\n<!--StartFragment-->";
+        constexpr std::string_view kAfter = "<!--EndFragment-->\r\n</body></html>";
+        char header[160]{};
+        const int headerLength = std::snprintf(header, sizeof(header), kHeader, std::size_t{}, std::size_t{},
+                                               std::size_t{}, std::size_t{});
+        const std::size_t startHtml = static_cast<std::size_t>(std::max(headerLength, 0));
+        const std::size_t startFragment = startHtml + kBefore.size();
+        const std::size_t endFragment = startFragment + utf8.size();
+        const std::size_t endHtml = endFragment + kAfter.size();
+        std::snprintf(header, sizeof(header), kHeader, startHtml, endHtml, startFragment, endFragment);
+
+        std::string result(header);
+        result.reserve(endHtml + 1);
+        result += kBefore;
+        result += utf8;
+        result += kAfter;
+        return result;
+    }
+}
+
+bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image, std::wstring_view html)
 {
     const bool withImage = image != nullptr && !image->Empty();
     if (text.empty() && !withImage)
@@ -392,11 +432,11 @@ bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage
     {
         succeeded = Place(CF_DIB, image->CreatePackedDib());
     }
-    static const UINT rtfFormat = RegisterClipboardFormatW(L"Rich Text Format");
-    if (succeeded && !rtf.empty() && rtfFormat != 0)
+    static const UINT htmlFormat = RegisterClipboardFormatW(L"HTML Format");
+    if (succeeded && !html.empty() && htmlFormat != 0)
     {
-        std::string terminated(rtf);  // a zero terminated string, as RTF readers expect
-        succeeded = Place(rtfFormat, CreateBlock(terminated.c_str(), terminated.size() + 1));
+        const std::string document = MakeClipboardHtml(html);
+        succeeded = Place(htmlFormat, CreateBlock(document.c_str(), document.size() + 1));  // zero terminated
     }
 
     CloseClipboard();

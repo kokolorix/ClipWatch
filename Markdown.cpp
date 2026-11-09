@@ -1,22 +1,21 @@
 /**
- * @file MarkdownRtf.cpp
- * @brief Conversion of Markdown to RTF, see MarkdownRtf.h.
+ * @file Markdown.cpp
+ * @brief Conversion of Markdown to HTML, see Markdown.h.
  *
- * The converter works in two levels, as CommonMark describes it: the lines
- * are split into blocks first (headings, lists, quotes, code ...), with
- * container blocks parsed recursively from their lines without the
- * container's prefix; then the text of each paragraph, heading and table
- * cell is parsed into inlines, with emphasis resolved by the delimiter
- * algorithm of the specification. Both levels are simplified where the
- * difference only shows in contrived input.
+ * The converter works in two levels, as CommonMark describes it: the Parser
+ * splits the lines into blocks first (headings, lists, quotes, code ...),
+ * with container blocks parsed recursively from their lines without the
+ * container's prefix; the text of each paragraph, heading and table cell is
+ * parsed into inlines, with emphasis resolved by the delimiter algorithm of
+ * the specification. Both levels are simplified where the difference only
+ * shows in contrived input. A Writer turns the blocks into the output.
  */
 
 #include "pch.h"
-#include "MarkdownRtf.h"
+#include "Markdown.h"
 #include <algorithm>
 #include <cstdint>
 #include <cwctype>
-#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -28,24 +27,6 @@ namespace
 {
     using Lines = std::vector<std::wstring>;
     constexpr std::size_t npos = std::wstring_view::npos;
-
-    /// Indices into the colour table written by Converter::Convert.
-    enum Colour : int
-    {
-        kText = 1,        ///< Body text.
-        kMuted = 2,       ///< Block quotes, image placeholders, level 6 headings.
-        kLink = 3,        ///< Links.
-        kCodeBack = 4,    ///< Code blocks, table header.
-        kBorder = 5,      ///< Rules and table grid.
-        kInlineCodeBack = 6,  ///< Code spans.
-    };
-
-    constexpr int  kBodySize = 22;       ///< Half points.
-    constexpr int  kCodeSize = 19;       ///< Half points, code blocks and code spans.
-    constexpr long kIndentStep = 360;    ///< Twips per list or quote level.
-    constexpr long kParagraphSpace = 160;
-    constexpr long kTightSpace = 40;
-    constexpr long kCellPadding = 110;   ///< \\trgaph: half the space between cells.
 
     // ----------------------------------------------------------------------
     // Characters and lines
@@ -143,58 +124,6 @@ namespace
     }
 
     // ----------------------------------------------------------------------
-    // RTF output
-
-    /// @brief Appends text with RTF escapes; non-ASCII as \\uN?, with surrogate pairs.
-    void AppendText(std::string& out, std::wstring_view text)
-    {
-        auto unicode = [&out](unsigned value)
-        {
-            out += "\\u";
-            out += std::to_string(static_cast<std::int16_t>(static_cast<std::uint16_t>(value)));
-            out += '?';
-        };
-        for (const wchar_t c : text)
-        {
-            const auto value = static_cast<std::uint32_t>(c);
-            switch (c)
-            {
-            case L'\\': out += "\\\\"; break;
-            case L'{':  out += "\\{"; break;
-            case L'}':  out += "\\}"; break;
-            case L'\t': out += "\\tab "; break;
-            case L'\n': out += "\\line "; break;
-            case L'\r': break;
-            case L'\xA0': out += "\\~"; break;
-            default:
-                if (value < 0x20)
-                {
-                    break;
-                }
-                if (value < 0x80)
-                {
-                    out += static_cast<char>(value);
-                }
-                else if (value > 0xFFFF)  // wchar_t of 32 bits
-                {
-                    unicode(0xD800 + ((value - 0x10000) >> 10));
-                    unicode(0xDC00 + ((value - 0x10000) & 0x3FF));
-                }
-                else
-                {
-                    unicode(value);
-                }
-                break;
-            }
-        }
-    }
-
-    std::string Number(long value)
-    {
-        return std::to_string(value);
-    }
-
-    // ----------------------------------------------------------------------
     // Inlines
 
     /// @brief A piece of a paragraph, heading or table cell.
@@ -211,13 +140,14 @@ namespace
             Link,
             Image,
             Delimiter,  ///< A run of * _ ~ while emphasis is resolved; text afterwards.
+            Html,       ///< An inline tag as written, e.g. "<kbd>"; text holds it.
         };
 
         Kind                kind = Kind::Text;
         std::wstring        text;      ///< Text, Code, the alt text of an Image, the run of a Delimiter.
         std::vector<Inline> children;  ///< Strong, Emphasis, Strike, Link.
         std::wstring        url;       ///< Destination of a Link.
-        bool                canOpen = false;
+        bool                canOpen = false;  ///< Delimiter only.
         bool                canClose = false;
     };
 
@@ -246,6 +176,8 @@ namespace
             case Inline::Kind::Strike:
             case Inline::Kind::Link:
                 text += PlainText(item.children);
+                break;
+            case Inline::Kind::Html:
                 break;
             default:
                 text += item.text;
@@ -571,6 +503,7 @@ namespace
             {
                 item.kind = Inline::Kind::Image;
                 item.text = PlainText(Parse(label));
+                item.url = std::move(url);
                 ++m_stats.images;
             }
             else
@@ -671,7 +604,7 @@ namespace
                     ++m_stats.links;
                     return end + 1;
                 }
-                // A tag: dropped, its text stays. <br> breaks the line.
+                // A tag: kept as written for HTML; <br> is a line break.
                 std::size_t name = i + 1;
                 if (name < end && s[name] == L'/')
                 {
@@ -687,6 +620,13 @@ namespace
                     if (tag == L"br")
                     {
                         items.push_back(MakeBreak());
+                    }
+                    else
+                    {
+                        Inline html;
+                        html.kind = Inline::Kind::Html;
+                        html.text = std::wstring(s.substr(i, end + 1 - i));
+                        items.push_back(std::move(html));
                     }
                     return end + 1;
                 }
@@ -1100,47 +1040,82 @@ namespace
         return aligns;
     }
 
-    /// @brief Block context: where paragraphs go and how they look.
-    struct Context
-    {
-        long indent = 0;     ///< Left indent in twips.
-        int  quote = 0;      ///< Depth of block quotes.
-        int  list = 0;       ///< Depth of lists.
-        bool tight = false;  ///< In an item of a tight list: little space between paragraphs.
-    };
+    // ----------------------------------------------------------------------
+    // Output
+
+    /// @brief Rows of a table, cells already parsed.
+    using TableRows = std::vector<std::vector<Inlines>>;
+
+    /// @brief Task state of a list item.
+    enum class Task { None, Open, Done };
 
     /**
-     * @brief Writes the RTF for a Markdown document.
+     * @brief Receives the document from the Parser, block by block.
+     *
+     * Container blocks come as Begin/End pairs, with their content between.
      */
-    class Converter
+    class Writer
     {
     public:
-        Converter(const MarkdownStyle& style, MarkdownStats& stats)
-            : m_style(style), m_width(std::max(style.textWidth, 2880L)), m_stats(stats), m_inlines(m_references, stats)
-        {
-        }
+        virtual ~Writer() = default;
+        virtual void Heading(int level, const Inlines& text) = 0;
+        virtual void Paragraph(const Inlines& text) = 0;
+        virtual void CodeBlock(const Lines& lines, std::wstring_view info) = 0;
+        virtual void Rule() = 0;
+        virtual void Table(const TableRows& rows, const std::vector<Align>& aligns) = 0;
+        /// @brief Raw HTML as written; @p asText is the same parsed as a paragraph, tags left out.
+        virtual void HtmlBlock(const Lines& raw, const Inlines& asText) = 0;
+        virtual void BeginQuote() = 0;
+        virtual void EndQuote() = 0;
+        virtual void BeginList(bool ordered, long start, wchar_t delimiter, bool tight) = 0;
+        virtual void BeginItem(Task task) = 0;
+        virtual void EndItem() = 0;
+        virtual void EndList() = 0;
+    };
 
-        std::string Convert(std::wstring_view markdown)
+    /// @brief @c true if @p line starts an HTML block: a tag or a comment at the start of the line.
+    bool StartsHtmlBlock(std::wstring_view line)
+    {
+        const std::size_t indent = LeadingSpaces(line);
+        if (indent > 3 || indent + 1 >= line.size() || line[indent] != L'<')
+        {
+            return false;
+        }
+        const wchar_t next = line[indent + 1];
+        if (next == L'!' || next == L'?')
+        {
+            return true;
+        }
+        std::size_t name = indent + 1;
+        if (line[name] == L'/')
+        {
+            ++name;
+        }
+        std::size_t end = name;
+        while (end < line.size() && (std::iswalnum(line[end]) || line[end] == L'-'))
+        {
+            ++end;
+        }
+        if (end == name || !std::iswalpha(line[name]))
+        {
+            return false;
+        }
+        // The tag name ends the tag or is followed by attributes.
+        return end == line.size() || line[end] == L'>' || line[end] == L' ' || line[end] == L'/';
+    }
+
+    /**
+     * @brief Splits the lines into blocks and hands them to a Writer.
+     */
+    class Parser
+    {
+    public:
+        Parser(Writer& writer, MarkdownStats& stats) : m_writer(writer), m_stats(stats), m_inlines(m_references, stats) {}
+
+        void Parse(std::wstring_view markdown)
         {
             Lines lines = SplitLines(markdown);
             CollectReferences(lines);
-
-            m_out = "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\\deflang1033\n"
-                    "{\\fonttbl{\\f0\\fswiss\\fcharset0 Segoe UI;}{\\f1\\fmodern\\fcharset0 Consolas;}"
-                    "{\\f2\\fnil\\fcharset0 Segoe UI Symbol;}}\n"
-                    "{\\colortbl;";
-            // In the order of enum Colour; the shades lie between text and background.
-            for (const std::uint32_t colour :
-                 { m_style.text, Mix(m_style.text, m_style.background, 62), m_style.link,
-                   Mix(m_style.text, m_style.background, 5), Mix(m_style.text, m_style.background, 20),
-                   Mix(m_style.text, m_style.background, 11) })
-            {
-                m_out += "\\red" + Number(static_cast<long>(colour & 0xFF)) +
-                         "\\green" + Number(static_cast<long>((colour >> 8) & 0xFF)) +
-                         "\\blue" + Number(static_cast<long>((colour >> 16) & 0xFF)) + ";";
-            }
-            m_out += "}\n\\viewkind4\n";
-            m_bodyStart = m_out.size();
 
             // YAML front matter: shown as a code block.
             std::size_t first = 0;
@@ -1152,18 +1127,15 @@ namespace
                     {
                         if (i > 1)
                         {
-                            CodeBlock(Lines(lines.begin() + 1, lines.begin() + static_cast<std::ptrdiff_t>(i)), {});
-                            --m_stats.codeBlocks;
+                            m_writer.CodeBlock(Lines(lines.begin() + 1, lines.begin() + static_cast<std::ptrdiff_t>(i)),
+                                               L"yaml");
                             first = i + 1;
                         }
                         break;
                     }
                 }
             }
-            Blocks(Lines(lines.begin() + static_cast<std::ptrdiff_t>(first), lines.end()), {});
-
-            m_out += "\\pard\\plain\\fs4\\par\n}";
-            return std::move(m_out);
+            Blocks(Lines(lines.begin() + static_cast<std::ptrdiff_t>(first), lines.end()));
         }
 
     private:
@@ -1224,129 +1196,8 @@ namespace
             return false;
         }
 
-        // ------------------------------------------------------------------
-        // Paragraph level output
-
-        /// @brief Starts a paragraph; puts a pending list marker in front.
-        void BeginParagraph(const Context& ctx, long before, long after, int colour = kText)
+        void Heading(int level, std::wstring_view text)
         {
-            m_out += "\\pard\\plain";
-            if (m_inCell)
-            {
-                m_out += "\\intbl";
-            }
-            m_out += "\\f0\\fs" + Number(kBodySize) + "\\cf" + Number(ctx.quote > 0 ? kMuted : colour);
-            m_out += "\\sl276\\slmult1\\li" + Number(ctx.indent);
-            if (ctx.quote > 0)
-            {
-                // A bar left of the quote, where RichEdit draws paragraph borders.
-                m_out += "\\brdrl\\brdrs\\brdrw30\\brsp120\\brdrcf" + Number(kBorder);
-            }
-            if (before > 0)
-            {
-                m_out += "\\sb" + Number(before);
-            }
-            m_out += "\\sa" + Number(after);
-            if (m_markerPending)
-            {
-                m_out += "\\fi-" + Number(m_markerHang) + "\\tx" + Number(ctx.indent) + " " + m_marker + "\\tab";
-                m_markerPending = false;
-            }
-            m_out += ' ';
-        }
-
-        /// @brief A pending list marker alone, before a block that cannot carry it.
-        void FlushMarker(const Context& ctx)
-        {
-            if (m_markerPending)
-            {
-                BeginParagraph(ctx, 0, kTightSpace);
-                m_out += "\\par\n";
-            }
-        }
-
-        long ParagraphSpace(const Context& ctx) const
-        {
-            return ctx.tight ? kTightSpace : kParagraphSpace;
-        }
-
-        void EmitInlines(const Inlines& items)
-        {
-            for (const Inline& item : items)
-            {
-                switch (item.kind)
-                {
-                case Inline::Kind::Text:
-                case Inline::Kind::Delimiter:
-                    AppendText(m_out, item.text);
-                    break;
-                case Inline::Kind::Code:
-                    m_out += "{\\f1\\fs" + Number(kCodeSize) + "\\highlight" + Number(kInlineCodeBack) + " ";
-                    AppendText(m_out, item.text);
-                    m_out += "}";
-                    break;
-                case Inline::Kind::Break:
-                    m_out += "\\line ";
-                    break;
-                case Inline::Kind::Strong:
-                    m_out += "{\\b ";
-                    EmitInlines(item.children);
-                    m_out += "}";
-                    break;
-                case Inline::Kind::Emphasis:
-                    m_out += "{\\i ";
-                    EmitInlines(item.children);
-                    m_out += "}";
-                    break;
-                case Inline::Kind::Strike:
-                    m_out += "{\\strike ";
-                    EmitInlines(item.children);
-                    m_out += "}";
-                    break;
-                case Inline::Kind::Link:
-                    if (item.url.empty())
-                    {
-                        m_out += "{\\cf" + Number(kLink) + "\\ul ";
-                        EmitInlines(item.children);
-                        m_out += "}";
-                        break;
-                    }
-                    // A field RichEdit shows as a link and reports clicks on (EN_LINK).
-                    m_out += "{\\field{\\*\\fldinst{HYPERLINK \"";
-                    for (const wchar_t c : item.url)
-                    {
-                        if (c == L'"' || c == L' ')
-                        {
-                            m_out += c == L'"' ? "%22" : "%20";
-                        }
-                        else
-                        {
-                            AppendText(m_out, std::wstring_view(&c, 1));
-                        }
-                    }
-                    m_out += "\"}}{\\fldrslt{\\cf" + Number(kLink) + "\\ul ";
-                    EmitInlines(item.children);
-                    m_out += "}}}";
-                    break;
-                case Inline::Kind::Image:
-                    m_out += "{\\cf" + Number(kMuted) + "\\i ";
-                    AppendText(m_out, L"[" + (item.text.empty() ? std::wstring(L"image") : item.text) + L"]");
-                    m_out += "}";
-                    break;
-                }
-            }
-        }
-
-        void Paragraph(std::wstring_view text, const Context& ctx)
-        {
-            BeginParagraph(ctx, 0, ParagraphSpace(ctx));
-            EmitInlines(m_inlines.Parse(text));
-            m_out += "\\par\n";
-        }
-
-        void Heading(int level, std::wstring_view text, const Context& ctx)
-        {
-            static constexpr int kSizes[] = { 40, 32, 27, 24, 22, 21 };
             const Inlines items = m_inlines.Parse(text);
             ++m_stats.headings;
             if (level == 1 && !m_titleFromLevel1)
@@ -1358,137 +1209,16 @@ namespace
             {
                 m_stats.title = PlainText(items);
             }
-            const bool rule = level <= 2;
-            BeginParagraph(ctx, m_out.size() == m_bodyStart ? 0 : (level <= 2 ? 300 : 240), rule ? 60 : 120,
-                           level == 6 ? kMuted : kText);
-            m_out += "\\b\\fs" + Number(kSizes[level - 1]) + " ";
-            EmitInlines(items);
-            m_out += "\\par\n";
-            if (rule)
-            {
-                Rule(ctx, 10);
-                Gap(100);
-            }
+            m_writer.Heading(level, items);
         }
 
-        /// @brief A small empty paragraph, as space after tables and rules.
-        void Gap(long twips)
-        {
-            m_out += "\\pard\\plain\\fs2\\sa" + Number(twips) + "\\par\n";
-        }
-
-        /// @brief A one cell table row; @p cellFormat comes before \\cellx, @p content is a paragraph's text.
-        void SingleCell(const Context& ctx, const std::string& cellFormat, const std::function<void()>& content)
-        {
-            m_out += "\\trowd\\trgaph" + Number(kCellPadding) + "\\trleft" + Number(ctx.indent - kCellPadding) +
-                     cellFormat + "\\cellx" + Number(m_width + kCellPadding) + "\n";
-            m_inCell = true;
-            content();
-            m_inCell = false;
-            m_out += "\\cell\\row\n";
-        }
-
-        void Rule(const Context& ctx, int weight)
-        {
-            FlushMarker(ctx);
-            SingleCell(ctx, "\\clbrdrb\\brdrs\\brdrw" + Number(weight) + "\\brdrcf" + Number(kBorder),
-                       [&] { m_out += "\\pard\\plain\\intbl\\fs4 "; });
-        }
-
-        void CodeBlock(const Lines& lines, const Context& ctx)
+        void CodeBlock(const Lines& lines, std::wstring_view info)
         {
             ++m_stats.codeBlocks;
-            FlushMarker(ctx);
-            SingleCell(ctx, "\\clcbpat" + Number(kCodeBack), [&]
-            {
-                m_out += "\\pard\\plain\\intbl\\f1\\fs" + Number(kCodeSize) + "\\cf" + Number(kText) +
-                         "\\sb100\\sa100 ";
-                for (std::size_t i = 0; i < lines.size(); ++i)
-                {
-                    if (i > 0)
-                    {
-                        m_out += "\\line ";
-                    }
-                    AppendText(m_out, lines[i]);
-                }
-            });
-            Gap(ParagraphSpace(ctx));
+            m_writer.CodeBlock(lines, info);
         }
 
-        void Table(const std::vector<std::vector<std::wstring>>& rows, const std::vector<Align>& aligns,
-                   const Context& ctx)
-        {
-            ++m_stats.tables;
-            FlushMarker(ctx);
-            const std::size_t columns = aligns.size();
-
-            // Widths by the longest text in each column, never wider than the page.
-            std::vector<long> widths(columns, 0);
-            for (const auto& row : rows)
-            {
-                for (std::size_t c = 0; c < columns && c < row.size(); ++c)
-                {
-                    const long length = static_cast<long>(std::min<std::size_t>(row[c].size(), 60));
-                    widths[c] = std::max(widths[c], length * 115 + 2 * kCellPadding + 120);
-                }
-            }
-            long total = 0;
-            for (long& width : widths)
-            {
-                width = std::max(width, 600L);
-                total += width;
-            }
-            const long available = m_width - ctx.indent;
-            if (total > available)
-            {
-                for (long& width : widths)
-                {
-                    width = std::max(width * available / total, 300L);
-                }
-            }
-
-            const std::string border = "\\brdrs\\brdrw10\\brdrcf" + Number(kBorder);
-            for (std::size_t r = 0; r < rows.size(); ++r)
-            {
-                const bool header = r == 0;
-                m_out += "\\trowd\\trgaph" + Number(kCellPadding) + "\\trleft" + Number(ctx.indent);
-                long right = ctx.indent + kCellPadding;
-                for (std::size_t c = 0; c < columns; ++c)
-                {
-                    m_out += "\\clbrdrt" + border + "\\clbrdrl" + border + "\\clbrdrb" + border + "\\clbrdrr" + border;
-                    if (header)
-                    {
-                        m_out += "\\clcbpat" + Number(kCodeBack);
-                    }
-                    right += widths[c];
-                    m_out += "\\cellx" + Number(right);
-                }
-                m_out += "\n";
-                for (std::size_t c = 0; c < columns; ++c)
-                {
-                    m_out += "\\pard\\plain\\intbl\\f0\\fs" + Number(kBodySize) + "\\cf" + Number(kText) + "\\sb60\\sa60";
-                    switch (aligns[c])
-                    {
-                    case Align::Center: m_out += "\\qc"; break;
-                    case Align::Right:  m_out += "\\qr"; break;
-                    default:            m_out += "\\ql"; break;
-                    }
-                    m_out += header ? "\\b " : " ";
-                    if (c < rows[r].size())
-                    {
-                        EmitInlines(m_inlines.Parse(rows[r][c]));
-                    }
-                    m_out += "\\cell\n";
-                }
-                m_out += "\\row\n";
-            }
-            Gap(ParagraphSpace(ctx));
-        }
-
-        // ------------------------------------------------------------------
-        // Block structure
-
-        void Blocks(const Lines& lines, const Context& ctx)
+        void Blocks(const Lines& lines)
         {
             std::size_t i = 0;
             const std::size_t n = lines.size();
@@ -1515,13 +1245,15 @@ namespace
                     {
                         code.pop_back();
                     }
-                    CodeBlock(code, ctx);
+                    CodeBlock(code, {});
                     continue;
                 }
 
-                // Fenced code.
+                // Fenced code; the first word of the info string names the language.
                 if (const std::optional<Fence> fence = OpeningFence(line))
                 {
+                    const std::wstring_view info = Trim(std::wstring_view(line).substr(fence->indent + fence->length));
+                    const std::wstring language(info.substr(0, info.find(L' ')));
                     Lines code;
                     ++i;
                     while (i < n && !ClosesFence(lines[i], *fence))
@@ -1531,23 +1263,21 @@ namespace
                         ++i;
                     }
                     ++i;  // the closing fence
-                    CodeBlock(code, ctx);
+                    CodeBlock(code, language);
                     continue;
                 }
 
                 std::wstring headingText;
                 if (const int level = AtxHeading(line, headingText); level != 0)
                 {
-                    Heading(level, headingText, ctx);
+                    Heading(level, headingText);
                     ++i;
                     continue;
                 }
 
                 if (IsThematicBreak(line))
                 {
-                    Gap(60);
-                    Rule(ctx, 20);
-                    Gap(160);
+                    m_writer.Rule();
                     ++i;
                     continue;
                 }
@@ -1560,6 +1290,21 @@ namespace
                         ++i;
                     }
                     ++i;
+                    continue;
+                }
+
+                // HTML block: up to the next blank line, as written.
+                if (StartsHtmlBlock(line))
+                {
+                    Lines raw;
+                    std::wstring text;
+                    while (i < n && !IsBlank(lines[i]))
+                    {
+                        raw.push_back(lines[i]);
+                        text += (text.empty() ? L"" : L" ") + std::wstring(Trim(lines[i]));
+                        ++i;
+                    }
+                    m_writer.HtmlBlock(raw, m_inlines.Parse(text));
                     continue;
                 }
 
@@ -1591,17 +1336,15 @@ namespace
                         }
                         ++i;
                     }
-                    Context quote = ctx;
-                    quote.indent += kIndentStep;
-                    ++quote.quote;
-                    FlushMarker(ctx);
-                    Blocks(inner, quote);
+                    m_writer.BeginQuote();
+                    Blocks(inner);
+                    m_writer.EndQuote();
                     continue;
                 }
 
                 if (const std::optional<ListMarker> marker = ParseListMarker(line))
                 {
-                    i = List(lines, i, *marker, ctx);
+                    i = List(lines, i, *marker);
                     continue;
                 }
 
@@ -1612,16 +1355,27 @@ namespace
                     const std::vector<std::wstring> header = TableCells(line);
                     if (!aligns.empty() && aligns.size() == header.size())
                     {
-                        std::vector<std::vector<std::wstring>> rows{ header };
+                        std::vector<std::vector<std::wstring>> cells{ header };
                         i += 2;
                         while (i < n && !IsBlank(lines[i]) && !InterruptsParagraph(lines[i]))
                         {
-                            std::vector<std::wstring> cells = TableCells(lines[i]);
-                            cells.resize(aligns.size());
-                            rows.push_back(std::move(cells));
+                            std::vector<std::wstring> row = TableCells(lines[i]);
+                            row.resize(aligns.size());
+                            cells.push_back(std::move(row));
                             ++i;
                         }
-                        Table(rows, aligns, ctx);
+                        TableRows rows;
+                        for (const auto& row : cells)
+                        {
+                            std::vector<Inlines> parsed;
+                            for (const std::wstring& cell : row)
+                            {
+                                parsed.push_back(m_inlines.Parse(cell));
+                            }
+                            rows.push_back(std::move(parsed));
+                        }
+                        ++m_stats.tables;
+                        m_writer.Table(rows, aligns);
                         continue;
                     }
                 }
@@ -1677,7 +1431,7 @@ namespace
                 i = k;
                 if (setext != 0)
                 {
-                    Heading(setext, text, ctx);
+                    Heading(setext, text);
                 }
                 else
                 {
@@ -1685,13 +1439,13 @@ namespace
                     {
                         text.pop_back();
                     }
-                    Paragraph(text, ctx);
+                    m_writer.Paragraph(m_inlines.Parse(text));
                 }
             }
         }
 
         /// @brief A list starting at @p start; returns the line after it.
-        std::size_t List(const Lines& lines, std::size_t start, const ListMarker& first, const Context& ctx)
+        std::size_t List(const Lines& lines, std::size_t start, const ListMarker& first)
         {
             const std::size_t n = lines.size();
             std::vector<Lines> items;
@@ -1719,7 +1473,8 @@ namespace
                             ++next;
                         }
                         // An item starts with at most one blank line.
-                        if (next < n && LeadingSpaces(lines[next]) >= content && !(item.size() == 1 && IsBlank(item.front())))
+                        if (next < n && LeadingSpaces(lines[next]) >= content &&
+                            !(item.size() == 1 && IsBlank(item.front())))
                         {
                             for (; k < next; ++k)
                             {
@@ -1733,7 +1488,8 @@ namespace
                     {
                         item.push_back(line.substr(content));
                     }
-                    else if (!IsBlank(item.back()) && !InterruptsParagraph(line) && ParseListMarker(line) == std::nullopt)
+                    else if (!IsBlank(item.back()) && !InterruptsParagraph(line) &&
+                             ParseListMarker(line) == std::nullopt)
                     {
                         item.push_back(std::wstring(Trim(line)));  // lazy continuation
                     }
@@ -1778,82 +1534,310 @@ namespace
                 k = next;
             }
 
-            static constexpr const char* kBullets[] = { "\\u8226?", "\\u9702?", "\\u9642?" };
-            long number = first.number;
-            const std::size_t digits = std::to_string(first.number + static_cast<long>(items.size())).size();
-            const long hang = first.ordered && digits > 2 ? kIndentStep + 120 * static_cast<long>(digits - 2) : kIndentStep;
-
-            Context inner = ctx;
-            inner.indent += hang;
-            inner.tight = !loose;
-            ++inner.list;
+            m_writer.BeginList(first.ordered, first.number, first.delimiter, !loose);
             for (Lines& item : items)
             {
-                std::string marker;
-                std::wstring_view head = item.front();
+                Task task = Task::None;
+                const std::wstring_view head = item.front();
                 if (!first.ordered && (head.starts_with(L"[ ] ") || head.starts_with(L"[x] ") ||
                                        head.starts_with(L"[X] ") || head == L"[ ]" || head == L"[x]" || head == L"[X]"))
                 {
-                    const bool done = head[1] != L' ';
+                    task = head[1] != L' ' ? Task::Done : Task::Open;
                     ++m_stats.tasks;
-                    m_stats.tasksDone += done ? 1 : 0;
-                    marker = done ? "{\\f2\\u9745?}" : "{\\f2\\u9744?}";
+                    m_stats.tasksDone += task == Task::Done ? 1 : 0;
                     item.front() = item.front().size() > 4 ? item.front().substr(4) : std::wstring();
                 }
-                else if (first.ordered)
-                {
-                    marker = Number(number++) + (first.delimiter == L')' ? ")" : ".");
-                }
-                else
-                {
-                    marker = kBullets[std::min<std::size_t>(static_cast<std::size_t>(ctx.list), 2)];
-                }
-
-                m_marker = std::move(marker);
-                m_markerHang = hang;
-                m_markerPending = true;
-                Blocks(item, inner);
-                FlushMarker(inner);
+                m_writer.BeginItem(task);
+                Blocks(item);
+                m_writer.EndItem();
             }
-            if (!loose && ctx.list == 0)
-            {
-                Gap(kParagraphSpace - kTightSpace);
-            }
+            m_writer.EndList();
             return k;
         }
 
-        /// @brief @p percent of @p a on @p b, per channel; colours as 0x00BBGGRR.
-        static std::uint32_t Mix(std::uint32_t a, std::uint32_t b, unsigned percent)
+        Writer&        m_writer;
+        MarkdownStats& m_stats;
+        References     m_references;
+        InlineParser   m_inlines;
+        bool           m_titleFromLevel1 = false;
+    };
+
+    // ----------------------------------------------------------------------
+    // HTML
+
+    void AppendHtml(std::wstring& out, std::wstring_view text)
+    {
+        for (const wchar_t c : text)
         {
-            std::uint32_t result = 0;
-            for (unsigned shift = 0; shift < 24; shift += 8)
+            switch (c)
             {
-                const unsigned x = (a >> shift) & 0xFF;
-                const unsigned y = (b >> shift) & 0xFF;
-                result |= ((x * percent + y * (100 - percent)) / 100) << shift;
+            case L'&': out += L"&amp;"; break;
+            case L'<': out += L"&lt;"; break;
+            case L'>': out += L"&gt;"; break;
+            case L'"': out += L"&quot;"; break;
+            default:   out += c; break;
             }
-            return result;
+        }
+    }
+
+    /**
+     * @brief Writes an HTML fragment, the way GitHub and VS Code structure it.
+     */
+    class HtmlWriter : public Writer
+    {
+    public:
+        explicit HtmlWriter(const MarkdownHighlighter& highlight) : m_highlight(highlight) {}
+
+        std::wstring Finish()
+        {
+            return std::move(m_out);
         }
 
-        MarkdownStyle     m_style;
-        long              m_width;
-        MarkdownStats&    m_stats;
-        References        m_references;
-        InlineParser      m_inlines;
-        std::string       m_out;
-        std::string       m_marker;            ///< RTF of the list marker the next paragraph gets.
-        long              m_markerHang = 0;
-        bool              m_markerPending = false;
-        bool              m_inCell = false;
-        bool              m_titleFromLevel1 = false;
-        std::size_t       m_bodyStart = 0;     ///< Length of the RTF header; nothing written yet.
+        void Heading(int level, const Inlines& text) override
+        {
+            const std::wstring tag = L"h" + std::to_wstring(level);
+            // An id like GitHub's, so links to #sections work.
+            std::wstring id;
+            for (const wchar_t c : PlainText(text))
+            {
+                if (std::iswalnum(c) || c == L'-' || c == L'_')
+                {
+                    id += static_cast<wchar_t>(std::towlower(c));
+                }
+                else if (c == L' ')
+                {
+                    id += L'-';
+                }
+            }
+            m_out += L"<" + tag + L" id=\"";
+            AppendHtml(m_out, id);
+            m_out += L"\">";
+            EmitInlines(text);
+            m_out += L"</" + tag + L">\n";
+        }
+
+        void Paragraph(const Inlines& text) override
+        {
+            // Directly in an item of a tight list: without <p>, as in CommonMark.
+            const bool tight = !m_tight.empty() && m_tight.back();
+            m_out += tight ? L"" : L"<p>";
+            EmitInlines(text);
+            m_out += tight ? L"\n" : L"</p>\n";
+        }
+
+        void HtmlBlock(const Lines& raw, const Inlines&) override
+        {
+            for (const std::wstring& line : raw)
+            {
+                m_out += line;
+                m_out += L'\n';
+            }
+        }
+
+        void CodeBlock(const Lines& lines, std::wstring_view info) override
+        {
+            std::wstring code;
+            for (std::size_t i = 0; i < lines.size(); ++i)
+            {
+                if (i > 0)
+                {
+                    code += L'\n';
+                }
+                code += lines[i];
+            }
+            m_out += L"<pre><code";
+            if (!info.empty())
+            {
+                m_out += L" class=\"language-";
+                AppendHtml(m_out, info);
+                m_out += L"\"";
+            }
+            m_out += L">";
+            std::wstring highlighted = m_highlight ? m_highlight(code, info) : std::wstring();
+            if (highlighted.empty())
+            {
+                AppendHtml(m_out, code);
+            }
+            else
+            {
+                m_out += highlighted;
+            }
+            m_out += L"</code></pre>\n";
+        }
+
+        void Rule() override
+        {
+            m_out += L"<hr>\n";
+        }
+
+        void Table(const TableRows& rows, const std::vector<Align>& aligns) override
+        {
+            m_out += L"<table>\n";
+            for (std::size_t r = 0; r < rows.size(); ++r)
+            {
+                const wchar_t* cell = r == 0 ? L"th" : L"td";
+                m_out += r == 0 ? L"<thead>\n<tr>" : L"<tr>";
+                for (std::size_t c = 0; c < aligns.size(); ++c)
+                {
+                    m_out += L"<";
+                    m_out += cell;
+                    switch (aligns[c])
+                    {
+                    case Align::Left:   m_out += L" align=\"left\""; break;
+                    case Align::Center: m_out += L" align=\"center\""; break;
+                    case Align::Right:  m_out += L" align=\"right\""; break;
+                    default: break;
+                    }
+                    m_out += L">";
+                    if (c < rows[r].size())
+                    {
+                        EmitInlines(rows[r][c]);
+                    }
+                    m_out += L"</";
+                    m_out += cell;
+                    m_out += L">";
+                }
+                m_out += r == 0 ? L"</tr>\n</thead>\n<tbody>\n" : L"</tr>\n";
+            }
+            m_out += L"</tbody>\n</table>\n";
+        }
+
+        void BeginQuote() override
+        {
+            m_tight.push_back(false);
+            m_out += L"<blockquote>\n";
+        }
+
+        void EndQuote() override
+        {
+            m_tight.pop_back();
+            m_out += L"</blockquote>\n";
+        }
+
+        void BeginList(bool ordered, long start, wchar_t, bool tight) override
+        {
+            m_lists.push_back({ ordered, tight, false, m_out.size() });
+            if (ordered)
+            {
+                m_out += start == 1 ? L"<ol>\n" : L"<ol start=\"" + std::to_wstring(start) + L"\">\n";
+            }
+            else
+            {
+                m_out += L"<ul>\n";
+            }
+        }
+
+        void BeginItem(Task task) override
+        {
+            if (task == Task::None)
+            {
+                m_out += L"<li>";
+            }
+            else
+            {
+                if (!m_lists.back().tasks)
+                {
+                    // The list itself: GitHub drops its bullets for task lists.
+                    m_lists.back().tasks = true;
+                    const std::size_t open = m_lists.back().open;
+                    if (m_out.compare(open, 4, L"<ul>") == 0)
+                    {
+                        m_out.replace(open, 4, L"<ul class=\"contains-task-list\">");
+                    }
+                }
+                m_out += L"<li class=\"task-list-item\"><input type=\"checkbox\" disabled";
+                m_out += task == Task::Done ? L" checked> " : L"> ";
+            }
+            m_tight.push_back(m_lists.back().tight);
+        }
+
+        void EndItem() override
+        {
+            m_tight.pop_back();
+            m_out += L"</li>\n";
+        }
+
+        void EndList() override
+        {
+            m_out += m_lists.back().ordered ? L"</ol>\n" : L"</ul>\n";
+            m_lists.pop_back();
+        }
+
+    private:
+        void EmitInlines(const Inlines& items)
+        {
+            for (const Inline& item : items)
+            {
+                switch (item.kind)
+                {
+                case Inline::Kind::Text:
+                case Inline::Kind::Delimiter:
+                    AppendHtml(m_out, item.text);
+                    break;
+                case Inline::Kind::Html:
+                    m_out += item.text;
+                    break;
+                case Inline::Kind::Code:
+                    m_out += L"<code>";
+                    AppendHtml(m_out, item.text);
+                    m_out += L"</code>";
+                    break;
+                case Inline::Kind::Break:
+                    m_out += L"<br>\n";
+                    break;
+                case Inline::Kind::Strong:
+                    m_out += L"<strong>";
+                    EmitInlines(item.children);
+                    m_out += L"</strong>";
+                    break;
+                case Inline::Kind::Emphasis:
+                    m_out += L"<em>";
+                    EmitInlines(item.children);
+                    m_out += L"</em>";
+                    break;
+                case Inline::Kind::Strike:
+                    m_out += L"<del>";
+                    EmitInlines(item.children);
+                    m_out += L"</del>";
+                    break;
+                case Inline::Kind::Link:
+                    m_out += L"<a href=\"";
+                    AppendHtml(m_out, item.url);
+                    m_out += L"\">";
+                    EmitInlines(item.children);
+                    m_out += L"</a>";
+                    break;
+                case Inline::Kind::Image:
+                    m_out += L"<img src=\"";
+                    AppendHtml(m_out, item.url);
+                    m_out += L"\" alt=\"";
+                    AppendHtml(m_out, item.text);
+                    m_out += L"\">";
+                    break;
+                }
+            }
+        }
+
+        struct ListState
+        {
+            bool ordered = false;
+            bool tight = false;
+            bool tasks = false;
+            std::size_t open = 0;  ///< Where its <ul> or <ol> starts in the output.
+        };
+
+        const MarkdownHighlighter& m_highlight;
+        std::wstring               m_out;
+        std::vector<ListState>     m_lists;
+        std::vector<bool>          m_tight;  ///< Per open item or quote: paragraphs go without <p>.
     };
 }
 
-std::string MarkdownToRtf(std::wstring_view markdown, const MarkdownStyle& style, MarkdownStats* stats)
+std::wstring MarkdownToHtml(std::wstring_view markdown, const MarkdownHighlighter& highlight, MarkdownStats* stats)
 {
     MarkdownStats ignored;
-    Converter converter(style, stats != nullptr ? *stats : ignored);
-    return converter.Convert(markdown);
+    HtmlWriter writer(highlight);
+    Parser parser(writer, stats != nullptr ? *stats : ignored);
+    parser.Parse(markdown);
+    return writer.Finish();
 }
-

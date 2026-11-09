@@ -176,7 +176,7 @@
 #define IDC_TOOLBAR				1004
 #define IDC_CONTENT				1005
 #define IDC_CODE				1006
-#define IDC_MARKDOWN			1012
+#define IDC_WEB_PREVIEW			1012
 
 #ifndef IDC_STATIC
 #define IDC_STATIC				-1

@@ -69,10 +69,10 @@
     <ClInclude Include="RtfPreview.h">
       <Filter>Source Files</Filter>
     </ClInclude>
-    <ClInclude Include="MarkdownRtf.h">
+    <ClInclude Include="Markdown.h">
       <Filter>Source Files</Filter>
     </ClInclude>
-    <ClInclude Include="MarkdownView.h">
+    <ClInclude Include="WebPreview.h">
       <Filter>Source Files</Filter>
     </ClInclude>
     <ClInclude Include="Base64.h">
@@ -179,10 +179,10 @@
     <ClCompile Include="RtfPreview.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="MarkdownRtf.cpp">
+    <ClCompile Include="Markdown.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="MarkdownView.cpp">
+    <ClCompile Include="WebPreview.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Base64.cpp">
@@ -225,6 +225,9 @@
       <Filter>Build</Filter>
     </None>
     <None Include="Version.txt">
+      <Filter>Build</Filter>
+    </None>
+    <None Include="packages.config">
       <Filter>Build</Filter>
     </None>
     <None Include="Debug-Log.cmd">

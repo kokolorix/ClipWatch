@@ -8,8 +8,8 @@
  * - shows the clipboard content in a ContentWindow below a toolbar; a
  *   single text or code block (the clipboard text, one text file) goes to a
  *   CodeWindow (Scintilla) instead, below what else there is to show. If
- *   that block is Markdown and Format is on, a MarkdownView shows it
- *   rendered on the whole area instead; Format off shows the source,
+ *   that block is Markdown or HTML and Format is on, a WebPreview shows it
+ *   as a web page on the whole area instead; Format off shows the source,
  * - follows clipboard changes while "Monitor clipboard" is on and keeps
  *   its content while it is off; then its text can be edited, and switching
  *   monitoring on again asks whether to put the edited text on the clipboard,
@@ -97,7 +97,7 @@
 #include <vector>
 
 class CodeWindow;
-class MarkdownView;
+class WebPreview;
 class ContentWindow;
 
 /**
@@ -224,7 +224,7 @@ private:
     void CopySelection();
 
     /// @brief Puts @p text (or @p image) on the clipboard; see CopyText.
-    void CopyToClipboard(const std::wstring& text, const ClipboardImage& image, const std::string& rtf = {});
+    void CopyToClipboard(const std::wstring& text, const ClipboardImage& image, const std::wstring& html = {});
 
     /// @brief Opens the FilterWindow, or brings it to the front.
     void OpenFilter();
@@ -302,9 +302,9 @@ private:
     CodeWindow*     m_code = nullptr;            ///< Scintilla view; @c nullptr if it failed.
     HWND            m_filterWindow = nullptr;    ///< The XPath filter of this window; @c nullptr if closed.
     bool            m_codeShown = false;         ///< The CodeWindow shows a block.
-    HWND            m_markdownWindow = nullptr;
-    MarkdownView*   m_markdown = nullptr;        ///< Rendered Markdown; @c nullptr if RichEdit failed.
-    bool            m_markdownShown = false;     ///< The MarkdownView shows the hosted block instead of the CodeWindow.
+    HWND            m_previewWindow = nullptr;
+    WebPreview*     m_preview = nullptr;         ///< Markdown and HTML as a web page; @c nullptr if it could not be created.
+    bool            m_previewShown = false;      ///< The WebPreview shows the hosted block instead of the CodeWindow.
     HIMAGELIST      m_images = nullptr;          ///< Toolbar glyphs.
     HIMAGELIST      m_disabledImages = nullptr;  ///< Toolbar glyphs, greyed.
     int             m_number = 0;                ///< 1 for the first window, 2 for the next, ...

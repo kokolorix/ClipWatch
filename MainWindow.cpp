@@ -13,12 +13,11 @@
 #include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
-#include "MarkdownView.h"
 #include "SyntaxHighlighter.h"
 #include "Theme.h"
 #include "TrayIcon.h"
+#include "WebPreview.h"
 #include <objbase.h>
-#include <richedit.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -1222,12 +1221,13 @@ bool MainWindow::OnCreate()
                              L"GetLastError: " + std::to_wstring(GetLastError()));
     }
 
-    // Markdown rendered by RichEdit; without it, Markdown stays code.
-    m_markdownWindow = MarkdownView::Create(m_hwnd, IDC_MARKDOWN, hInst);
-    m_markdown = MarkdownView::From(m_markdownWindow);
-    if (m_markdown == nullptr)
+    // Markdown and HTML as a web page; without WebView2 they stay code.
+    m_previewWindow = WebPreview::Create(m_hwnd, IDC_WEB_PREVIEW, hInst);
+    m_preview = WebPreview::From(m_previewWindow);
+    if (m_preview == nullptr)
     {
-        LOG_MESSAGE(Warning, L"Markdown view could not be created");
+        LOG_DETAILED_MESSAGE(Warning, L"Web preview could not be created",
+                             L"GetLastError: " + std::to_wstring(GetLastError()));
     }
 
     ApplyTheme(false);
@@ -1421,9 +1421,9 @@ void MainWindow::ApplyTheme(bool switched)
     {
         m_code->ApplyTheme();
     }
-    if (m_markdown != nullptr)
+    if (m_preview != nullptr)
     {
-        m_markdown->ApplyTheme();
+        m_preview->ApplyTheme();
     }
     if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
     {
@@ -1511,11 +1511,11 @@ void MainWindow::LayoutChildren()
     const int width = client.right - client.left;
     const int height = std::max(0, static_cast<int>(client.bottom - client.top) - toolbarHeight);
 
-    // Rendered Markdown: the whole area, like a page in a browser.
-    if (m_markdownShown)
+    // Markdown and HTML as a web page: the whole area, like in a browser.
+    if (m_previewShown)
     {
         ShowWindow(m_contentWindow, SW_HIDE);
-        MoveWindow(m_markdownWindow, 0, toolbarHeight, width, height, TRUE);
+        MoveWindow(m_previewWindow, 0, toolbarHeight, width, height, TRUE);
         return;
     }
 
@@ -1561,11 +1561,14 @@ void MainWindow::UpdateCodePane()
     }
 
     const bool hosted = m_content->HasHostedBlock();
-    // Markdown with Format on: rendered instead of the source. Not while the
-    // source has edits, which the switch would drop.
-    const bool markdown = hosted && m_markdown != nullptr && m_formatting &&
-                          m_content->HostedLanguage() == Language::Markdown && !(m_codeShown && m_code->Edited());
-    const bool show = hosted && !markdown;
+    // Markdown and HTML with Format on: as a web page instead of the source.
+    // Not while the source has edits, which the switch would drop, nor
+    // without the WebView2 runtime.
+    const Language language = hosted ? m_content->HostedLanguage() : Language::None;
+    const bool page = hosted && m_preview != nullptr && m_preview->Available() && m_formatting &&
+                      (language == Language::Markdown || language == Language::Html) &&
+                      !(m_codeShown && m_code->Edited());
+    const bool show = hosted && !page;
     if (show)
     {
         m_code->SetContent(m_content->HostedText(), m_content->HostedLanguage(), m_content->HostedRuns());
@@ -1575,13 +1578,22 @@ void MainWindow::UpdateCodePane()
         m_code->Clear();
         m_codeHasSelection = false;
     }
-    if (markdown)
+    if (page)
     {
-        m_markdown->SetMarkdown(m_content->HostedText());
+        // A file's folder holds what its relative paths point to.
+        const std::filesystem::path file = m_files.paths.size() == 1 ? m_files.paths.front() : std::filesystem::path();
+        if (language == Language::Markdown)
+        {
+            m_preview->ShowMarkdown(m_content->HostedText(), file);
+        }
+        else
+        {
+            m_preview->ShowHtml(m_content->HostedText(), file);
+        }
     }
-    else if (m_markdown != nullptr)
+    else if (m_preview != nullptr)
     {
-        m_markdown->Clear();
+        m_preview->Clear();
     }
 
     const HWND focus = GetFocus();
@@ -1590,20 +1602,20 @@ void MainWindow::UpdateCodePane()
         m_codeShown = show;
         ShowWindow(m_codeWindow, show ? SW_SHOWNA : SW_HIDE);
     }
-    if (markdown != m_markdownShown)
+    if (page != m_previewShown)
     {
-        m_markdownShown = markdown;
-        ShowWindow(m_markdownWindow, markdown ? SW_SHOWNA : SW_HIDE);
+        m_previewShown = page;
+        ShowWindow(m_previewWindow, page ? SW_SHOWNA : SW_HIDE);
     }
     // The focus follows the text to the pane that shows it now.
     const bool focusHidden = (!show && m_code->Contains(focus)) ||
-                             (!markdown && m_markdown != nullptr && m_markdown->Contains(focus)) ||
-                             (markdown && focus == m_contentWindow);
+                             (!page && m_preview != nullptr && m_preview->Contains(focus)) ||
+                             (page && focus == m_contentWindow);
     if (focusHidden)
     {
-        if (markdown)
+        if (page)
         {
-            m_markdown->Focus();
+            m_preview->Focus();
         }
         else if (show)
         {
@@ -1675,7 +1687,7 @@ void MainWindow::UpdateFilterSource()
 
 bool MainWindow::ZoomTargetsImages() const
 {
-    return m_content != nullptr && !m_markdownShown && m_content->HasImages() &&
+    return m_content != nullptr && !m_previewShown && m_content->HasImages() &&
            (!m_codeShown || GetFocus() == m_contentWindow);
 }
 
@@ -1696,8 +1708,8 @@ void MainWindow::UpdateTitle()
 
 void MainWindow::SyncCommandState()
 {
-    const bool canCopy = m_hasSelection || (m_codeShown && m_codeHasSelection) ||
-                         (m_markdownShown && m_markdown->HasSelection());
+    // The page's selection is known only on asking: Copy stays enabled.
+    const bool canCopy = m_hasSelection || (m_codeShown && m_codeHasSelection) || m_previewShown;
     const bool canRotate = m_content != nullptr && m_content->HasImages();
     // Levels the shown text has; the others are greyed, but keep their state.
     const unsigned foldable = m_codeShown ? m_code->FoldableLevels() : 0u;
@@ -1773,11 +1785,11 @@ void MainWindow::SyncCommandState()
             reset = percent > 0 ? L"&Reset image zoom (" + std::to_wstring(percent) + L" %)\tCtrl+0"
                                 : std::wstring(L"&Reset image zoom (fit to width)\tCtrl+0");
         }
-        else if (m_markdownShown)
+        else if (m_previewShown)
         {
-            const int percent = m_markdown->ZoomPercent();
-            EnableMenuItem(menu, IDM_ZOOM_IN, MF_BYCOMMAND | (percent < MarkdownView::kMaxZoom ? MF_ENABLED : MF_GRAYED));
-            EnableMenuItem(menu, IDM_ZOOM_OUT, MF_BYCOMMAND | (percent > MarkdownView::kMinZoom ? MF_ENABLED : MF_GRAYED));
+            const int percent = m_preview->ZoomPercent();
+            EnableMenuItem(menu, IDM_ZOOM_IN, MF_BYCOMMAND | (percent < WebPreview::kMaxZoom ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(menu, IDM_ZOOM_OUT, MF_BYCOMMAND | (percent > WebPreview::kMinZoom ? MF_ENABLED : MF_GRAYED));
             EnableMenuItem(menu, IDM_ZOOM_RESET, MF_BYCOMMAND | (percent != 100 ? MF_ENABLED : MF_GRAYED));
             reset = L"&Reset zoom (" + std::to_wstring(percent) + L" %)\tCtrl+0";
         }
@@ -2008,13 +2020,21 @@ void MainWindow::CopySelection()
         return;
     }
 
-    // Rendered Markdown fills the window: from there, as text and as RTF.
-    if (m_markdownShown)
+    // The web page fills the window: from there, as text and as HTML. The
+    // page answers asynchronously; the window may be gone by then.
+    if (m_previewShown)
     {
-        if (m_markdown->HasSelection())
-        {
-            CopyToClipboard(m_markdown->SelectedText(), ClipboardImage(), m_markdown->SelectedRtf());
-        }
+        const HWND hwnd = m_hwnd;
+        m_preview->CopySelection(
+            [hwnd](std::wstring text, std::wstring html)
+            {
+                const auto found = std::find_if(s_windows.begin(), s_windows.end(),
+                                                [hwnd](const MainWindow* w) { return w->m_hwnd == hwnd; });
+                if (found != s_windows.end())
+                {
+                    (*found)->CopyToClipboard(text, ClipboardImage(), html);
+                }
+            });
         return;
     }
 
@@ -2038,9 +2058,9 @@ std::wstring MainWindow::SelectedTextOfPanes() const
     {
         return std::wstring();
     }
-    if (m_markdownShown)
+    if (m_previewShown)
     {
-        return m_markdown->SelectedText();
+        return std::wstring();  // the page's selection is only known asynchronously
     }
     const bool codeSelected = m_codeShown && m_code->HasSelection();
     const bool contentSelected = m_content->HasSelection();
@@ -2189,7 +2209,7 @@ void MainWindow::CopyText(HWND window, const std::wstring& text)
     }
 }
 
-void MainWindow::CopyToClipboard(const std::wstring& text, const ClipboardImage& image, const std::string& rtf)
+void MainWindow::CopyToClipboard(const std::wstring& text, const ClipboardImage& image, const std::wstring& html)
 {
     if (text.empty() && image.Empty())
     {
@@ -2200,7 +2220,7 @@ void MainWindow::CopyToClipboard(const std::wstring& text, const ClipboardImage&
     // not follow the change it is about to cause.
     SetMonitoring(false);
 
-    if (!SetClipboardContent(m_hwnd, text, &image, rtf))
+    if (!SetClipboardContent(m_hwnd, text, &image, html))
     {
         LOG_DETAILED_MESSAGE(Warning, L"Selection could not be copied", DescribeClipboardBlocker());
         MessageBeep(MB_ICONWARNING);
@@ -2628,10 +2648,10 @@ void MainWindow::OpenClipboardFilesFolder()
 void MainWindow::SelectAll()
 {
     // In the pane with the focus; the text, if it is all there is.
-    if (m_markdownShown)
+    if (m_previewShown)
     {
-        m_markdown->SelectAll();
-        m_markdown->Focus();
+        m_preview->SelectAll();
+        m_preview->Focus();
     }
     else if (m_codeShown && (m_code->Contains(GetFocus()) || !m_content->HasVisibleBlocks()))
     {
@@ -3242,10 +3262,10 @@ void MainWindow::OnCommand(int id)
             m_content->ZoomImages(id == IDM_ZOOM_RESET ? 0 : id == IDM_ZOOM_IN ? 1 : -1);
             break;
         }
-        // Not remembered either: Markdown starts at 100 %, like a new browser tab.
-        if (m_markdownShown)
+        // Not remembered either; kept for the next page, like in a browser.
+        if (m_previewShown)
         {
-            m_markdown->SetZoom(id == IDM_ZOOM_RESET ? 100 : m_markdown->ZoomPercent() + (id == IDM_ZOOM_IN ? 10 : -10));
+            m_preview->SetZoom(id == IDM_ZOOM_RESET ? 100 : m_preview->ZoomPercent() + (id == IDM_ZOOM_IN ? 10 : -10));
             break;
         }
         // The CodeWindow reports the change back (WM_CODE_ZOOM_CHANGED), as for Ctrl+wheel.
@@ -3433,15 +3453,6 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_NOTIFY:
     {
         const auto* header = reinterpret_cast<const NMHDR*>(lParam);
-        if (m_markdown != nullptr && header->hwndFrom == m_markdownWindow)
-        {
-            if (header->code == EN_SELCHANGE)
-            {
-                SyncCommandState();
-            }
-            m_markdown->HandleNotify(header);
-            return 0;
-        }
         if (header->hwndFrom == m_toolbar && header->code == NM_RCLICK && m_images != nullptr)
         {
             // The labels can be switched where they are.
@@ -3531,6 +3542,18 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_CODE_TAB_WIDTH_CHANGED:
         // Chosen in the status bar; the CodeWindow has it already.
         SetTabWidth(static_cast<int>(wParam));
+        return 0;
+
+    case WM_WEB_PREVIEW_CHANGED:
+        // Without the WebView2 runtime the source is shown instead.
+        if (m_previewShown && m_preview != nullptr && !m_preview->Available())
+        {
+            UpdateCodePane();
+        }
+        else
+        {
+            SyncCommandState();
+        }
         return 0;
 
     case WM_CODE_ZOOM_CHANGED:

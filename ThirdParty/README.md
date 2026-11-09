@@ -6,6 +6,7 @@
 | Lexilla | 5.5.4 (Tag `rel-5-5-4`) | [github.com/ScintillaOrg/lexilla](https://github.com/ScintillaOrg/lexilla) | `lexilla/License.txt` (HPND) |
 | lunasvg | 3.5.0 (Tag `v3.5.0`) | [github.com/sammycage/lunasvg](https://github.com/sammycage/lunasvg) | `lunasvg/License.txt` (MIT) |
 | plutovg | 1.3.1 (Submodul von lunasvg `v3.5.0`) | [github.com/sammycage/plutovg](https://github.com/sammycage/plutovg) | `lunasvg/plutovg/License.txt` (MIT), Rasterizer aus FreeType: `lunasvg/plutovg/source/FTL.TXT` |
+| WebView2 SDK (NuGet, **nicht** im Repository) | 1.0.4258.31 | [nuget.org/packages/Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2), über `packages.config` | BSD-3-Clause (`LICENSE.txt` im Paket) |
 | SaxonC-HE (optional, **nicht** im Repository) | 13.1.1 | [saxonica.com/download/c.xml](https://www.saxonica.com/download/c.xml), Datei `SaxonCHE-windows-x86_64-13-1-1.zip` | MPL 2.0, `saxonc/notices/LICENSE.txt` |
 
 Alle werden unverändert aus dem Quellcode als **statische Bibliotheken**
@@ -18,6 +19,12 @@ lunasvg und plutovg baut `LunaSvg.vcxproj` zusammen in eine statische
 Bibliothek (`LUNASVG_BUILD_STATIC`, `PLUTOVG_BUILD_STATIC`; die `.c`-Dateien
 von plutovg als C11). `SvgPreview.cpp` rendert damit SVG-Dateien und -Text.
 lunasvg lädt beim ersten Text-Element die Schriften aus `C:\Windows\Fonts`.
+
+Das WebView2-SDK stellt Visual Studio beim Bauen aus NuGet nach `packages/`
+wieder her. `ClipWatch.vcxproj` setzt `WebView2LoaderPreference` auf `Static`:
+der Loader (`WebView2LoaderStatic.lib`) wird in `ClipWatch.exe` gelinkt, es
+braucht keine `WebView2Loader.dll` daneben. Die Runtime selbst (Edge WebView2)
+gehört zu Windows 10 und 11; `WebPreview.cpp` zeigt damit Markdown und HTML.
 
 ## Enthalten
 

@@ -32,6 +32,8 @@
     <ProjectGuid>{ee23803e-110c-4f40-aa51-a402384f3abc}</ProjectGuid>
     <RootNamespace>ClipWatch</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <!-- WebView2 loader linked into the executable: no WebView2Loader.dll next to it. -->
+    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -360,11 +362,11 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="RtfPreview.h">
       <DependentUpon>RtfPreview.cpp</DependentUpon>
     </ClInclude>
-    <ClInclude Include="MarkdownRtf.h">
-      <DependentUpon>MarkdownRtf.cpp</DependentUpon>
+    <ClInclude Include="Markdown.h">
+      <DependentUpon>Markdown.cpp</DependentUpon>
     </ClInclude>
-    <ClInclude Include="MarkdownView.h">
-      <DependentUpon>MarkdownView.cpp</DependentUpon>
+    <ClInclude Include="WebPreview.h">
+      <DependentUpon>WebPreview.cpp</DependentUpon>
     </ClInclude>
     <ClInclude Include="pch.h">
       <DependentUpon>pch.cpp</DependentUpon>
@@ -406,8 +408,8 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="PdfPreview.cpp" />
     <ClCompile Include="SvgPreview.cpp" />
     <ClCompile Include="RtfPreview.cpp" />
-    <ClCompile Include="MarkdownRtf.cpp" />
-    <ClCompile Include="MarkdownView.cpp" />
+    <ClCompile Include="Markdown.cpp" />
+    <ClCompile Include="WebPreview.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
     <ClCompile Include="XPathEngine.cpp" />
@@ -438,6 +440,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <None Include="Debug-Log.ps1" />
     <None Include="Tools\GenerateVersion.ps1" />
     <None Include="Version.txt" />
+    <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="ThirdParty\Lexilla.vcxproj">
@@ -467,5 +470,13 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <Message Importance="high" Condition="'$(SaxonCEnabled)'!='true'" Text="XPath filter: without engine (no SaxonC-HE SDK in $(SaxonCDir) or not x64)" />
   </Target>
   <ImportGroup Label="ExtensionTargets">
+    <Import Project="packages\Microsoft.Web.WebView2.1.0.4258.31\build\native\Microsoft.Web.WebView2.targets" Condition="Exists('packages\Microsoft.Web.WebView2.1.0.4258.31\build\native\Microsoft.Web.WebView2.targets')" />
   </ImportGroup>
+  <!-- The WebView2 SDK comes from NuGet (packages.config); Visual Studio restores it on build. -->
+  <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
+    </PropertyGroup>
+    <Error Condition="!Exists('packages\Microsoft.Web.WebView2.1.0.4258.31\build\native\Microsoft.Web.WebView2.targets')" Text="$([System.String]::Format('$(ErrorText)', 'packages\Microsoft.Web.WebView2.1.0.4258.31\build\native\Microsoft.Web.WebView2.targets'))" />
+  </Target>
 </Project>

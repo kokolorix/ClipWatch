@@ -59,16 +59,19 @@ installer. You run one EXE.
   a browser's source view) is shown as the picture above its source.
   **Ctrl+Shift+F** shows the text alone; **Save clipboard to file** offers an
   `.svg` file.
-- **Markdown:** clipboard text detected as Markdown (or set to Markdown in the
-  **Language** menu) is shown rendered on the whole window, like a page in a
-  browser: headings, emphasis, code spans and blocks, quotes, nested and task
-  lists, tables with alignment, links, rules and a YAML front matter, in the
-  theme's colours. The text can be selected and copied; **Copy** puts it on the
-  clipboard as plain text and as RTF, so Word or Outlook keep the formatting.
+- **Markdown and HTML:** clipboard text detected as Markdown or HTML (or set
+  to it in the **Language** menu) is shown as a web page on the whole window,
+  with WebView2, the Edge engine built into Windows. Markdown (CommonMark with
+  GitHub's tables, task lists, strikethrough and autolinks) looks as on
+  GitHub, in the theme's colours: images, HTML blocks such as a centred logo,
+  badges and code blocks highlighted like in the code view. HTML is shown as
+  it is, on white like in a browser. Scripts do not run, frames and forms are
+  not loaded. The text can be selected and copied; **Copy** puts it on the
+  clipboard as plain text and as HTML, so Word or Outlook keep the formatting.
   Links open in the browser, **Ctrl+wheel** and **Ctrl++ / Ctrl+-** zoom.
-  It is laid out by the RichEdit control built into Windows.
-  **Ctrl+Shift+F** shows the source in the code view; **Save clipboard to
-  file** offers an `.md` file.
+  **Ctrl+Shift+F** shows the source in the code view, as it does when the
+  WebView2 runtime is missing; **Save clipboard to file** offers an `.md` or
+  `.html` file.
 - **String literals and XML elements:** **Select string/element content**
   (Ctrl+Shift+A, again for the quotes too) and **Copy string/element content**
   (Ctrl+Shift+C), also in the text view's context menu, take the string the
@@ -114,8 +117,10 @@ installer. You run one EXE.
   - SVG files show the rendered picture (with [lunasvg](https://github.com/sammycage/lunasvg),
     on white, at the document's size), its size and viewBox, and the source
     below it.
-  - A single Markdown file (`.md`, `.markdown` ..., or text detected as
-    Markdown) is shown rendered like Markdown on the clipboard.
+  - A single Markdown or HTML file (`.md`, `.markdown`, `.html`, `.htm` ...,
+    or text detected as such) is shown as a web page like on the clipboard;
+    images with relative paths come from the file's folder. Links to other
+    files open them in their program.
   - Text files are detected by their content (BOM, UTF-16 and UTF-8 heuristics)
     and shown with their encoding and line endings.
   - Other files show their type, associated program, MIME type, version
@@ -204,7 +209,7 @@ installer. You run one EXE.
 | Ctrl+C, Ctrl+Ins | Copy selection |
 | Ctrl+A | Select all |
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
-| Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image; Markdown rendered |
+| Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image; Markdown and HTML as a web page |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |
@@ -240,7 +245,9 @@ git clone https://github.com/kokolorix/ClipWatch.git
 2. Choose the configuration (Debug/Release) and the platform (x64, ARM64 or
    Win32).
 3. Build. Scintilla, Lexilla and lunasvg are built first as static libraries,
-   from the sources in `ThirdParty/`, and linked into `ClipWatch.exe`.
+   from the sources in `ThirdParty/`, and linked into `ClipWatch.exe`. The
+   WebView2 SDK comes from NuGet (`packages.config`, restored by Visual Studio
+   into `packages/`); its loader is linked statically.
 
 The output is a single, self-contained `ClipWatch.exe`.
 
@@ -296,7 +303,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath filter window; XPath 3.1 with SaxonC-HE on a worker thread |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `MarkdownRtf.*`, `MarkdownView.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown, Base64 |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 and lunasvg 3.5.0 (sources, licenses, projects) |
