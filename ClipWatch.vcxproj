@@ -360,6 +360,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="RtfPreview.h">
       <DependentUpon>RtfPreview.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="MarkdownPreview.h">
+      <DependentUpon>MarkdownPreview.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="pch.h">
       <DependentUpon>pch.cpp</DependentUpon>
     </ClInclude>
@@ -400,6 +403,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="PdfPreview.cpp" />
     <ClCompile Include="SvgPreview.cpp" />
     <ClCompile Include="RtfPreview.cpp" />
+    <ClCompile Include="MarkdownPreview.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
     <ClCompile Include="XPathEngine.cpp" />

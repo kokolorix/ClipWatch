@@ -2597,16 +2597,29 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
         m_textData = std::make_shared<const TextData>(std::move(found));
     }
 
+    // Markdown: rendered, with the text below for the code pane. Before the
+    // rich text, which editors such as Visual Studio put there for Markdown
+    // as highlighted source.
+    if (!m_textData)
+    {
+        if (TextData found = MarkdownFromText(m_clipboardText); !found.Empty())
+        {
+            LOG_DETAILED_MESSAGE(Info, L"Clipboard text is Markdown",
+                                 std::to_wstring(m_clipboardText.size()) + L" characters");
+            m_textData = std::make_shared<const TextData>(std::move(found));
+        }
+    }
+
     // Rich text (Word, WordPad, Outlook): its pages. Not for code, which
     // Visual Studio and other editors put on the clipboard as RTF too, nor
     // for CSV, as Excel copies cells: the code view and the table show these
-    // better. Markdown detection may hit ordinary prose, so it counts as text.
+    // better.
     if (!m_textData)
     {
         if (std::vector<std::uint8_t> rtf = GetClipboardRtf(); !rtf.empty())
         {
             const Language language = DetectLanguage(m_clipboardText);
-            if (language == Language::None || language == Language::Markdown)
+            if (language == Language::None)
             {
                 if (TextData found = RtfFromClipboard(std::move(rtf), m_clipboardText); !found.Empty())
                 {

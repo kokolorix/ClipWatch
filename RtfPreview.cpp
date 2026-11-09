@@ -9,6 +9,7 @@
 #include "Log.h"
 #include <richedit.h>
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <optional>
@@ -193,8 +194,11 @@ namespace
      * @param size   Size of the page in pixels.
      * @param first  First character of the page.
      * @param[out] next First character of the next page.
+     * @param trim   Cut the picture off this many pixels below its last
+     *               row that is not white; -1 keeps the whole page.
      */
-    ClipboardImage DrawPage(HWND edit, FORMATRANGE& range, HDC screen, SIZE size, LONG first, LONG& next)
+    ClipboardImage DrawPage(HWND edit, FORMATRANGE& range, HDC screen, SIZE size, LONG first, LONG& next,
+                            int trim = -1)
     {
         next = first;
         BITMAPINFO info{};
@@ -239,13 +243,74 @@ namespace
         {
             pixel[i * 4 + 3] = 0xFF;
         }
+        int height = static_cast<int>(size.cy);
+        if (trim >= 0)
+        {
+            const auto* row = reinterpret_cast<const std::uint32_t*>(bits);
+            int used = height;
+            while (used > 0 &&
+                   std::all_of(row + static_cast<std::size_t>(used - 1) * size.cx,
+                               row + static_cast<std::size_t>(used) * size.cx,
+                               [](std::uint32_t value) { return (value & 0xFFFFFF) == 0xFFFFFF; }))
+            {
+                --used;
+            }
+            height = std::max(1, std::min(height, used + trim));
+        }
         ClipboardImage image =
-            ClipboardImage::FromPremultipliedBgra(pixel, size.cx, size.cy, size.cx * 4, RGB(255, 255, 255));
+            ClipboardImage::FromPremultipliedBgra(pixel, size.cx, height, size.cx * 4, RGB(255, 255, 255));
 
         SelectObject(dc, previous);
         DeleteDC(dc);
         DeleteObject(bitmap);
         return image;
+    }
+
+    /**
+     * @brief Creates the hidden RichEdit window and reads the document into it.
+     *
+     * @param rtf          The document.
+     * @param[out] edit    Receives the window.
+     * @param[out] preview Receives a note if it fails.
+     * @return The length of the text in characters, -1 on failure.
+     */
+    LONG LoadDocument(std::span<const std::uint8_t> rtf, EditWindow& edit, PdfPreview& preview)
+    {
+        // Loaded once and kept: the class stays registered for the process.
+        static const HMODULE library = LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (library != nullptr)
+        {
+            edit.hwnd = CreateWindowExW(0, MSFTEDIT_CLASS, L"", WS_POPUP | ES_MULTILINE, 0, 0, 0, 0, nullptr,
+                                        nullptr, nullptr, nullptr);
+        }
+        if (edit.hwnd == nullptr)
+        {
+            LOG_DETAILED_MESSAGE(Warning, L"RichEdit control not available",
+                                 L"GetLastError: " + std::to_wstring(GetLastError()));
+            preview.blocks.push_back(ContentBlock::MakeText(
+                ContentBlock::Style::Note, L"No preview: the RichEdit control (Msftedit.dll) is not available."));
+            return -1;
+        }
+        SendMessageW(edit.hwnd, EM_EXLIMITTEXT, 0, 0x7FFFFFFE);
+
+        StreamSource source{ rtf };
+        EDITSTREAM stream{};
+        stream.dwCookie = reinterpret_cast<DWORD_PTR>(&source);
+        stream.pfnCallback = ReadStream;
+        SendMessageW(edit.hwnd, EM_STREAMIN, SF_RTF, reinterpret_cast<LPARAM>(&stream));
+        if (stream.dwError != 0)
+        {
+            LOG_DETAILED_MESSAGE(Warning, L"RichEdit could not read the RTF",
+                                 L"error " + std::to_wstring(stream.dwError));
+            preview.blocks.push_back(ContentBlock::MakeText(
+                ContentBlock::Style::Note,
+                std::format(L"No preview: the RTF could not be read (error 0x{:08X}).", stream.dwError)));
+            return -1;
+        }
+
+        GETTEXTLENGTHEX lengthQuery{ GTL_NUMCHARS | GTL_PRECISE, 1200 };
+        return static_cast<LONG>(
+            SendMessageW(edit.hwnd, EM_GETTEXTLENGTHEX, reinterpret_cast<WPARAM>(&lengthQuery), 0));
     }
 }
 
@@ -263,39 +328,12 @@ PdfPreview RenderRtfPreview(std::span<const std::uint8_t> rtf, unsigned maxPages
         Add(preview.properties, L"Written by", generator);
     }
 
-    // Loaded once and kept: the class stays registered for the process.
-    static const HMODULE library = LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     EditWindow edit;
-    if (library != nullptr)
+    const LONG length = LoadDocument(rtf, edit, preview);
+    if (length < 0)
     {
-        edit.hwnd = CreateWindowExW(0, MSFTEDIT_CLASS, L"", WS_POPUP | ES_MULTILINE, 0, 0, 0, 0, nullptr, nullptr,
-                                    nullptr, nullptr);
-    }
-    if (edit.hwnd == nullptr)
-    {
-        LOG_DETAILED_MESSAGE(Warning, L"RichEdit control not available", L"GetLastError: " + std::to_wstring(GetLastError()));
-        preview.blocks.push_back(ContentBlock::MakeText(
-            ContentBlock::Style::Note, L"No preview: the RichEdit control (Msftedit.dll) is not available."));
         return preview;
     }
-    SendMessageW(edit.hwnd, EM_EXLIMITTEXT, 0, 0x7FFFFFFE);
-
-    StreamSource source{ rtf };
-    EDITSTREAM stream{};
-    stream.dwCookie = reinterpret_cast<DWORD_PTR>(&source);
-    stream.pfnCallback = ReadStream;
-    SendMessageW(edit.hwnd, EM_STREAMIN, SF_RTF, reinterpret_cast<LPARAM>(&stream));
-    if (stream.dwError != 0)
-    {
-        LOG_DETAILED_MESSAGE(Warning, L"RichEdit could not read the RTF", L"error " + std::to_wstring(stream.dwError));
-        preview.blocks.push_back(ContentBlock::MakeText(
-            ContentBlock::Style::Note, std::format(L"No preview: the RTF could not be read (error 0x{:08X}).", stream.dwError)));
-        return preview;
-    }
-
-    GETTEXTLENGTHEX lengthQuery{ GTL_NUMCHARS | GTL_PRECISE, 1200 };
-    const LONG length =
-        static_cast<LONG>(SendMessageW(edit.hwnd, EM_GETTEXTLENGTHEX, reinterpret_cast<WPARAM>(&lengthQuery), 0));
 
     const PageSetup page = ReadPageSetup(text);
     Add(preview.properties, L"Page size",
@@ -389,6 +427,76 @@ PdfPreview RenderRtfPreview(std::span<const std::uint8_t> rtf, unsigned maxPages
             ContentBlock::Style::Note,
             std::format(L"{}{} more page{} not shown (View > Page preview).", counted ? L"" : L"At least ", rest,
                         rest == 1 ? L"" : L"s")));
+    }
+    return preview;
+}
+
+PdfPreview RenderRtfContinuous(std::span<const std::uint8_t> rtf, long width, long margin, std::stop_token stop)
+{
+    // Pictures of at most this height; a longer text continues in the next.
+    constexpr int kStripPixels = 4000;
+    constexpr unsigned kMaxStrips = 25;
+
+    PdfPreview preview;
+    EditWindow edit;
+    const LONG length = LoadDocument(rtf, edit, preview);
+    if (length < 0)
+    {
+        return preview;
+    }
+    ScreenDc screen;
+    if (screen.hdc == nullptr)
+    {
+        return preview;
+    }
+    const int dpiX = GetDeviceCaps(screen.hdc, LOGPIXELSX);
+    const int dpiY = GetDeviceCaps(screen.hdc, LOGPIXELSY);
+    const long strip = MulDiv(kStripPixels, kTwipsPerInch, dpiY);
+    const int marginPixels = MulDiv(margin, dpiY, kTwipsPerInch);
+
+    const auto textLeft = [length](LONG position) { return length - position > 1; };
+    LONG position = 0;
+    bool truncated = false;
+    while (textLeft(position) || preview.blocks.empty())
+    {
+        if (stop.stop_requested())
+        {
+            break;
+        }
+        if (preview.blocks.size() >= kMaxStrips)
+        {
+            truncated = true;
+            break;
+        }
+        // The margin above the first picture only, so the pictures join up.
+        const long top = preview.blocks.empty() ? margin : 0;
+        FORMATRANGE range{};
+        range.rcPage = RECT{ 0, 0, width, top + strip + margin };
+        range.rc = RECT{ margin, top, width - margin, top + strip };
+        const SIZE size{ MulDiv(width, dpiX, kTwipsPerInch), MulDiv(range.rcPage.bottom, dpiY, kTwipsPerInch) };
+
+        LONG next = position;
+        ClipboardImage image = DrawPage(edit.hwnd, range, screen.hdc, size, position, next, marginPixels);
+        if (image.Empty())
+        {
+            preview.blocks.push_back(
+                ContentBlock::MakeText(ContentBlock::Style::Note, L"The text could not be drawn."));
+            break;
+        }
+        preview.blocks.push_back(ContentBlock::MakeImage(std::move(image)));
+        if (next <= position)
+        {
+            truncated = textLeft(next);  // no progress: something taller than a picture
+            break;
+        }
+        position = next;
+    }
+    SendMessageW(edit.hwnd, EM_FORMATRANGE, FALSE, 0);  // frees RichEdit's cached layout
+
+    if (truncated)
+    {
+        preview.blocks.push_back(
+            ContentBlock::MakeText(ContentBlock::Style::Note, L"The rest of the text is not shown."));
     }
     return preview;
 }
