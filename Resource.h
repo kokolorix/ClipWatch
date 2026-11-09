@@ -25,6 +25,9 @@
 #define IDM_COPY				32776
 #define IDM_SELECT_ALL			32777
 #define IDM_WEB_PAGES			32865
+#define IDM_WEB_BACK			32866
+#define IDM_WEB_FORWARD			32867
+#define IDM_WEB_RELOAD			32868
 #define IDM_MONITOR				32778
 
 // Language menu, in the order of the Language enumeration in
@@ -189,7 +192,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32866
+#define _APS_NEXT_COMMAND_VALUE		32869
 #define _APS_NEXT_CONTROL_VALUE		1013
 #define _APS_NEXT_SYMED_VALUE		110
 #endif

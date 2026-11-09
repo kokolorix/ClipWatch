@@ -38,6 +38,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /// @brief Posted to the parent when the state or the zoom of the view changed; wParam is the view's window.
 constexpr UINT WM_WEB_PREVIEW_CHANGED = WM_APP + 24;
@@ -123,6 +124,19 @@ public:
     /// @brief Sets the zoom, clamped to kMinZoom ... kMaxZoom.
     void SetZoom(int percent);
 
+    /**
+     * @brief Back and forward within what was reached from the content
+     *        shown: links followed, anchors jumped to. A new clipboard
+     *        content starts a new history, so Back never leads to old content.
+     */
+    [[nodiscard]] bool CanGoBack() const noexcept { return m_position > 0; }
+    [[nodiscard]] bool CanGoForward() const noexcept { return m_position + 1 < m_trail.size(); }
+    void GoBack() const;
+    void GoForward() const;
+
+    /// @brief Loads the page anew; a web page from the web, Markdown and HTML with their images.
+    void Reload();
+
     static constexpr int kMinZoom = 25;
     static constexpr int kMaxZoom = 500;
 
@@ -147,7 +161,6 @@ private:
     void Fail(const wchar_t* what, long hr);
     void Release();
     void Navigate();
-    void Reload();
     void ApplyColours() const;
     void Resize() const;
     void Notify() const;
@@ -173,4 +186,6 @@ private:
     unsigned                 m_generation = 0;   ///< Counts pages, so a new page is a new URL.
     int                      m_zoom = 100;       ///< Zoom to apply once the runtime is ready.
     int                      m_restarts = 0;     ///< Browser processes that ended unexpectedly.
+    std::vector<std::wstring> m_trail;           ///< Addresses visited since the content was shown.
+    std::size_t              m_position = 0;     ///< The one shown, in m_trail.
 };

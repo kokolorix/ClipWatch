@@ -52,6 +52,9 @@ namespace
     /// Window class name of the main window.
     constexpr wchar_t kClassName[] = L"CLIPWATCH";
 
+    /// Command id of the separator after the web navigation buttons, so it can be hidden with them.
+    constexpr int kWebSeparator = 0x7F00;
+
     /**
      * @brief The web address the text consists of: http or https, one line,
      *        no spaces; surrounding white space is ignored.
@@ -794,7 +797,10 @@ namespace
         kImageWrap = 4,
         kImageFind = 5,
         kImageRotate = 6,
-        kImageFoldLevel1 = 7  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageBack = 7,
+        kImageForward = 8,
+        kImageReload = 9,
+        kImageFoldLevel1 = 10  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -830,6 +836,9 @@ namespace
             L'\xE751',  // ReturnKey: word wrap
             L'\xE721',  // Search: find
             L'\xE7AD',  // Rotate: rotate image right
+            L'\xE72B',  // Back
+            L'\xE72A',  // Forward
+            L'\xE72C',  // Refresh
         };
 
         const int size = MulDiv(16, static_cast<int>(dpi), 96);
@@ -955,6 +964,9 @@ namespace
         case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, Base64 and rich text as pages or image (Ctrl+Shift+F)";
         case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         case IDM_FIND:       return L"Find in the text (Ctrl+F)";
+        case IDM_WEB_BACK:    return L"Back to the previous page (Alt+Left)";
+        case IDM_WEB_FORWARD: return L"Forward to the next page (Alt+Right)";
+        case IDM_WEB_RELOAD:  return L"Load the page anew (F5)";
         case IDM_ROTATE_RIGHT: return L"Rotate the image 90\u00B0 clockwise (Ctrl+R; Ctrl+Shift+R: counter-clockwise)";
         case IDM_FOLD_LEVEL_1: return L"Fold the outermost blocks (Alt+1); pressed: folded";
         case IDM_FOLD_LEVEL_2: return L"Fold the blocks at depth 2 (Alt+2); pressed: folded";
@@ -1369,6 +1381,11 @@ void MainWindow::CreateToolbar()
         button(image(kImageMonitor), IDM_MONITOR, TBSTATE_ENABLED | TBSTATE_CHECKED,
                BTNS_CHECK | BTNS_AUTOSIZE, L"Monitor clipboard"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
+        // Shown only with the web page view (SyncCommandState).
+        button(image(kImageBack), IDM_WEB_BACK, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Back"),
+        button(image(kImageForward), IDM_WEB_FORWARD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Forward"),
+        button(image(kImageReload), IDM_WEB_RELOAD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Reload"),
+        button(0, kWebSeparator, TBSTATE_HIDDEN, BTNS_SEP, nullptr),
         button(image(kImageNewWindow), IDM_NEW_WINDOW, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE,
                L"New window"),
         button(image(kImageCopy), IDM_COPY, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Copy"),
@@ -1742,6 +1759,8 @@ void MainWindow::SyncCommandState()
     // The page's selection is known only on asking: Copy stays enabled.
     const bool canCopy = m_hasSelection || (m_codeShown && m_codeHasSelection) || m_previewShown;
     const bool canRotate = m_content != nullptr && m_content->HasImages();
+    const bool canGoBack = m_previewShown && m_preview->CanGoBack();
+    const bool canGoForward = m_previewShown && m_preview->CanGoForward();
     // Levels the shown text has; the others are greyed, but keep their state.
     const unsigned foldable = m_codeShown ? m_code->FoldableLevels() : 0u;
 
@@ -1751,6 +1770,18 @@ void MainWindow::SyncCommandState()
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_COPY, MAKELPARAM(canCopy ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_FIND, MAKELPARAM(m_codeShown ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_ROTATE_RIGHT, MAKELPARAM(canRotate ? TRUE : FALSE, 0));
+        // Navigation only while a web page is shown; hidden, not greyed, otherwise.
+        for (const int command : { IDM_WEB_BACK, IDM_WEB_FORWARD, IDM_WEB_RELOAD, kWebSeparator })
+        {
+            const bool hidden = SendMessageW(m_toolbar, TB_ISBUTTONHIDDEN, command, 0) != 0;
+            if (hidden == m_previewShown)
+            {
+                SendMessageW(m_toolbar, TB_HIDEBUTTON, command, MAKELPARAM(m_previewShown ? FALSE : TRUE, 0));
+            }
+        }
+        SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_WEB_BACK, MAKELPARAM(canGoBack ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_WEB_FORWARD, MAKELPARAM(canGoForward ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_WEB_RELOAD, MAKELPARAM(m_previewShown ? TRUE : FALSE, 0));
         for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
         {
             const unsigned bit = 1u << level;
@@ -1768,6 +1799,9 @@ void MainWindow::SyncCommandState()
         CheckMenuItem(menu, IDM_MONITOR, MF_BYCOMMAND | (m_monitoring ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_FORMAT, MF_BYCOMMAND | (m_formatting ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_WEB_PAGES, MF_BYCOMMAND | (m_webPages ? MF_CHECKED : MF_UNCHECKED));
+        EnableMenuItem(menu, IDM_WEB_BACK, MF_BYCOMMAND | (canGoBack ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, IDM_WEB_FORWARD, MF_BYCOMMAND | (canGoForward ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, IDM_WEB_RELOAD, MF_BYCOMMAND | (m_previewShown ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, IDM_WEB_PAGES,
                        MF_BYCOMMAND | (m_preview != nullptr && m_preview->Available() ? MF_ENABLED : MF_GRAYED));
         CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
@@ -3022,6 +3056,24 @@ void MainWindow::OnCommand(int id)
         LOG_MESSAGE(Debug, m_webPages ? L"Web page preview on" : L"Web page preview off");
         RememberViewSettings();
         UpdateCodePane();
+        break;
+    case IDM_WEB_BACK:
+        if (m_previewShown)
+        {
+            m_preview->GoBack();
+        }
+        break;
+    case IDM_WEB_FORWARD:
+        if (m_previewShown)
+        {
+            m_preview->GoForward();
+        }
+        break;
+    case IDM_WEB_RELOAD:
+        if (m_previewShown)
+        {
+            m_preview->Reload();
+        }
         break;
     case IDM_WORD_WRAP:
         m_wordWrap = !m_wordWrap;

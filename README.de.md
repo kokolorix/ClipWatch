@@ -82,6 +82,11 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Berechtigungen wie Kamera oder Standort, und Links, die ein neues Fenster
   öffnen, gehen an den Standardbrowser. Die Option ist anfangs aus, weil das
   Laden die Seite kontaktiert; sie wird gespeichert.
+- **In Webseiten navigieren:** Solange eine Seite angezeigt wird (Markdown,
+  HTML oder eine Webadresse), zeigt die Toolbar **Back**, **Forward** und
+  **Reload**, ebenso **View > Navigate web page** und in der Seite **Alt+Links**,
+  **Alt+Rechts** und **F5**. Der Verlauf beginnt mit jedem neuen Inhalt der
+  Zwischenablage neu; Back führt also nie zu einem früheren.
 - **String-Literale und XML-Elemente:** **Select string/element content**
   (Ctrl+Shift+A, nochmals für die Anführungszeichen dazu) und **Copy
   string/element content** (Ctrl+Shift+C), auch im Kontextmenü der
@@ -233,6 +238,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
 | Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild; Markdown und HTML als Webseite |
 | Ctrl+Shift+W | Webadressen als Seite zeigen (ein/aus) |
+| Alt+Links / Alt+Rechts / F5 | Zurück, vor, neu laden in der Webseiten-Ansicht |
 | Ctrl+Shift+A / Ctrl+Shift+C | Inhalt von String oder XML-Element auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |

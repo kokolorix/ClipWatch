@@ -536,6 +536,8 @@ void WebPreview::Show(std::wstring_view source, bool markdown, const std::filesy
     const std::wstring name =
         !file.empty() ? file.filename().wstring() : (markdown ? L"clipboard.md" : L"clipboard.html");
     m_documentPath = L"/" + name;
+    m_trail.clear();
+    m_position = 0;
     ++m_generation;
     Render();
 
@@ -562,6 +564,8 @@ void WebPreview::ShowWebPage(std::wstring_view url)
     m_folder.clear();
     m_document.clear();
     m_documentPath.clear();
+    m_trail.clear();
+    m_position = 0;
     ++m_generation;
     LOG_DETAILED_MESSAGE(Info, L"Web page preview", m_source);
 
@@ -583,6 +587,8 @@ void WebPreview::Clear()
         return;
     }
     m_web = false;
+    m_trail.clear();
+    m_position = 0;
     m_source.clear();
     m_document.clear();
     m_documentPath.clear();
@@ -821,6 +827,29 @@ void WebPreview::OnController(void* created)
                 {
                     return S_OK;
                 }
+                // A browser's navigation keys; WebView2's own are off with its other keys.
+                const bool alt = kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN && GetKeyState(VK_CONTROL) >= 0 &&
+                                 GetKeyState(VK_SHIFT) >= 0;
+                const bool plain = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && GetKeyState(VK_CONTROL) >= 0 &&
+                                   GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0;
+                if ((alt && (key == VK_LEFT || key == VK_RIGHT)) || (plain && (key == VK_F5 || key == VK_BROWSER_BACK ||
+                                                                               key == VK_BROWSER_FORWARD)))
+                {
+                    args->put_Handled(TRUE);
+                    if (key == VK_LEFT || key == VK_BROWSER_BACK)
+                    {
+                        GoBack();
+                    }
+                    else if (key == VK_RIGHT || key == VK_BROWSER_FORWARD)
+                    {
+                        GoForward();
+                    }
+                    else
+                    {
+                        Reload();
+                    }
+                    return S_OK;
+                }
                 MSG message{};
                 message.hwnd = m_hwnd;
                 message.message = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN ? WM_KEYDOWN : WM_SYSKEYDOWN;
@@ -830,6 +859,44 @@ void WebPreview::OnController(void* created)
                 {
                     args->put_Handled(TRUE);
                 }
+                return S_OK;
+            })
+            .Get(),
+        &token);
+
+    // Its own history: WebView2's would lead back to earlier clipboard content.
+    browser.webView->add_SourceChanged(
+        MakeHandler<ICoreWebView2SourceChangedEventHandler>(
+            [this, alive](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) -> HRESULT
+            {
+                LPWSTR raw = nullptr;
+                if (alive.expired() || FAILED(sender->get_Source(&raw)))
+                {
+                    return S_OK;
+                }
+                const std::wstring uri = TakeString(raw);
+                if (uri == L"about:blank" || m_source.empty())
+                {
+                    return S_OK;
+                }
+                if (m_position > 0 && m_trail[m_position - 1] == uri)
+                {
+                    --m_position;
+                }
+                else if (m_position + 1 < m_trail.size() && m_trail[m_position + 1] == uri)
+                {
+                    ++m_position;
+                }
+                else if (m_trail.empty() || m_trail[m_position] != uri)
+                {
+                    if (!m_trail.empty())
+                    {
+                        m_trail.resize(m_position + 1);
+                    }
+                    m_trail.push_back(uri);
+                    m_position = m_trail.size() - 1;
+                }
+                Notify();
                 return S_OK;
             })
             .Get(),
@@ -992,6 +1059,22 @@ void WebPreview::Navigate()
     const std::wstring uri = std::wstring(kOrigin) + L"/" + EncodePathSegment(std::wstring_view(m_documentPath).substr(1)) +
                              L"?" + std::to_wstring(m_generation);
     m_browser->webView->Navigate(uri.c_str());
+}
+
+void WebPreview::GoBack() const
+{
+    if (m_state == State::Ready && CanGoBack())
+    {
+        m_browser->webView->GoBack();
+    }
+}
+
+void WebPreview::GoForward() const
+{
+    if (m_state == State::Ready && CanGoForward())
+    {
+        m_browser->webView->GoForward();
+    }
 }
 
 void WebPreview::Reload()

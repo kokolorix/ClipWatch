@@ -78,6 +78,11 @@ installer. You run one EXE.
   downloads and no permissions such as camera or location, and links that
   open a new window go to the default browser. The option is off at first,
   since loading the page contacts the site; it is remembered.
+- **Navigating web pages:** while a page is shown (Markdown, HTML or a web
+  address), the toolbar shows **Back**, **Forward** and **Reload**, also in
+  **View > Navigate web page** and as **Alt+Left**, **Alt+Right** and **F5**
+  in the page. The history starts anew with each clipboard content, so Back
+  never leads to an earlier one.
 - **String literals and XML elements:** **Select string/element content**
   (Ctrl+Shift+A, again for the quotes too) and **Copy string/element content**
   (Ctrl+Shift+C), also in the text view's context menu, take the string the
@@ -217,6 +222,7 @@ installer. You run one EXE.
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
 | Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image; Markdown and HTML as a web page |
 | Ctrl+Shift+W | Show web addresses as the page (on/off) |
+| Alt+Left / Alt+Right / F5 | Back, forward, reload in the web page view |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |
