@@ -13,10 +13,12 @@
 #include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
+#include "MarkdownView.h"
 #include "SyntaxHighlighter.h"
 #include "Theme.h"
 #include "TrayIcon.h"
 #include <objbase.h>
+#include <richedit.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -1220,6 +1222,14 @@ bool MainWindow::OnCreate()
                              L"GetLastError: " + std::to_wstring(GetLastError()));
     }
 
+    // Markdown rendered by RichEdit; without it, Markdown stays code.
+    m_markdownWindow = MarkdownView::Create(m_hwnd, IDC_MARKDOWN, hInst);
+    m_markdown = MarkdownView::From(m_markdownWindow);
+    if (m_markdown == nullptr)
+    {
+        LOG_MESSAGE(Warning, L"Markdown view could not be created");
+    }
+
     ApplyTheme(false);
     LayoutChildren();
     UpdateTitle();
@@ -1411,6 +1421,10 @@ void MainWindow::ApplyTheme(bool switched)
     {
         m_code->ApplyTheme();
     }
+    if (m_markdown != nullptr)
+    {
+        m_markdown->ApplyTheme();
+    }
     if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
     {
         filter->ApplyTheme();
@@ -1497,6 +1511,14 @@ void MainWindow::LayoutChildren()
     const int width = client.right - client.left;
     const int height = std::max(0, static_cast<int>(client.bottom - client.top) - toolbarHeight);
 
+    // Rendered Markdown: the whole area, like a page in a browser.
+    if (m_markdownShown)
+    {
+        ShowWindow(m_contentWindow, SW_HIDE);
+        MoveWindow(m_markdownWindow, 0, toolbarHeight, width, height, TRUE);
+        return;
+    }
+
     if (!m_codeShown)
     {
         ShowWindow(m_contentWindow, SW_SHOWNA);
@@ -1538,7 +1560,12 @@ void MainWindow::UpdateCodePane()
         return;
     }
 
-    const bool show = m_content->HasHostedBlock();
+    const bool hosted = m_content->HasHostedBlock();
+    // Markdown with Format on: rendered instead of the source. Not while the
+    // source has edits, which the switch would drop.
+    const bool markdown = hosted && m_markdown != nullptr && m_formatting &&
+                          m_content->HostedLanguage() == Language::Markdown && !(m_codeShown && m_code->Edited());
+    const bool show = hosted && !markdown;
     if (show)
     {
         m_code->SetContent(m_content->HostedText(), m_content->HostedLanguage(), m_content->HostedRuns());
@@ -1548,13 +1575,41 @@ void MainWindow::UpdateCodePane()
         m_code->Clear();
         m_codeHasSelection = false;
     }
+    if (markdown)
+    {
+        m_markdown->SetMarkdown(m_content->HostedText());
+    }
+    else if (m_markdown != nullptr)
+    {
+        m_markdown->Clear();
+    }
 
+    const HWND focus = GetFocus();
     if (show != m_codeShown)
     {
-        const HWND focus = GetFocus();
         m_codeShown = show;
         ShowWindow(m_codeWindow, show ? SW_SHOWNA : SW_HIDE);
-        if (!show && m_code->Contains(focus))
+    }
+    if (markdown != m_markdownShown)
+    {
+        m_markdownShown = markdown;
+        ShowWindow(m_markdownWindow, markdown ? SW_SHOWNA : SW_HIDE);
+    }
+    // The focus follows the text to the pane that shows it now.
+    const bool focusHidden = (!show && m_code->Contains(focus)) ||
+                             (!markdown && m_markdown != nullptr && m_markdown->Contains(focus)) ||
+                             (markdown && focus == m_contentWindow);
+    if (focusHidden)
+    {
+        if (markdown)
+        {
+            m_markdown->Focus();
+        }
+        else if (show)
+        {
+            m_code->Focus();
+        }
+        else
         {
             SetFocus(m_contentWindow);
         }
@@ -1620,7 +1675,8 @@ void MainWindow::UpdateFilterSource()
 
 bool MainWindow::ZoomTargetsImages() const
 {
-    return m_content != nullptr && m_content->HasImages() && (!m_codeShown || GetFocus() == m_contentWindow);
+    return m_content != nullptr && !m_markdownShown && m_content->HasImages() &&
+           (!m_codeShown || GetFocus() == m_contentWindow);
 }
 
 void MainWindow::UpdateTitle()
@@ -1640,7 +1696,8 @@ void MainWindow::UpdateTitle()
 
 void MainWindow::SyncCommandState()
 {
-    const bool canCopy = m_hasSelection || (m_codeShown && m_codeHasSelection);
+    const bool canCopy = m_hasSelection || (m_codeShown && m_codeHasSelection) ||
+                         (m_markdownShown && m_markdown->HasSelection());
     const bool canRotate = m_content != nullptr && m_content->HasImages();
     // Levels the shown text has; the others are greyed, but keep their state.
     const unsigned foldable = m_codeShown ? m_code->FoldableLevels() : 0u;
@@ -1715,6 +1772,14 @@ void MainWindow::SyncCommandState()
             const int percent = m_content->ImageZoomPercent();
             reset = percent > 0 ? L"&Reset image zoom (" + std::to_wstring(percent) + L" %)\tCtrl+0"
                                 : std::wstring(L"&Reset image zoom (fit to width)\tCtrl+0");
+        }
+        else if (m_markdownShown)
+        {
+            const int percent = m_markdown->ZoomPercent();
+            EnableMenuItem(menu, IDM_ZOOM_IN, MF_BYCOMMAND | (percent < MarkdownView::kMaxZoom ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(menu, IDM_ZOOM_OUT, MF_BYCOMMAND | (percent > MarkdownView::kMinZoom ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(menu, IDM_ZOOM_RESET, MF_BYCOMMAND | (percent != 100 ? MF_ENABLED : MF_GRAYED));
+            reset = L"&Reset zoom (" + std::to_wstring(percent) + L" %)\tCtrl+0";
         }
         else
         {
@@ -1943,6 +2008,16 @@ void MainWindow::CopySelection()
         return;
     }
 
+    // Rendered Markdown fills the window: from there, as text and as RTF.
+    if (m_markdownShown)
+    {
+        if (m_markdown->HasSelection())
+        {
+            CopyToClipboard(m_markdown->SelectedText(), ClipboardImage(), m_markdown->SelectedRtf());
+        }
+        return;
+    }
+
     // From the pane with the focus; otherwise from the one with a selection.
     const bool codeSelected = m_codeShown && m_code->HasSelection();
     const bool contentSelected = m_content->HasSelection();
@@ -1962,6 +2037,10 @@ std::wstring MainWindow::SelectedTextOfPanes() const
     if (m_content == nullptr)
     {
         return std::wstring();
+    }
+    if (m_markdownShown)
+    {
+        return m_markdown->SelectedText();
     }
     const bool codeSelected = m_codeShown && m_code->HasSelection();
     const bool contentSelected = m_content->HasSelection();
@@ -2110,7 +2189,7 @@ void MainWindow::CopyText(HWND window, const std::wstring& text)
     }
 }
 
-void MainWindow::CopyToClipboard(const std::wstring& text, const ClipboardImage& image)
+void MainWindow::CopyToClipboard(const std::wstring& text, const ClipboardImage& image, const std::string& rtf)
 {
     if (text.empty() && image.Empty())
     {
@@ -2121,7 +2200,7 @@ void MainWindow::CopyToClipboard(const std::wstring& text, const ClipboardImage&
     // not follow the change it is about to cause.
     SetMonitoring(false);
 
-    if (!SetClipboardContent(m_hwnd, text, &image))
+    if (!SetClipboardContent(m_hwnd, text, &image, rtf))
     {
         LOG_DETAILED_MESSAGE(Warning, L"Selection could not be copied", DescribeClipboardBlocker());
         MessageBeep(MB_ICONWARNING);
@@ -2549,7 +2628,12 @@ void MainWindow::OpenClipboardFilesFolder()
 void MainWindow::SelectAll()
 {
     // In the pane with the focus; the text, if it is all there is.
-    if (m_codeShown && (m_code->Contains(GetFocus()) || !m_content->HasVisibleBlocks()))
+    if (m_markdownShown)
+    {
+        m_markdown->SelectAll();
+        m_markdown->Focus();
+    }
+    else if (m_codeShown && (m_code->Contains(GetFocus()) || !m_content->HasVisibleBlocks()))
     {
         m_code->SelectAll();
         m_code->Focus();
@@ -2597,23 +2681,11 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
         m_textData = std::make_shared<const TextData>(std::move(found));
     }
 
-    // Markdown: rendered, with the text below for the code pane. Before the
-    // rich text, which editors such as Visual Studio put there for Markdown
-    // as highlighted source.
-    if (!m_textData)
-    {
-        if (TextData found = MarkdownFromText(m_clipboardText); !found.Empty())
-        {
-            LOG_DETAILED_MESSAGE(Info, L"Clipboard text is Markdown",
-                                 std::to_wstring(m_clipboardText.size()) + L" characters");
-            m_textData = std::make_shared<const TextData>(std::move(found));
-        }
-    }
-
     // Rich text (Word, WordPad, Outlook): its pages. Not for code, which
     // Visual Studio and other editors put on the clipboard as RTF too, nor
-    // for CSV, as Excel copies cells: the code view and the table show these
-    // better.
+    // for CSV, as Excel copies cells, nor for Markdown, which Visual Studio
+    // copies as highlighted source: the code view, the table and the Markdown
+    // view show these better.
     if (!m_textData)
     {
         if (std::vector<std::uint8_t> rtf = GetClipboardRtf(); !rtf.empty())
@@ -3170,6 +3242,12 @@ void MainWindow::OnCommand(int id)
             m_content->ZoomImages(id == IDM_ZOOM_RESET ? 0 : id == IDM_ZOOM_IN ? 1 : -1);
             break;
         }
+        // Not remembered either: Markdown starts at 100 %, like a new browser tab.
+        if (m_markdownShown)
+        {
+            m_markdown->SetZoom(id == IDM_ZOOM_RESET ? 100 : m_markdown->ZoomPercent() + (id == IDM_ZOOM_IN ? 10 : -10));
+            break;
+        }
         // The CodeWindow reports the change back (WM_CODE_ZOOM_CHANGED), as for Ctrl+wheel.
         if (m_code != nullptr)
         {
@@ -3355,6 +3433,15 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_NOTIFY:
     {
         const auto* header = reinterpret_cast<const NMHDR*>(lParam);
+        if (m_markdown != nullptr && header->hwndFrom == m_markdownWindow)
+        {
+            if (header->code == EN_SELCHANGE)
+            {
+                SyncCommandState();
+            }
+            m_markdown->HandleNotify(header);
+            return 0;
+        }
         if (header->hwndFrom == m_toolbar && header->code == NM_RCLICK && m_images != nullptr)
         {
             // The labels can be switched where they are.

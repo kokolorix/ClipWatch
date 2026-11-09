@@ -23,7 +23,6 @@ namespace
     constexpr MediaType kAvif { MediaKind::Image, L"AVIF image",   L"image/avif",      L"avif" };
     constexpr MediaType kSvg  { MediaKind::Svg,   L"SVG image",    L"image/svg+xml",   L"svg" };
     constexpr MediaType kRtf  { MediaKind::Rtf,   L"RTF document", L"application/rtf", L"rtf" };
-    constexpr MediaType kMarkdown { MediaKind::Markdown, L"Markdown document", L"text/markdown", L"md" };
 
     bool At(std::span<const std::uint8_t> data, std::size_t offset, std::string_view magic) noexcept
     {
@@ -265,9 +264,4 @@ const MediaType& SvgMediaType() noexcept
 const MediaType& RtfMediaType() noexcept
 {
     return kRtf;
-}
-
-const MediaType& MarkdownMediaType() noexcept
-{
-    return kMarkdown;
 }

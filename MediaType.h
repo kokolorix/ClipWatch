@@ -21,7 +21,6 @@ enum class MediaKind
     Image,  ///< Decoded with WIC, see ClipboardImage.
     Svg,    ///< Rendered with lunasvg, see SvgPreview.h.
     Rtf,    ///< Rendered pages, see RtfPreview.h.
-    Markdown,  ///< Rendered text, see MarkdownPreview.h; recognized as text, not by a signature.
 };
 
 /**
@@ -81,9 +80,6 @@ enum class SvgCheck
 
 /// @brief The SVG entry of the format table, for SVG found as text.
 [[nodiscard]] const MediaType& SvgMediaType() noexcept;
-
-/// @brief The Markdown entry of the format table, for Markdown found as text.
-[[nodiscard]] const MediaType& MarkdownMediaType() noexcept;
 
 /// @brief The RTF entry of the format table, for the clipboard's "Rich Text Format".
 [[nodiscard]] const MediaType& RtfMediaType() noexcept;

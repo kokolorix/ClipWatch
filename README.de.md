@@ -61,13 +61,16 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Editor oder der Quelltextansicht eines Browsers kopiert), erscheint als Bild
   über seinem Quelltext. **Ctrl+Shift+F** zeigt nur den Text;
   **Zwischenablage in Datei speichern** bietet eine `.svg`-Datei an.
-- **Markdown:** Text in der Zwischenablage, der als Markdown erkannt wird,
-  erscheint gerendert über seinem Quelltext: Überschriften, Hervorhebungen,
+- **Markdown:** Text in der Zwischenablage, der als Markdown erkannt wird
+  (oder im Menü **Language** auf Markdown gestellt ist), erscheint gerendert
+  im ganzen Fenster, wie eine Seite im Browser: Überschriften, Hervorhebungen,
   Code-Spans und -Blöcke, Zitate, verschachtelte Listen und Aufgabenlisten,
-  Tabellen mit Ausrichtung, Links, Trennlinien und ein YAML-Front-Matter,
-  gesetzt vom in Windows eingebauten RichEdit-Control, schwarz auf Weiß wie
-  ein Ausdruck. Titel, Überschriften, Links, Code-Blöcke, Tabellen und offene
-  Aufgaben werden gezählt. **Ctrl+Shift+F** zeigt nur den Text;
+  Tabellen mit Ausrichtung, Links, Trennlinien und ein YAML-Front-Matter, in
+  den Farben des Themes. Der Text lässt sich markieren und kopieren; **Copy**
+  legt ihn als reinen Text und als RTF ab, sodass Word oder Outlook die
+  Formatierung behalten. Links öffnen sich im Browser, **Ctrl+Mausrad** und
+  **Ctrl++ / Ctrl+-** zoomen. Gesetzt wird mit dem in Windows eingebauten
+  RichEdit-Control. **Ctrl+Shift+F** zeigt den Quelltext in der Code-Ansicht;
   **Zwischenablage in Datei speichern** bietet eine `.md`-Datei an.
 - **String-Literale und XML-Elemente:** **Select string/element content**
   (Ctrl+Shift+A, nochmals für die Anführungszeichen dazu) und **Copy
@@ -123,9 +126,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   - SVG-Dateien zeigen das gerenderte Bild (mit [lunasvg](https://github.com/sammycage/lunasvg),
     auf Weiß, in der Größe des Dokuments), Größe und viewBox und darunter den
     Quelltext.
-  - Markdown-Dateien (`.md`, `.markdown` ... oder als Markdown erkannter Text)
-    zeigen den gerenderten Text wie Markdown in der Zwischenablage und darunter
-    den Quelltext.
+  - Eine einzelne Markdown-Datei (`.md`, `.markdown` ... oder als Markdown
+    erkannter Text) erscheint gerendert wie Markdown in der Zwischenablage.
   - Textdateien werden am Inhalt erkannt (BOM, UTF-16- und UTF-8-Heuristik)
     und mit Encoding und Zeilenenden angezeigt.
   - Andere Dateien zeigen Typ, zugeordnetes Programm, MIME-Typ,
@@ -217,7 +219,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+C, Ctrl+Ins | Auswahl kopieren |
 | Ctrl+A | Alles markieren |
 | Ctrl+S / Ctrl+E | Zwischenablage speichern / Ordner der Dateien öffnen |
-| Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64, Rich Text und Markdown als Vorschau |
+| Ctrl+Shift+F | JSON, XML, CSV formatieren; Base64 und Rich Text als Seiten oder Bild; Markdown gerendert |
 | Ctrl+Shift+A / Ctrl+Shift+C | Inhalt von String oder XML-Element auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |
@@ -311,7 +313,7 @@ zum Beispiel als lesbarer Text:
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath-Filterfenster; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `MarkdownPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `MarkdownRtf.*`, `MarkdownView.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 und lunasvg 3.5.0 (Quellen, Lizenzen, Projekte) |

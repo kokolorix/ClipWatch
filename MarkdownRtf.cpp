@@ -1,6 +1,6 @@
 /**
- * @file MarkdownPreview.cpp
- * @brief Conversion of Markdown to RTF and its rendering, see MarkdownPreview.h.
+ * @file MarkdownRtf.cpp
+ * @brief Conversion of Markdown to RTF, see MarkdownRtf.h.
  *
  * The converter works in two levels, as CommonMark describes it: the lines
  * are split into blocks first (headings, lists, quotes, code ...), with
@@ -12,8 +12,7 @@
  */
 
 #include "pch.h"
-#include "MarkdownPreview.h"
-#include "RtfPreview.h"
+#include "MarkdownRtf.h"
 #include <algorithm>
 #include <cstdint>
 #include <cwctype>
@@ -21,7 +20,6 @@
 #include <iterator>
 #include <map>
 #include <optional>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -218,6 +216,7 @@ namespace
         Kind                kind = Kind::Text;
         std::wstring        text;      ///< Text, Code, the alt text of an Image, the run of a Delimiter.
         std::vector<Inline> children;  ///< Strong, Emphasis, Strike, Link.
+        std::wstring        url;       ///< Destination of a Link.
         bool                canOpen = false;
         bool                canClose = false;
     };
@@ -536,9 +535,10 @@ namespace
             const std::wstring_view label = s.substr(open + 1, close - open - 1);
 
             std::size_t end = 0;
+            std::wstring url;
             if (close + 1 < s.size() && s[close + 1] == L'(')
             {
-                end = Destination(s, close + 2);
+                end = Destination(s, close + 2, url);
             }
             if (end == 0)
             {
@@ -558,10 +558,12 @@ namespace
                     }
                     end = keyEnd + 1;
                 }
-                if (key.empty() || m_references.find(NormalizeLabel(key)) == m_references.end())
+                const auto reference = key.empty() ? m_references.end() : m_references.find(NormalizeLabel(key));
+                if (reference == m_references.end())
                 {
                     return 0;
                 }
+                url = reference->second;
             }
 
             Inline item;
@@ -575,6 +577,7 @@ namespace
             {
                 item.kind = Inline::Kind::Link;
                 item.children = Parse(label);
+                item.url = std::move(url);
                 ++m_stats.links;
             }
             items.push_back(std::move(item));
@@ -582,7 +585,7 @@ namespace
         }
 
         /// @brief Skips "url \"title\")" starting at @p pos; the position after ')' or 0.
-        static std::size_t Destination(std::wstring_view s, std::size_t pos)
+        static std::size_t Destination(std::wstring_view s, std::size_t pos, std::wstring& url)
         {
             auto skipSpaces = [&]
             {
@@ -592,6 +595,7 @@ namespace
                 }
             };
             skipSpaces();
+            const std::size_t start = pos;
             if (pos < s.size() && s[pos] == L'<')
             {
                 const std::size_t end = s.find(L'>', pos);
@@ -599,6 +603,7 @@ namespace
                 {
                     return 0;
                 }
+                url = std::wstring(s.substr(pos + 1, end - pos - 1));
                 pos = end + 1;
             }
             else
@@ -624,6 +629,7 @@ namespace
                     }
                     ++pos;
                 }
+                url = std::wstring(s.substr(start, pos - start));
             }
             skipSpaces();
             if (pos < s.size() && (s[pos] == L'"' || s[pos] == L'\'' || s[pos] == L'('))
@@ -660,6 +666,7 @@ namespace
                     Inline link;
                     link.kind = Inline::Kind::Link;
                     AddText(link.children, inner);
+                    link.url = (colon == npos || colon > inner.find(L'@') ? L"mailto:" : L"") + std::wstring(inner);
                     items.push_back(std::move(link));
                     ++m_stats.links;
                     return end + 1;
@@ -725,6 +732,7 @@ namespace
             Inline link;
             link.kind = Inline::Kind::Link;
             AddText(link.children, s.substr(i, end - i));
+            link.url = (rest.starts_with(L"www.") ? L"http://" : L"") + std::wstring(s.substr(i, end - i));
             items.push_back(std::move(link));
             ++m_stats.links;
             return end;
@@ -1107,8 +1115,8 @@ namespace
     class Converter
     {
     public:
-        Converter(long textWidth, MarkdownStats& stats)
-            : m_width(std::max(textWidth, 2880L)), m_stats(stats), m_inlines(m_references, stats)
+        Converter(const MarkdownStyle& style, MarkdownStats& stats)
+            : m_style(style), m_width(std::max(style.textWidth, 2880L)), m_stats(stats), m_inlines(m_references, stats)
         {
         }
 
@@ -1120,9 +1128,18 @@ namespace
             m_out = "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\\deflang1033\n"
                     "{\\fonttbl{\\f0\\fswiss\\fcharset0 Segoe UI;}{\\f1\\fmodern\\fcharset0 Consolas;}"
                     "{\\f2\\fnil\\fcharset0 Segoe UI Symbol;}}\n"
-                    "{\\colortbl;\\red31\\green35\\blue40;\\red89\\green99\\blue110;\\red9\\green105\\blue218;"
-                    "\\red246\\green248\\blue250;\\red209\\green217\\blue224;\\red234\\green238\\blue242;}\n"
-                    "\\viewkind4\n";
+                    "{\\colortbl;";
+            // In the order of enum Colour; the shades lie between text and background.
+            for (const std::uint32_t colour :
+                 { m_style.text, Mix(m_style.text, m_style.background, 62), m_style.link,
+                   Mix(m_style.text, m_style.background, 5), Mix(m_style.text, m_style.background, 20),
+                   Mix(m_style.text, m_style.background, 11) })
+            {
+                m_out += "\\red" + Number(static_cast<long>(colour & 0xFF)) +
+                         "\\green" + Number(static_cast<long>((colour >> 8) & 0xFF)) +
+                         "\\blue" + Number(static_cast<long>((colour >> 16) & 0xFF)) + ";";
+            }
+            m_out += "}\n\\viewkind4\n";
             m_bodyStart = m_out.size();
 
             // YAML front matter: shown as a code block.
@@ -1287,9 +1304,29 @@ namespace
                     m_out += "}";
                     break;
                 case Inline::Kind::Link:
-                    m_out += "{\\cf" + Number(kLink) + "\\ul ";
+                    if (item.url.empty())
+                    {
+                        m_out += "{\\cf" + Number(kLink) + "\\ul ";
+                        EmitInlines(item.children);
+                        m_out += "}";
+                        break;
+                    }
+                    // A field RichEdit shows as a link and reports clicks on (EN_LINK).
+                    m_out += "{\\field{\\*\\fldinst{HYPERLINK \"";
+                    for (const wchar_t c : item.url)
+                    {
+                        if (c == L'"' || c == L' ')
+                        {
+                            m_out += c == L'"' ? "%22" : "%20";
+                        }
+                        else
+                        {
+                            AppendText(m_out, std::wstring_view(&c, 1));
+                        }
+                    }
+                    m_out += "\"}}{\\fldrslt{\\cf" + Number(kLink) + "\\ul ";
                     EmitInlines(item.children);
-                    m_out += "}";
+                    m_out += "}}}";
                     break;
                 case Inline::Kind::Image:
                     m_out += "{\\cf" + Number(kMuted) + "\\i ";
@@ -1785,6 +1822,20 @@ namespace
             return k;
         }
 
+        /// @brief @p percent of @p a on @p b, per channel; colours as 0x00BBGGRR.
+        static std::uint32_t Mix(std::uint32_t a, std::uint32_t b, unsigned percent)
+        {
+            std::uint32_t result = 0;
+            for (unsigned shift = 0; shift < 24; shift += 8)
+            {
+                const unsigned x = (a >> shift) & 0xFF;
+                const unsigned y = (b >> shift) & 0xFF;
+                result |= ((x * percent + y * (100 - percent)) / 100) << shift;
+            }
+            return result;
+        }
+
+        MarkdownStyle     m_style;
         long              m_width;
         MarkdownStats&    m_stats;
         References        m_references;
@@ -1799,61 +1850,10 @@ namespace
     };
 }
 
-std::string MarkdownToRtf(std::wstring_view markdown, long textWidth, MarkdownStats* stats)
+std::string MarkdownToRtf(std::wstring_view markdown, const MarkdownStyle& style, MarkdownStats* stats)
 {
     MarkdownStats ignored;
-    Converter converter(textWidth, stats != nullptr ? *stats : ignored);
+    Converter converter(style, stats != nullptr ? *stats : ignored);
     return converter.Convert(markdown);
 }
 
-PdfPreview RenderMarkdownPreview(std::wstring_view markdown, std::stop_token stop)
-{
-    // About the width GitHub shows a README in, at 100 %.
-    constexpr long kMargin = 360;
-    constexpr long kTextWidth = 9720;
-
-    // More than the pictures hold anyway; cut at a line end.
-    constexpr std::size_t kMaxCharacters = 400'000;
-    const bool cut = markdown.size() > kMaxCharacters;
-    if (cut)
-    {
-        const std::size_t end = markdown.find_last_of(L'\n', kMaxCharacters);
-        markdown = markdown.substr(0, end == npos ? kMaxCharacters : end);
-    }
-
-    MarkdownStats stats;
-    const std::string rtf = MarkdownToRtf(markdown, kTextWidth, &stats);
-    PdfPreview preview = RenderRtfContinuous(
-        std::span(reinterpret_cast<const std::uint8_t*>(rtf.data()), rtf.size()), kTextWidth + 2 * kMargin, kMargin,
-        stop);
-
-    std::vector<ContentBlock::Property> properties;
-    auto count = [&properties](const wchar_t* label, std::size_t value)
-    {
-        if (value != 0)
-        {
-            properties.emplace_back(label, std::to_wstring(value));
-        }
-    };
-    if (!stats.title.empty())
-    {
-        properties.emplace_back(L"Title", stats.title);
-    }
-    count(L"Headings", stats.headings);
-    count(L"Links", stats.links);
-    count(L"Images", stats.images);
-    count(L"Code blocks", stats.codeBlocks);
-    count(L"Tables", stats.tables);
-    if (stats.tasks != 0)
-    {
-        properties.emplace_back(L"Tasks", std::to_wstring(stats.tasksDone) + L" of " + std::to_wstring(stats.tasks) +
-                                              L" done");
-    }
-    if (cut && (preview.blocks.empty() || preview.blocks.back().style == ContentBlock::Style::Image))
-    {
-        preview.blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"The rest of the text is not shown."));
-    }
-    preview.properties.insert(preview.properties.begin(), std::make_move_iterator(properties.begin()),
-                              std::make_move_iterator(properties.end()));
-    return preview;
-}

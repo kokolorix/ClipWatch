@@ -370,7 +370,7 @@ std::wstring DescribeClipboardBlocker()
     return name + L" (PID " + std::to_wstring(processId) + L")";
 }
 
-bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image)
+bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image, std::string_view rtf)
 {
     const bool withImage = image != nullptr && !image->Empty();
     if (text.empty() && !withImage)
@@ -391,6 +391,12 @@ bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage
     if (succeeded && withImage)
     {
         succeeded = Place(CF_DIB, image->CreatePackedDib());
+    }
+    static const UINT rtfFormat = RegisterClipboardFormatW(L"Rich Text Format");
+    if (succeeded && !rtf.empty() && rtfFormat != 0)
+    {
+        std::string terminated(rtf);  // a zero terminated string, as RTF readers expect
+        succeeded = Place(rtfFormat, CreateBlock(terminated.c_str(), terminated.size() + 1));
     }
 
     CloseClipboard();

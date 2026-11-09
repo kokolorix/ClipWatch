@@ -14,8 +14,6 @@
  *   preview off.
  * - SVG files (detected by the root element, not by extension): the
  *   rendered picture (SvgPreview.h), its size, then the source as text.
- * - Markdown files (by the extension, or detected for text files without
- *   a known one): the rendered text (MarkdownPreview.h), then the source.
  * - PDF files: in addition to what follows, the page count, the page size
  *   and the first pages as pictures (PdfPreview.h).
  * - Everything else: path, shell type, timestamps, attributes, the format
@@ -102,7 +100,7 @@ struct ClipboardFiles
 
 /**
  * @brief A PDF document or an image found Base64 encoded in the clipboard
- *        text, or clipboard text that is an SVG or Markdown document itself.
+ *        text, or clipboard text that is an SVG document itself.
  */
 struct TextData
 {
@@ -132,18 +130,6 @@ struct TextData
 [[nodiscard]] TextData FindDataInText(std::wstring_view text);
 
 /**
- * @brief Takes clipboard text that is Markdown for the preview.
- *
- * Markdown is recognized by DetectLanguage (headings, fenced code, lists,
- * links, tables ...), so ordinary prose stays text.
- *
- * @param text The clipboard text.
- * @return The text (base64 @c false; data as UTF-8, excerpt all of it),
- *         empty if it is no Markdown.
- */
-[[nodiscard]] TextData MarkdownFromText(std::wstring_view text);
-
-/**
  * @brief Takes the clipboard's "Rich Text Format" for the preview.
  *
  * @param rtf  The format's data, as GetClipboardRtf returns it.
@@ -156,8 +142,7 @@ struct TextData
 /**
  * @brief Describes data found by FindDataInText: sizes, format details, the
  *        first pages or the picture, and the start of the text. For SVG
- *        markup and Markdown the picture comes first and the whole text
- *        follows as code.
+ *        markup the picture comes first and the whole text follows as code.
  *
  * Renders PDF pages, so it belongs on a worker thread like InspectFiles; COM
  * must be initialized there.

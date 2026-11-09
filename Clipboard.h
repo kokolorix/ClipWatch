@@ -59,9 +59,11 @@
  * @param hWnd  Window that becomes the clipboard owner.
  * @param text  Text to place; ignored when empty.
  * @param image Image to place; may be @c nullptr or empty.
+ * @param rtf   The same as "Rich Text Format", for Word and the like; ignored when empty.
  * @return @c true if everything requested was placed.
  */
-bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image);
+bool SetClipboardContent(HWND hWnd, std::wstring_view text, const ClipboardImage* image,
+                         std::string_view rtf = {});
 
 /**
  * @brief Places Unicode text on the clipboard.

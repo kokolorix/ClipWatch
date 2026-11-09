@@ -69,7 +69,10 @@
     <ClInclude Include="RtfPreview.h">
       <Filter>Source Files</Filter>
     </ClInclude>
-    <ClInclude Include="MarkdownPreview.h">
+    <ClInclude Include="MarkdownRtf.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="MarkdownView.h">
       <Filter>Source Files</Filter>
     </ClInclude>
     <ClInclude Include="Base64.h">
@@ -176,7 +179,10 @@
     <ClCompile Include="RtfPreview.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="MarkdownPreview.cpp">
+    <ClCompile Include="MarkdownRtf.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="MarkdownView.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Base64.cpp">

@@ -7,7 +7,6 @@
 #include "FileInspector.h"
 #include "Base64.h"
 #include "Log.h"
-#include "MarkdownPreview.h"
 #include "PdfPreview.h"
 #include "RtfPreview.h"
 #include "SvgPreview.h"
@@ -2135,18 +2134,9 @@ namespace
                 }
                 DescribeLines(text, truncated, properties);
 
-                // SVG and Markdown: the picture right below the name, so it
-                // shows above the source, which the code pane takes.
-                if (language == Language::Markdown && !text.empty())
-                {
-                    PdfPreview preview = RenderMarkdownPreview(text, stop);
-                    properties.insert(properties.end(), std::make_move_iterator(preview.properties.begin()),
-                                      std::make_move_iterator(preview.properties.end()));
-                    blocks.insert(blocks.end(), std::make_move_iterator(preview.blocks.begin()),
-                                  std::make_move_iterator(preview.blocks.end()));
-                    blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
-                }
-                else if (CheckSvgMarkup(text) == SvgCheck::Yes)
+                // SVG: the picture right below the name, so it shows above
+                // the source, which the code pane takes.
+                if (CheckSvgMarkup(text) == SvgCheck::Yes)
                 {
                     SvgPreview svg = RenderSvgPreview(path);
                     properties.insert(properties.end(), std::make_move_iterator(svg.properties.begin()),
@@ -2667,25 +2657,6 @@ TextData FindDataInText(std::wstring_view text)
     return result;
 }
 
-TextData MarkdownFromText(std::wstring_view text)
-{
-    if (text.empty() || DetectLanguage(text) != Language::Markdown)
-    {
-        return {};
-    }
-    TextData result;
-    result.type = &MarkdownMediaType();
-    result.data = Utf8Bytes(text);
-    result.textLength = text.size();
-    result.excerpt = std::wstring(text);
-    result.base64 = false;
-    if (result.data.empty())
-    {
-        return {};
-    }
-    return result;
-}
-
 TextData RtfFromClipboard(std::vector<std::uint8_t> rtf, std::wstring_view text)
 {
     // The clipboard block may be padded with zeros after the document.
@@ -2761,21 +2732,6 @@ std::vector<ContentBlock> InspectTextData(const TextData& data, COLORREF backgro
             markup.push_back(ContentBlock::MakeCode(ContentBlock::Style::Text, data.excerpt, Language::Xml));
             return markup;
         }
-    }
-    else if (data.type->kind == MediaKind::Markdown)
-    {
-        // As SVG markup: the rendered text first, then the table and the
-        // whole text as code, for the code pane.
-        PdfPreview preview = RenderMarkdownPreview(data.excerpt, stop);
-        properties.insert(properties.end(), std::make_move_iterator(preview.properties.begin()),
-                          std::make_move_iterator(preview.properties.end()));
-        std::vector<ContentBlock> markdown;
-        markdown.push_back(std::move(blocks.front()));
-        markdown.insert(markdown.end(), std::make_move_iterator(preview.blocks.begin()),
-                        std::make_move_iterator(preview.blocks.end()));
-        markdown.push_back(ContentBlock::MakeProperties(std::move(properties)));
-        markdown.push_back(ContentBlock::MakeCode(ContentBlock::Style::Text, data.excerpt, Language::Markdown));
-        return markdown;
     }
     else if (data.type->kind == MediaKind::Rtf)
     {

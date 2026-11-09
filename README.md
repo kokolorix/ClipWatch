@@ -59,13 +59,16 @@ installer. You run one EXE.
   a browser's source view) is shown as the picture above its source.
   **Ctrl+Shift+F** shows the text alone; **Save clipboard to file** offers an
   `.svg` file.
-- **Markdown:** clipboard text detected as Markdown is shown rendered above its
-  source: headings, emphasis, code spans and blocks, quotes, nested and task
-  lists, tables with alignment, links, rules and a YAML front matter, laid out
-  by the RichEdit control built into Windows, black on white like a printout.
-  Title, headings, links, code blocks, tables and open tasks are counted.
-  **Ctrl+Shift+F** shows the text alone; **Save clipboard to file** offers an
-  `.md` file.
+- **Markdown:** clipboard text detected as Markdown (or set to Markdown in the
+  **Language** menu) is shown rendered on the whole window, like a page in a
+  browser: headings, emphasis, code spans and blocks, quotes, nested and task
+  lists, tables with alignment, links, rules and a YAML front matter, in the
+  theme's colours. The text can be selected and copied; **Copy** puts it on the
+  clipboard as plain text and as RTF, so Word or Outlook keep the formatting.
+  Links open in the browser, **Ctrl+wheel** and **Ctrl++ / Ctrl+-** zoom.
+  It is laid out by the RichEdit control built into Windows.
+  **Ctrl+Shift+F** shows the source in the code view; **Save clipboard to
+  file** offers an `.md` file.
 - **String literals and XML elements:** **Select string/element content**
   (Ctrl+Shift+A, again for the quotes too) and **Copy string/element content**
   (Ctrl+Shift+C), also in the text view's context menu, take the string the
@@ -111,8 +114,8 @@ installer. You run one EXE.
   - SVG files show the rendered picture (with [lunasvg](https://github.com/sammycage/lunasvg),
     on white, at the document's size), its size and viewBox, and the source
     below it.
-  - Markdown files (`.md`, `.markdown` ..., or text detected as Markdown) show
-    the rendered text like Markdown on the clipboard, and the source below it.
+  - A single Markdown file (`.md`, `.markdown` ..., or text detected as
+    Markdown) is shown rendered like Markdown on the clipboard.
   - Text files are detected by their content (BOM, UTF-16 and UTF-8 heuristics)
     and shown with their encoding and line endings.
   - Other files show their type, associated program, MIME type, version
@@ -201,7 +204,7 @@ installer. You run one EXE.
 | Ctrl+C, Ctrl+Ins | Copy selection |
 | Ctrl+A | Select all |
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
-| Ctrl+Shift+F | Format JSON, XML, CSV; Base64, rich text and Markdown as preview |
+| Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image; Markdown rendered |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |
@@ -293,7 +296,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath filter window; XPath 3.1 with SaxonC-HE on a worker thread |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
-| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `MarkdownPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown, Base64 |
+| `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `MarkdownRtf.*`, `MarkdownView.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown, Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 and lunasvg 3.5.0 (sources, licenses, projects) |
