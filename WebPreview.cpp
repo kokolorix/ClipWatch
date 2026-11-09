@@ -12,6 +12,8 @@
 #include "Resource.h"
 #include "SyntaxHighlighter.h"
 #include "Theme.h"
+// WebView2.h needs COM's "interface" keyword, which WIN32_LEAN_AND_MEAN leaves out of windows.h.
+#include <objbase.h>
 #include <WebView2.h>
 #include <wrl/client.h>
 #include <shellapi.h>
