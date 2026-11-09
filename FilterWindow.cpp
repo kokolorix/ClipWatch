@@ -145,17 +145,24 @@ HWND FilterWindow::Create(HWND owner, const FilterViewOptions& options)
     const int y = std::clamp(static_cast<int>(ownerRect.top), static_cast<int>(work.top),
                              std::max(static_cast<int>(work.top), static_cast<int>(work.bottom) - height));
 
+    // Where the last filter window was closed, if that is still on a monitor.
+    WindowState placement{ x, y, width, std::min(height, static_cast<int>(work.bottom - work.top)), false };
+    if (s_settings.window.HasGeometry())
+    {
+        placement = s_settings.window;
+        ClampToVisibleArea(placement);
+    }
+
     CreateParameters parameters{ options };
-    HWND hwnd = CreateWindowExW(0, kClassName, L"XPath filter", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, width,
-                                std::min(height, static_cast<int>(work.bottom - work.top)), owner, nullptr, hInst,
-                                &parameters);
+    HWND hwnd = CreateWindowExW(0, kClassName, L"XPath filter", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, placement.x,
+                                placement.y, placement.width, placement.height, owner, nullptr, hInst, &parameters);
     if (hwnd == nullptr)
     {
         LOG_DETAILED_MESSAGE(Error, L"Filter window could not be created",
                              L"GetLastError: " + std::to_wstring(GetLastError()));
         return nullptr;
     }
-    ShowWindow(hwnd, SW_SHOWNORMAL);
+    ShowWindow(hwnd, placement.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     UpdateWindow(hwnd);
     return hwnd;
 }
@@ -253,10 +260,22 @@ void FilterWindow::OnDestroy()
     KillTimer(m_hwnd, kEvaluateTimer);
     KillTimer(m_hwnd, kBusyTimer);
 
+    // The next filter window opens where this one was; saved with the history below.
+    WindowState placement;
+    const bool placed = CaptureWindowState(m_hwnd, placement);
+    if (placed)
+    {
+        s_settings.window = placement;
+    }
+
     // An expression that worked is worth keeping, even without Enter.
     if (!m_lastGood.empty())
     {
         Remember(m_lastGood);
+    }
+    if (placed && !SaveXPathSettings(s_settings))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"XPath filter position could not be saved", GetSettingsFilePath().wstring());
     }
     if (m_tips != nullptr)
     {

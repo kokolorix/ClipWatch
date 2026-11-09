@@ -63,8 +63,11 @@ public:
     /**
      * @brief Creates and shows a filter window for @p owner.
      *
-     * Placed to the right of the owner if there is room on its monitor,
-     * otherwise over its right half.
+     * Opens where the last filter window was closed (position, size and
+     * maximized, see XPathSettings::window), moved onto a monitor if that
+     * place is no longer visible. The first time it is placed to the right
+     * of the owner if there is room on its monitor, otherwise over its
+     * right half.
      *
      * @param owner   The MainWindow whose text is filtered; owns the window.
      * @param options Word wrap, minimap and zoom of the result view.

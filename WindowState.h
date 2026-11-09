@@ -92,7 +92,8 @@ struct ViewSettings
  * Stored in the settings file in an object of its own:
  * @code
  * "xpath": { "history": [ "//book/title", "?items?*?name" ],
- *            "input": "auto", "anyNamespace": true }
+ *            "input": "auto", "anyNamespace": true,
+ *            "window": { "x": 900, "y": 120, "width": 640, "height": 480, "maximized": false } }
  * @endcode
  */
 struct XPathSettings
@@ -100,6 +101,7 @@ struct XPathSettings
     std::vector<std::wstring> history;    ///< Last expressions, the newest first.
     XPathInput input = XPathInput::Auto;  ///< Stored as "auto", "xml", "json", "text".
     bool anyNamespace = true;             ///< Unprefixed element names match any namespace.
+    WindowState window;                   ///< Geometry of the last closed filter window; none until one was closed.
 };
 
 /**

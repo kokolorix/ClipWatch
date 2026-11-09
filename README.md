@@ -148,6 +148,7 @@ installer. You run one EXE.
   one that filters its text with **XPath 3.1**. The result is shown in a code
   view of its own (highlighting, folding, search) and updates while you type.
   The filter follows its window: new clipboard text is filtered right away.
+  It opens where the last filter window was closed, with the same size.
 - **Input:** *Auto* takes XML or JSON from the content; *XML*, *JSON* and
   *Text* force it.
 
@@ -285,7 +286,7 @@ need Java, and `PLANTUML_JAR_PATH` must point to
 
 | What | Where |
 |---|---|
-| Settings (window geometry, view options, tray options, hotkey, XPath history) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Settings (window geometry, view options, tray options, hotkey, XPath history and filter window position) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-separated, the last ten runs) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Every option is saved as soon as you change it. `window.json` is plain JSON and

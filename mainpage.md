@@ -618,8 +618,10 @@ Unter `%LOCALAPPDATA%\ClipWatch\window.json` liegen zwei Objekte:
 `startInTray`, der globale Hotkey als Text `hotkey` wie „Win+Shift+V“ und
 `hotkeyEnabled`, der Balloon als `trayNotifications`, *Close to tray* als `closeToTray`, *Minimize to tray* als
 `minimizeToTray`). Dazu kommt `xpath` (`XPathSettings`: die letzten
-Ausdrücke des XPath-Filters als `history`, die Eingabeart `input` und
-*Any ns* als `anyNamespace`). Die Schalter
+Ausdrücke des XPath-Filters als `history`, die Eingabeart `input`,
+*Any ns* als `anyNamespace` und `window`, die Geometrie des zuletzt
+geschlossenen Filterfensters wie oben; ohne sie öffnet der Filter rechts
+neben seinem Hauptfenster). Die Schalter
 werden beim Umschalten sofort gespeichert und gelten für neue Fenster und den
 nächsten Start; bereits offene Fenster behalten ihren Zustand. Beim Schreiben
 bleibt das jeweils andere Objekt erhalten.
