@@ -161,7 +161,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   eines, das dessen Text mit **XPath 3.1** filtert. Das Ergebnis steht in
   einer eigenen Code-Ansicht (Highlighting, Falten, Suche) und folgt der
   Eingabe. Der Filter folgt seinem Fenster: neuer Text in der Zwischenablage
-  wird gleich gefiltert.
+  wird gleich gefiltert. Er öffnet an der Stelle und in der Größe, in
+  der das letzte Filterfenster geschlossen wurde.
 - **Eingabe:** *Auto* nimmt XML oder JSON nach dem Inhalt; *XML*, *JSON* und
   *Text* erzwingen es.
 
@@ -302,7 +303,7 @@ braucht es Java, und `PLANTUML_JAR_PATH` muss auf
 
 | Was | Wo |
 |---|---|
-| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf und Position des Filterfensters) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-getrennt, die letzten zehn Läufe) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Jede Option wird beim Umschalten sofort gespeichert. `window.json` ist

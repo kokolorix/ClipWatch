@@ -91,6 +91,41 @@ namespace
 
     /// Expressions read from the file at most; FilterWindow keeps fewer.
     constexpr std::size_t kMaxXPathHistory = 100;
+
+    /// Reads the geometry below @p prefix ("window", "xpath.window"); @p state is unchanged if it is incomplete.
+    bool ReadGeometry(const Json::Value& document, const std::string& prefix, WindowState& state)
+    {
+        WindowState loaded;
+        loaded.x         = document.GetInt(prefix + ".x", kMissing);
+        loaded.y         = document.GetInt(prefix + ".y", kMissing);
+        loaded.width     = document.GetInt(prefix + ".width", kMissing);
+        loaded.height    = document.GetInt(prefix + ".height", kMissing);
+        loaded.maximized = document.GetBoolean(prefix + ".maximized", false);
+
+        if (loaded.x == kMissing || loaded.y == kMissing ||
+            loaded.width == kMissing || loaded.height == kMissing)
+        {
+            return false;
+        }
+
+        if (loaded.width < kMinWindowWidth || loaded.height < kMinWindowHeight)
+        {
+            return false;
+        }
+
+        state = loaded;
+        return true;
+    }
+
+    /// Writes the geometry into the object @p target.
+    void WriteGeometry(Json::Value& target, const WindowState& state)
+    {
+        target.Set("x", state.x);
+        target.Set("y", state.y);
+        target.Set("width", state.width);
+        target.Set("height", state.height);
+        target.Set("maximized", state.maximized);
+    }
 }
 
 std::filesystem::path GetSettingsFilePath()
@@ -123,26 +158,7 @@ bool LoadWindowState(WindowState& state)
         return false;
     }
 
-    WindowState loaded;
-    loaded.x         = document.value.GetInt("window.x", kMissing);
-    loaded.y         = document.value.GetInt("window.y", kMissing);
-    loaded.width     = document.value.GetInt("window.width", kMissing);
-    loaded.height    = document.value.GetInt("window.height", kMissing);
-    loaded.maximized = document.value.GetBoolean("window.maximized", false);
-
-    if (loaded.x == kMissing || loaded.y == kMissing ||
-        loaded.width == kMissing || loaded.height == kMissing)
-    {
-        return false;
-    }
-
-    if (loaded.width < kMinWindowWidth || loaded.height < kMinWindowHeight)
-    {
-        return false;
-    }
-
-    state = loaded;
-    return true;
+    return ReadGeometry(document.value, "window", state);
 }
 /**
  * 
@@ -169,11 +185,7 @@ bool SaveWindowState(const WindowState& state)
         window = &root.Set("window", Json::Value::Object{});
     }
 
-    window->Set("x", state.x);
-    window->Set("y", state.y);
-    window->Set("width", state.width);
-    window->Set("height", state.height);
-    window->Set("maximized", state.maximized);
+    WriteGeometry(*window, state);
 
     return Json::SaveFile(path, root);
 }
@@ -309,6 +321,7 @@ XPathSettings LoadXPathSettings()
     }
 
     settings.anyNamespace = document.value.GetBoolean("xpath.anyNamespace", settings.anyNamespace);
+    ReadGeometry(document.value, "xpath.window", settings.window);
     const std::string input = document.value.GetString("xpath.input", "auto");
     for (const auto& [value, name] : kXPathInputNames)
     {
@@ -371,6 +384,11 @@ bool SaveXPathSettings(const XPathSettings& settings)
         history.emplace_back(Utf8FromWide(expression));
     }
     xpath->Set("history", std::move(history));
+
+    if (settings.window.HasGeometry())
+    {
+        WriteGeometry(xpath->Set("window", Json::Value::Object{}), settings.window);
+    }
 
     return Json::SaveFile(path, root);
 }
