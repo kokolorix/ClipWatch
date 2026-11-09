@@ -514,6 +514,23 @@ void FilterWindow::FocusExpression() const
     SendMessageW(m_expression, CB_SETEDITSEL, 0, MAKELPARAM(0, -1));
 }
 
+void FilterWindow::SetExpression(const std::wstring& expression, XPathInput input)
+{
+    SetWindowTextW(m_expression, expression.c_str());
+    const XPathInput current = Input();
+    if (current != XPathInput::Auto && current != input)
+    {
+        const auto selected = std::find(std::begin(kInputs), std::end(kInputs), input);
+        SendMessageW(m_input, CB_SETCURSEL, static_cast<WPARAM>(selected - std::begin(kInputs)), 0);
+        s_settings.input = input;
+        SaveXPathSettings(s_settings);
+    }
+    Evaluate();
+    SetFocus(m_expression);
+    const auto length = static_cast<WORD>(std::min<std::size_t>(expression.size(), 0xFFFF));
+    SendMessageW(m_expression, CB_SETEDITSEL, 0, MAKELPARAM(length, length));
+}
+
 void FilterWindow::SetSource(const std::wstring& text, Language language, const std::wstring& origin)
 {
     if (origin != m_origin)

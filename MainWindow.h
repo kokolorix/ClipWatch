@@ -75,7 +75,10 @@
  *
  * Edit > XPath filter (Ctrl+Shift+Q) opens a FilterWindow beside this
  * window: XPath 3.1 on the text shown here, XML or JSON, with the result in
- * a code view of its own. It follows what this window shows.
+ * a code view of its own. It follows what this window shows. Edit > XPath
+ * of element to filter (Ctrl+Shift+X, also in the context menu of the
+ * text) puts the path of the XML element or JSON value at the caret into
+ * it, e.g. @c /catalog/book[2]/title or @c ?store?book?2?title.
  *
  * Format, Word wrap, Minimap, Status bar, Tab size (also when chosen in the
  * status bar), the folded levels, the toolbar labels, the theme and the
@@ -231,6 +234,10 @@ private:
 
     /// @brief Gives the FilterWindow, if open, the text this window shows now.
     void UpdateFilterSource();
+
+    /// @brief Puts the XPath of the XML element or JSON value at the caret
+    ///        into the FilterWindow, which opens if needed; see CodeWindow::XPathAtSelection.
+    void XPathOfElementToFilter();
     void SaveClipboardToFile();
     void SaveClipboardFilesAs(const ClipboardFiles& files);
     void PutSavedFilesOnClipboard(const std::vector<std::filesystem::path>& paths);

@@ -165,6 +165,12 @@ installer. You run one EXE.
   attributes as `name="value"`, other values as their string. The status line
   shows the number of items and the time, or the error of the expression.
   Errors keep the last result on the screen.
+- **Edit → XPath of element to filter** (Ctrl+Shift+X, also in the context
+  menu of the text) puts the path of the XML element or JSON value at the
+  caret into the filter, which opens if needed: `/catalog/book[2]/title`,
+  with `/@id` on an attribute; for JSON `?store?book?2?title` (arrays count
+  from 1, other keys as `?("first name")`). A position only where siblings
+  share the name.
 - **Enter** keeps the expression in the list (Alt+Down, the last 25).
   **Ctrl+C** copies the selection, or the whole result without one; like
   any copy in ClipWatch, the source window pauses and another window shows
@@ -228,6 +234,7 @@ installer. You run one EXE.
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |
 | Ctrl+Shift+Q | XPath filter (in it: Enter keeps the expression, Escape closes) |
+| Ctrl+Shift+X | XPath of the XML element or JSON value at the caret into the filter |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
 | Alt+L (in the search bar) | Show only the lines with matches |

@@ -664,6 +664,17 @@ geschlossen, `HideAll`/`ShowAll` nehmen es mit. Das Hauptfenster gibt ihm in
 `UpdateCodePane` den gezeigten Text (`UpdateFilterSource`); ist er neu, wird
 der Ausdruck neu ausgewertet.
 
+*Edit → XPath of element to filter* (Ctrl+Shift+X, `IDM_XPATH_OF_ELEMENT`)
+holt mit `CodeWindow::XPathAtSelection` den Pfad zum Element am Cursor und
+setzt ihn mit `FilterWindow::SetExpression` ein. Bei XML liefert `ScanMarkup`
+(derselbe Scan wie für *Select element content*) die umgebenden Elemente mit
+Namen und Position unter gleichnamigen Geschwistern: `/a/b[2]/c`, auf einem
+Attribut im Start-Tag `/@name`. Bei JSON zählt ein toleranter Scan (Strings,
+Klammern, Kommas) Schlüssel und Array-Positionen bis zum Cursor und baut
+Lookups wie `?a?b?2?c`; Schlüssel, die kein NCName sind, als `?("…")`.
+Steht die Eingabe des Filters weder auf *Auto* noch auf der passenden Art,
+wird sie umgestellt.
+
 ```plantuml
 @startuml XPath-Filter
 !theme spacelab
