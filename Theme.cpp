@@ -195,6 +195,8 @@ namespace
         p.braceBad              = RGB(220, 0, 0);
         p.findMatch             = RGB(255, 150, 0);
         p.wordMatch             = RGB(0, 160, 0);
+        p.symbol                = RGB(43, 145, 175);
+        p.indentGuide           = RGB(205, 205, 205);
         return p;
     }
 
@@ -213,6 +215,8 @@ namespace
         p.viewBack              = GetSysColor(COLOR_HIGHLIGHT);
         p.braceLight            = GetSysColor(COLOR_HIGHLIGHT);
         p.braceBad              = GetSysColor(COLOR_HOTLIGHT);
+        p.symbol                = GetSysColor(COLOR_GRAYTEXT);
+        p.indentGuide           = GetSysColor(COLOR_GRAYTEXT);
         return p;
     }
 
@@ -250,6 +254,8 @@ namespace
         p.braceBad              = RGB(244, 71, 71);
         p.findMatch             = RGB(255, 150, 0);
         p.wordMatch             = RGB(80, 200, 80);
+        p.symbol                = RGB(80, 140, 160);
+        p.indentGuide           = RGB(70, 70, 70);
         return p;
     }
 

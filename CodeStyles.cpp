@@ -11,6 +11,7 @@
 #include <SciLexer.h>
 #include <LexerModule.h>
 #include <algorithm>
+#include <string>
 #include <utility>
 
 #pragma comment(lib, "Imm32.lib")
@@ -301,12 +302,89 @@ namespace
 
         // Text shown after a folded line.
         sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, static_cast<sptr_t>(colours.lineNumber));
+
+        // View > Show symbol > Show indent guide.
+        sci(SCI_STYLESETFORE, STYLE_INDENTGUIDE, static_cast<sptr_t>(colours.indentGuide));
+        sci(SCI_STYLESETBACK, STYLE_INDENTGUIDE, static_cast<sptr_t>(colours.window));
     }
 
     /// @brief An RGBA colour as Scintilla's element APIs expect it.
     constexpr sptr_t Rgba(COLORREF colour, int alpha) noexcept
     {
         return static_cast<sptr_t>(colour) | (static_cast<sptr_t>(alpha) << 24);
+    }
+
+    /// @brief An invisible character and the abbreviation shown for it.
+    struct NonPrinting
+    {
+        char32_t    codePoint;
+        const char* abbreviation;
+    };
+
+    /**
+     * Characters that take no or little visible space and are easily
+     * confused with a space or nothing at all; the abbreviations of their
+     * Unicode names, as Notepad++ shows them. LS and PS are line ends in
+     * Unicode and count as control characters, as do the C1 controls.
+     */
+    constexpr NonPrinting kNonPrinting[] = {
+        { 0x00A0, "NBSP" },   { 0x00AD, "SHY" },    { 0x061C, "ALM" },    { 0x1680, "OSPM" },
+        { 0x180E, "MVS" },    { 0x2000, "NQSP" },   { 0x2001, "MQSP" },   { 0x2002, "ENSP" },
+        { 0x2003, "EMSP" },   { 0x2004, "3/MSP" },  { 0x2005, "4/MSP" },  { 0x2006, "6/MSP" },
+        { 0x2007, "FSP" },    { 0x2008, "PSP" },    { 0x2009, "THSP" },   { 0x200A, "HSP" },
+        { 0x200B, "ZWSP" },   { 0x200C, "ZWNJ" },   { 0x200D, "ZWJ" },    { 0x200E, "LRM" },
+        { 0x200F, "RLM" },    { 0x202A, "LRE" },    { 0x202B, "RLE" },    { 0x202C, "PDF" },
+        { 0x202D, "LRO" },    { 0x202E, "RLO" },    { 0x202F, "NNBSP" },  { 0x205F, "MMSP" },
+        { 0x2060, "WJ" },     { 0x2061, "(FA)" },   { 0x2062, "(IT)" },   { 0x2063, "(IS)" },
+        { 0x2064, "(IP)" },   { 0x2066, "LRI" },    { 0x2067, "RLI" },    { 0x2068, "FSI" },
+        { 0x2069, "PDI" },    { 0x206A, "ISS" },    { 0x206B, "ASS" },    { 0x206C, "IAFS" },
+        { 0x206D, "AAFS" },   { 0x206E, "NADS" },   { 0x206F, "NODS" },   { 0x3000, "IDSP" },
+        { 0xFEFF, "ZWNBSP" }, { 0xFFF9, "IAA" },    { 0xFFFA, "IAS" },    { 0xFFFB, "IAT" },
+    };
+
+    /// @brief One code point (below U+10000) as UTF-8, for Scintilla's representation keys.
+    std::string Utf8(char32_t codePoint)
+    {
+        std::string text;
+        if (codePoint < 0x80)
+        {
+            text += static_cast<char>(codePoint);
+        }
+        else if (codePoint < 0x800)
+        {
+            text += static_cast<char>(0xC0 | (codePoint >> 6));
+            text += static_cast<char>(0x80 | (codePoint & 0x3F));
+        }
+        else
+        {
+            text += static_cast<char>(0xE0 | (codePoint >> 12));
+            text += static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
+            text += static_cast<char>(0x80 | (codePoint & 0x3F));
+        }
+        return text;
+    }
+
+    /// @brief Shows @p key as @p text, in a blob of @p colour.
+    void SetColouredBlob(const Sci& sci, const std::string& key, const char* text, COLORREF colour)
+    {
+        sci(SCI_SETREPRESENTATION, reinterpret_cast<uptr_t>(key.c_str()), reinterpret_cast<sptr_t>(text));
+        sci(SCI_SETREPRESENTATIONAPPEARANCE, reinterpret_cast<uptr_t>(key.c_str()),
+            SC_REPRESENTATION_BLOB | SC_REPRESENTATION_COLOUR);
+        sci(SCI_SETREPRESENTATIONCOLOUR, reinterpret_cast<uptr_t>(key.c_str()), Rgba(colour, 255));
+    }
+
+    /**
+     * @brief Makes @p key take (almost) no space and draw nothing.
+     *
+     * Scintilla has no "hidden" representation, and an empty one is not
+     * allowed (its width is measured from the last character); a zero width
+     * space drawn plain is what Notepad++ uses too.
+     */
+    void SetHidden(const Sci& sci, const std::string& key)
+    {
+        sci(SCI_SETREPRESENTATION, reinterpret_cast<uptr_t>(key.c_str()),
+            reinterpret_cast<sptr_t>("\xE2\x80\x8B"));
+        sci(SCI_SETREPRESENTATIONAPPEARANCE, reinterpret_cast<uptr_t>(key.c_str()), SC_REPRESENTATION_PLAIN);
     }
 }
 
@@ -449,6 +527,54 @@ void ApplyEditorColours(const Sci& sci)
 
     sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colours.findMatch));
     sci(SCI_INDICSETFORE, kWordIndicator, static_cast<sptr_t>(colours.wordMatch));
+}
+
+void ApplySymbols(const Sci& sci, const SymbolOptions& options)
+{
+    const COLORREF colour = Theme::Colors().symbol;
+
+    sci(SCI_SETVIEWWS, options.spaceTab ? SCWS_VISIBLEALWAYS : SCWS_INVISIBLE);
+    sci(SCI_SETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE, Rgba(colour, 255));
+    sci(SCI_SETWHITESPACESIZE, 2);
+    sci(SCI_SETVIEWEOL, options.endOfLine ? 1 : 0);
+    sci(SCI_SETINDENTATIONGUIDES, options.indentGuide ? SC_IV_LOOKBOTH : SC_IV_NONE);
+    sci(SCI_SETWRAPVISUALFLAGS, options.wrapSymbol ? SC_WRAPVISUALFLAG_END : SC_WRAPVISUALFLAG_NONE);
+
+    // Back to Scintilla's own: control characters as blobs with their names,
+    // invalid UTF-8 bytes as xHH.
+    sci(SCI_CLEARALLREPRESENTATIONS);
+
+    // Line ends: drawn only with SCI_SETVIEWEOL, then all in one colour
+    // instead of that of the line's last style.
+    SetColouredBlob(sci, "\r\n", "CRLF", colour);
+    SetColouredBlob(sci, "\r", "CR", colour);
+    SetColouredBlob(sci, "\n", "LF", colour);
+
+    if (options.nonPrinting)
+    {
+        for (const NonPrinting& character : kNonPrinting)
+        {
+            SetColouredBlob(sci, Utf8(character.codePoint), character.abbreviation, colour);
+        }
+    }
+
+    if (!options.controlChars)
+    {
+        // C0 without tab and the line ends, DEL, C1 (with NEL), LS and PS.
+        for (char32_t c = 1; c < 0x20; ++c)  // NUL cannot be named through the API; it stays a blob
+        {
+            if (c != U'\t' && c != U'\n' && c != U'\r')
+            {
+                SetHidden(sci, Utf8(c));
+            }
+        }
+        for (char32_t c = 0x7F; c < 0xA0; ++c)
+        {
+            SetHidden(sci, Utf8(c));
+        }
+        SetHidden(sci, Utf8(0x2028));
+        SetHidden(sci, Utf8(0x2029));
+    }
 }
 
 void ConfigureMiniMap(const Sci& sci, int pointSize)

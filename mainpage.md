@@ -106,6 +106,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   | Go to line (Menü *Edit*) | Alt+G | Gehe zu Zeile in der Code-Ansicht (siehe unten). |
   | Minimap (Menü *View*) | – | Minimap der Code-Ansicht ein/aus. |
   | Status bar (Menü *View*) | – | Statuszeile der Code-Ansicht ein/aus. |
+  | Show symbol (Menü *View*) | – | Leerzeichen/Tabs, Zeilenenden, nicht druckbare Zeichen, Steuerzeichen, alle Zeichen, Einrückungslinien, Umbruchsymbol der Code-Ansicht ein/aus (siehe unten). |
   | Tab size (Menü *View*, Klick auf *Tab size* in der Statuszeile) | – | Tabulatorbreite der Code-Ansicht, 1 bis 8 Spalten, Standard 3. |
   | Fold all / Unfold all (Menü *View*) | Alt+0 / Alt+Shift+0 | Alle Blöcke der Code-Ansicht zu- bzw. aufklappen. |
   | 1 … 5 (Menü *View → Fold level*) | Alt+1 … Alt+5 | Ebene n der Code-Ansicht zu-/aufklappen (Umschalter, siehe unten). |
@@ -173,6 +174,33 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   hellblau hinterlegt, Suchtreffer orange. Klicken oder Ziehen scrollt den
   Editor dorthin, das Mausrad scrollt den Editor. Ein-/ausblenden über
   *View → Minimap*, die Wahl wird gespeichert.
+- **Symbole** (*View → Show symbol*, wie in Notepad++), nur im Editor, nicht
+  in der Minimap; `CodeWindow::SetSymbols` mit `SymbolOptions`, umgesetzt von
+  `ApplySymbols` (CodeStyles.cpp):
+  - *Show space and tab*: Leerzeichen als Punkte, Tabs als Pfeile
+    (`SCI_SETVIEWWS`);
+  - *Show end of line*: Zeilenenden als Kästchen `CR`, `LF`, `CRLF`
+    (`SCI_SETVIEWEOL`);
+  - *Show non-printing characters*: unsichtbare Unicode-Zeichen als Kästchen
+    mit dem Kürzel ihres Namens, z. B. `NBSP` (U+00A0), `SHY`, `ZWSP`
+    (U+200B), `ZWJ`, `LRM`/`RLM`, `LRE` … `PDI`, `NNBSP`, `WJ`, `IDSP`
+    (U+3000), `ZWNBSP` (BOM, U+FEFF) – dieselbe Liste wie Notepad++;
+  - *Show control characters & Unicode EOL*: die C0- und C1-Steuerzeichen
+    (außer Tab, CR, LF), DEL sowie LS und PS (U+2028/2029) als Kästchen wie
+    `SOH`, `ESC`, `NEL`; ausgeschaltet nehmen sie keinen Platz ein (Darstellung
+    als Zero Width Space, wie Notepad++). NUL bleibt sichtbar, weil Scintilla
+    es über die API nicht ansprechen lässt; ungültige UTF-8-Bytes bleiben
+    immer als `xHH` sichtbar;
+  - *Show all characters*: angehakt, wenn die vier obigen an sind; schaltet
+    sie zusammen an bzw. (wenn angehakt) aus;
+  - *Show indent guide*: gepunktete Einrückungslinien (`SC_IV_LOOKBOTH`);
+  - *Show wrap symbol*: Pfeil am Ende umbrochener Zeilen bei *Wrap*.
+
+  Symbole, Kästchen und Linien haben eigene Theme-Farben (`Palette::symbol`,
+  `Palette::indentGuide`). Standard ist das bisherige Verhalten: nur
+  Steuerzeichen und Umbruchsymbol an. Die Wahl wird gespeichert
+  (`view.showSpaceTab`, `showEndOfLine`, `showNonPrinting`, `showControlChars`,
+  `showIndentGuide`, `showWrapSymbol`) und gilt auch für neue Filterfenster.
 - **Statuszeile** unter dem Text, von `CodeWindow` selbst gezeichnet (Farben
   des Themes): links die Cursorposition (`Ln 6, Col 1`) oder Anfang und Ende
   der Markierung mit Anzahl Zeichen und Zeilen
@@ -420,6 +448,7 @@ class CodeWindow {
   +SetContent(text, language, runs)
   +SetWordWrap(on)
   +SetMiniMap(on)
+  +SetSymbols(options)
   +ShowFind()
   +FindNext(forward)
   +SetFoldedLevels(levels)
@@ -430,6 +459,7 @@ class CodeWindow {
 class "CodeStyles.cpp" as Styles <<file>> {
   +ConfigureEditor(sci, pointSize)
   +ConfigureMiniMap(sci, pointSize)
+  +ApplySymbols(sci, options)
   +ApplyLanguage(sci, language, pointSize)
   +StyleFromRuns(sci, text, runs)
 }
@@ -521,6 +551,7 @@ struct ViewSettings {
   +formatting : bool
   +wordWrap : bool
   +miniMap : bool
+  +symbols : SymbolOptions
   +toolbarLabels : bool
   +foldedLevels : unsigned
   +zoom : int
@@ -614,6 +645,8 @@ Unter `%LOCALAPPDATA%\ClipWatch\window.json` liegen zwei Objekte:
 `window` (`WindowState`, Geometrie des zuletzt geschlossenen Fensters) und
 `view` (`ViewSettings`, die Schalter *Format*, *Wrap*, *Minimap*,
 *Status bar* als `statusBar`, die Tabulatorbreite als `tabWidth`,
+*Show symbol* als `showSpaceTab`, `showEndOfLine`, `showNonPrinting`,
+`showControlChars`, `showIndentGuide`, `showWrapSymbol`,
 *Toolbar labels*, die zugeklappten Ebenen als Liste, der Zoom in Punkten und
 *Allow only one instance* als `singleInstance`, *Start in tray* als
 `startInTray`, der globale Hotkey als Text `hotkey` wie „Win+Shift+V“ und
@@ -635,6 +668,12 @@ bleibt das jeweils andere Objekt erhalten.
     "formatting": true,
     "wordWrap": true,
     "miniMap": true,
+    "showSpaceTab": false,
+    "showEndOfLine": false,
+    "showNonPrinting": false,
+    "showControlChars": true,
+    "showIndentGuide": false,
+    "showWrapSymbol": true,
     "toolbarLabels": true,
     "foldedLevels": [2],
     "zoom": 2,

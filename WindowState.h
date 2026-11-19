@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "CodeStyles.h"
 #include "GlobalHotkey.h"
 #include "Theme.h"
 #include "XPathEngine.h"
@@ -54,6 +55,8 @@ struct WindowState
  * @code
  * "view": { "formatting": true, "webPages": false, "wordWrap": true, "miniMap": true,
  *           "statusBar": true, "tabWidth": 3,
+ *           "showSpaceTab": false, "showEndOfLine": false, "showNonPrinting": false,
+ *           "showControlChars": true, "showIndentGuide": false, "showWrapSymbol": true,
  *           "foldedLevels": [ 2, 3 ], "toolbarLabels": true, "zoom": 2,
  *           "theme": "system", "singleInstance": false,
  *           "startInTray": false, "hotkey": "Win+Shift+V", "hotkeyEnabled": true,
@@ -70,6 +73,7 @@ struct ViewSettings
     bool wordWrap = true;    ///< Long lines wrap at the window width.
     bool miniMap = true;     ///< CodeWindow shows the minimap.
     bool statusBar = true;   ///< CodeWindow shows the status bar.
+    SymbolOptions symbols;   ///< View > Show symbol; stored as "showSpaceTab", "showEndOfLine" and so on.
     int tabWidth = 3;        ///< Columns of a tab in the CodeWindow; see CodeWindow::SetTabWidth.
     unsigned foldedLevels = 0;  ///< Folded nesting levels, bit n-1 for level n; see CodeWindow::SetFoldedLevels.
     bool toolbarLabels = true;  ///< The toolbar buttons show their text.

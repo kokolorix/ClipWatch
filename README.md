@@ -33,6 +33,11 @@ installer. You run one EXE.
   ends with the number of characters and lines it spans, plus the tab size and
   the language. Status bar and tab size (1–8, default 3) are set in the
   **View** menu; a click on the tab size in the status bar changes it too.
+  **View → Show symbol** makes the invisible visible, as in Notepad++: spaces
+  and tabs, line ends (CR, LF, CRLF), non-printing Unicode characters (NBSP,
+  zero width space, LRM/RLM, BOM … as small labels), control characters and
+  Unicode line ends (hidden when switched off), all of them at once, indent
+  guides and the wrap symbol. The choices are remembered.
 - **Syntax highlighting with automatic language detection:** JSON/JSONC, XML,
   HTML, C/C++, C#, JavaScript/TypeScript, SQL (T-SQL and ANSI), PowerShell,
   Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS and Delphi

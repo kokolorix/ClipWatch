@@ -98,6 +98,46 @@ void ApplyEditorColours(const Sci& sci);
 void ApplyMiniMapColours(const Sci& sci);
 
 /**
+ * @brief What the editor shows of characters that are otherwise invisible
+ *        (View > Show symbol), as in Notepad++.
+ *
+ * The defaults are what the editor showed before the options existed.
+ */
+struct SymbolOptions
+{
+    bool spaceTab = false;      ///< Spaces as dots, tabs as arrows.
+    bool endOfLine = false;     ///< Line ends as CR, LF, CRLF blobs.
+    bool nonPrinting = false;   ///< Invisible Unicode characters (NBSP, ZWSP, LRM, BOM...) as blobs with their abbreviation.
+    bool controlChars = true;   ///< C0 and C1 control characters, LS and PS as blobs; hidden (zero width) when off.
+    bool indentGuide = false;   ///< Dotted lines at the indentation levels.
+    bool wrapSymbol = true;     ///< An arrow at the end of lines wrapped by word wrap.
+
+    /// @brief "Show all characters": the four character options are all on.
+    [[nodiscard]] bool AllCharacters() const noexcept
+    {
+        return spaceTab && endOfLine && nonPrinting && controlChars;
+    }
+
+    /// @brief Switches the four character options together.
+    void SetAllCharacters(bool on) noexcept
+    {
+        spaceTab = endOfLine = nonPrinting = controlChars = on;
+    }
+
+    friend bool operator==(const SymbolOptions&, const SymbolOptions&) = default;
+};
+
+/**
+ * @brief Shows or hides spaces, tabs, line ends, invisible and control
+ *        characters, indent guides and the wrap symbol in the theme colours.
+ *
+ * Sets the character representations anew each time, so it is also called
+ * after a switch between light and dark. Only for the editor: the minimap
+ * shows the text without symbols.
+ */
+void ApplySymbols(const Sci& sci, const SymbolOptions& options);
+
+/**
  * @brief Sets the lexer, its keywords and properties and the colours.
  *
  * Resets all styles to the default first, so switching languages leaves no

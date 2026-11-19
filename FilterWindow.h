@@ -38,6 +38,7 @@
 
 #pragma once
 
+#include "CodeStyles.h"
 #include "SyntaxHighlighter.h"
 #include "XPathCompletion.h"
 #include "XPathEngine.h"
@@ -57,6 +58,7 @@ struct FilterViewOptions
     bool wordWrap = true;
     bool miniMap = true;
     bool statusBar = true;
+    SymbolOptions symbols;     ///< See CodeWindow::SetSymbols.
     int  tabWidth = 3;         ///< See CodeWindow::SetTabWidth.
     int  zoom = 0;             ///< See CodeWindow::SetZoom.
     unsigned foldedLevels = 0; ///< See CodeWindow::SetFoldedLevels.
