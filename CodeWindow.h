@@ -19,6 +19,9 @@
  *   whole text at the same place;
  * - a go-to-line bar (Alt+G, ShowGoToLine) below it: the line is shown while
  *   the number is typed, Enter goes there, Escape back;
+ * - spaces and tabs, line ends, invisible Unicode and control characters,
+ *   indent guides and the wrap symbol can be shown, as in Notepad++
+ *   (SetSymbols);
  * - a status bar below the text (SetStatusBar): the caret position, or where
  *   the selection starts and ends with the number of characters and lines it
  *   spans; on the right the tab width and the language. A click on the tab
@@ -124,6 +127,17 @@ public:
 
     /// @brief Shows or hides the status bar.
     void SetStatusBar(bool show);
+
+    /**
+     * @brief Shows or hides spaces and tabs, line ends, invisible and control
+     *        characters, indent guides and the wrap symbol (View > Show symbol).
+     *
+     * Only in the editor; the minimap shows the text as it is.
+     */
+    void SetSymbols(const SymbolOptions& options);
+
+    /// @brief What SetSymbols set last.
+    [[nodiscard]] const SymbolOptions& Symbols() const noexcept { return m_symbols; }
 
     /// Smallest, largest and initial tab width, in columns.
     static constexpr int kMinTabWidth = 1;
@@ -414,6 +428,7 @@ private:
     sptr_t m_gotoFirstLine = 0;
     bool  m_miniMapVisible = true;
     bool  m_statusBarVisible = true;
+    SymbolOptions m_symbols;       ///< See SetSymbols.
     bool  m_matchCase = false;
     bool  m_wholeWord = false;
     bool  m_regex = false;

@@ -75,6 +75,8 @@ struct Palette
     COLORREF braceBad;               ///< Unmatched brace.
     COLORREF findMatch;              ///< Search matches.
     COLORREF wordMatch;              ///< Other occurrences of the selected word.
+    COLORREF symbol;                 ///< Shown spaces, tabs, line ends and invisible characters.
+    COLORREF indentGuide;            ///< Indent guides, when shown.
 };
 
 namespace Theme

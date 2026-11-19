@@ -208,6 +208,13 @@ ViewSettings LoadViewSettings()
         settings.wordWrap   = document.value.GetBoolean("view.wordWrap", settings.wordWrap);
         settings.miniMap    = document.value.GetBoolean("view.miniMap", settings.miniMap);
         settings.statusBar  = document.value.GetBoolean("view.statusBar", settings.statusBar);
+        SymbolOptions& symbols = settings.symbols;
+        symbols.spaceTab     = document.value.GetBoolean("view.showSpaceTab", symbols.spaceTab);
+        symbols.endOfLine    = document.value.GetBoolean("view.showEndOfLine", symbols.endOfLine);
+        symbols.nonPrinting  = document.value.GetBoolean("view.showNonPrinting", symbols.nonPrinting);
+        symbols.controlChars = document.value.GetBoolean("view.showControlChars", symbols.controlChars);
+        symbols.indentGuide  = document.value.GetBoolean("view.showIndentGuide", symbols.indentGuide);
+        symbols.wrapSymbol   = document.value.GetBoolean("view.showWrapSymbol", symbols.wrapSymbol);
         settings.tabWidth   = document.value.GetInt("view.tabWidth", settings.tabWidth);
         settings.toolbarLabels = document.value.GetBoolean("view.toolbarLabels", settings.toolbarLabels);
         settings.zoom       = document.value.GetInt("view.zoom", settings.zoom);
@@ -276,6 +283,12 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("wordWrap", settings.wordWrap);
     view->Set("miniMap", settings.miniMap);
     view->Set("statusBar", settings.statusBar);
+    view->Set("showSpaceTab", settings.symbols.spaceTab);
+    view->Set("showEndOfLine", settings.symbols.endOfLine);
+    view->Set("showNonPrinting", settings.symbols.nonPrinting);
+    view->Set("showControlChars", settings.symbols.controlChars);
+    view->Set("showIndentGuide", settings.symbols.indentGuide);
+    view->Set("showWrapSymbol", settings.symbols.wrapSymbol);
     view->Set("tabWidth", settings.tabWidth);
     view->Set("toolbarLabels", settings.toolbarLabels);
     view->Set("zoom", settings.zoom);

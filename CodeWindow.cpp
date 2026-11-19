@@ -179,6 +179,7 @@ bool CodeWindow::OnCreate()
     m_miniMap = Sci(miniMap);
     ConfigureEditor(m_editor, PointSize());
     ConfigureMiniMap(m_miniMap, PointSize());
+    ApplySymbols(m_editor, m_symbols);
     Theme::ApplyToControl(editor);  // scroll bars
     Theme::ApplyToControl(miniMap);
 
@@ -332,6 +333,7 @@ void CodeWindow::ApplyTheme()
     }
     ApplyEditorColours(m_editor);
     ApplyMiniMapColours(m_miniMap);
+    ApplySymbols(m_editor, m_symbols);  // the symbol colours are in the representations
     ApplyFindBarTheme();
 
     ApplyFoldedLevels();  // the lexer starts unfolded again
@@ -580,6 +582,19 @@ void CodeWindow::SetMiniMap(bool show)
         // vertical scroll bar beside it would only repeat that.
         m_editor(SCI_SETVSCROLLBAR, show ? 0 : 1);
         Layout();
+    }
+}
+
+void CodeWindow::SetSymbols(const SymbolOptions& options)
+{
+    if (m_symbols != options)
+    {
+        m_symbols = options;
+        ApplySymbols(m_editor, m_symbols);
+        // Shown line ends and blobs change the line widths, with word wrap
+        // also the wrapping; the minimap shades what the editor shows.
+        m_viewFirst = m_viewLast = -1;
+        UpdateMiniMapView();
     }
 }
 

@@ -1221,6 +1221,7 @@ bool MainWindow::OnCreate()
     m_wordWrap = s_settings.wordWrap;
     m_miniMap = s_settings.miniMap;
     m_statusBar = s_settings.statusBar;
+    m_symbols = s_settings.symbols;
     m_tabWidth = std::clamp(s_settings.tabWidth, CodeWindow::kMinTabWidth, CodeWindow::kMaxTabWidth);
     m_toolbarLabels = s_settings.toolbarLabels;
     m_foldedLevels = s_settings.foldedLevels & CodeWindow::kAllFoldLevels;
@@ -1247,6 +1248,7 @@ bool MainWindow::OnCreate()
         m_code->SetWordWrap(m_wordWrap);
         m_code->SetMiniMap(m_miniMap);
         m_code->SetStatusBar(m_statusBar);
+        m_code->SetSymbols(m_symbols);
         m_code->SetTabWidth(m_tabWidth);
         m_code->SetFoldedLevels(m_foldedLevels);
         m_code->SetZoom(m_zoom);
@@ -1701,6 +1703,7 @@ void MainWindow::OpenFilter()
     options.wordWrap = m_wordWrap;
     options.miniMap = m_miniMap;
     options.statusBar = m_statusBar;
+    options.symbols = m_symbols;
     options.tabWidth = m_tabWidth;
     options.zoom = m_zoom;
     m_filterWindow = FilterWindow::Create(m_hwnd, options);
@@ -1824,6 +1827,19 @@ void MainWindow::SyncCommandState()
         CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_miniMap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_STATUS_BAR, MF_BYCOMMAND | (m_statusBar ? MF_CHECKED : MF_UNCHECKED));
+        const std::pair<UINT, bool> symbols[] = {
+            { IDM_SHOW_SPACE_TAB, m_symbols.spaceTab },
+            { IDM_SHOW_END_OF_LINE, m_symbols.endOfLine },
+            { IDM_SHOW_NON_PRINTING, m_symbols.nonPrinting },
+            { IDM_SHOW_CONTROL_CHARS, m_symbols.controlChars },
+            { IDM_SHOW_ALL_CHARS, m_symbols.AllCharacters() },
+            { IDM_SHOW_INDENT_GUIDE, m_symbols.indentGuide },
+            { IDM_SHOW_WRAP_SYMBOL, m_symbols.wrapSymbol },
+        };
+        for (const auto& [command, on] : symbols)
+        {
+            CheckMenuItem(menu, command, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+        }
         CheckMenuRadioItem(menu, IDM_TAB_SIZE_1, IDM_TAB_SIZE_8,
                            static_cast<UINT>(IDM_TAB_SIZE_1 + m_tabWidth - CodeWindow::kMinTabWidth), MF_BYCOMMAND);
         EnableMenuItem(menu, IDM_COPY, MF_BYCOMMAND | (canCopy ? MF_ENABLED : MF_GRAYED));
@@ -1849,6 +1865,10 @@ void MainWindow::SyncCommandState()
         const UINT codeView = m_code != nullptr ? MF_ENABLED : MF_GRAYED;
         EnableMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | codeView);
         EnableMenuItem(menu, IDM_STATUS_BAR, MF_BYCOMMAND | codeView);
+        for (UINT command = IDM_SHOW_SPACE_TAB; command <= IDM_SHOW_WRAP_SYMBOL; ++command)
+        {
+            EnableMenuItem(menu, command, MF_BYCOMMAND | codeView);
+        }
         for (UINT command = IDM_TAB_SIZE_1; command <= IDM_TAB_SIZE_8; ++command)
         {
             EnableMenuItem(menu, command, MF_BYCOMMAND | codeView);
@@ -2072,6 +2092,7 @@ void MainWindow::RememberViewSettings()
     s_settings.wordWrap = m_wordWrap;
     s_settings.miniMap = m_miniMap;
     s_settings.statusBar = m_statusBar;
+    s_settings.symbols = m_symbols;
     s_settings.tabWidth = m_tabWidth;
     s_settings.toolbarLabels = m_toolbarLabels;
     s_settings.foldedLevels = m_foldedLevels;
@@ -2096,6 +2117,36 @@ void MainWindow::SetTabWidth(int columns)
         LOG_DETAILED_MESSAGE(Debug, L"Tab size chosen", std::to_wstring(width));
         RememberViewSettings();
     }
+    SyncCommandState();
+}
+
+void MainWindow::ToggleSymbol(UINT command)
+{
+    SymbolOptions& symbols = m_symbols;
+    switch (command)
+    {
+    case IDM_SHOW_SPACE_TAB:     symbols.spaceTab = !symbols.spaceTab; break;
+    case IDM_SHOW_END_OF_LINE:   symbols.endOfLine = !symbols.endOfLine; break;
+    case IDM_SHOW_NON_PRINTING:  symbols.nonPrinting = !symbols.nonPrinting; break;
+    case IDM_SHOW_CONTROL_CHARS: symbols.controlChars = !symbols.controlChars; break;
+    // As in Notepad++: checked when the four above are; all on, or all off when checked.
+    case IDM_SHOW_ALL_CHARS:     symbols.SetAllCharacters(!symbols.AllCharacters()); break;
+    case IDM_SHOW_INDENT_GUIDE:  symbols.indentGuide = !symbols.indentGuide; break;
+    case IDM_SHOW_WRAP_SYMBOL:   symbols.wrapSymbol = !symbols.wrapSymbol; break;
+    default:                     return;
+    }
+    if (m_code != nullptr)
+    {
+        m_code->SetSymbols(symbols);
+    }
+    const auto flag = [](const wchar_t* name, bool on) { return std::wstring(name) + (on ? L"+" : L"-"); };
+    LOG_DETAILED_MESSAGE(Debug, L"Show symbol changed",
+                         flag(L"space/tab", symbols.spaceTab) + L" " + flag(L"EOL", symbols.endOfLine) + L" " +
+                             flag(L"non-printing", symbols.nonPrinting) + L" " +
+                             flag(L"control", symbols.controlChars) + L" " +
+                             flag(L"indent guide", symbols.indentGuide) + L" " +
+                             flag(L"wrap symbol", symbols.wrapSymbol));
+    RememberViewSettings();
     SyncCommandState();
 }
 
@@ -3415,6 +3466,15 @@ void MainWindow::OnCommand(int id)
         LOG_MESSAGE(Debug, m_statusBar ? L"Status bar on" : L"Status bar off");
         RememberViewSettings();
         SyncCommandState();
+        break;
+    case IDM_SHOW_SPACE_TAB:
+    case IDM_SHOW_END_OF_LINE:
+    case IDM_SHOW_NON_PRINTING:
+    case IDM_SHOW_CONTROL_CHARS:
+    case IDM_SHOW_ALL_CHARS:
+    case IDM_SHOW_INDENT_GUIDE:
+    case IDM_SHOW_WRAP_SYMBOL:
+        ToggleSymbol(id);
         break;
     case IDM_TAB_SIZE_1:
     case IDM_TAB_SIZE_2:

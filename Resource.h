@@ -165,6 +165,15 @@
 // Edit > XPath of element to filter
 #define IDM_XPATH_OF_ELEMENT	32869
 
+// View > Show symbol (consecutive, enabled together)
+#define IDM_SHOW_SPACE_TAB		32870
+#define IDM_SHOW_END_OF_LINE	32871
+#define IDM_SHOW_NON_PRINTING	32872
+#define IDM_SHOW_CONTROL_CHARS	32873
+#define IDM_SHOW_ALL_CHARS		32874
+#define IDM_SHOW_INDENT_GUIDE	32875
+#define IDM_SHOW_WRAP_SYMBOL	32876
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -195,7 +204,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32870
+#define _APS_NEXT_COMMAND_VALUE		32877
 #define _APS_NEXT_CONTROL_VALUE		1013
 #define _APS_NEXT_SYMED_VALUE		110
 #endif

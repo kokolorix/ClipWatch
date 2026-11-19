@@ -33,7 +33,12 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Suchleiste, auch mit regulären Ausdrücken; ihr Zeilenfilter (Alt+L) zeigt
   mit denselben Optionen nur noch die Zeilen mit Treffern. Die Tabulatorbreite (1–8,
   Standard 3) lässt sich über **View → Tab size** oder per Klick in der
-  Statuszeile einstellen.
+  Statuszeile einstellen. **View → Show symbol** macht wie in Notepad++
+  Unsichtbares sichtbar: Leerzeichen und Tabs, Zeilenenden (CR, LF, CRLF),
+  nicht druckbare Unicode-Zeichen (NBSP, Zero Width Space, LRM/RLM, BOM … als
+  kleine Kürzel), Steuerzeichen und Unicode-Zeilenenden (ausgeschaltet
+  verborgen), alles auf einmal, Einrückungslinien und das Umbruchsymbol. Die
+  Wahl wird gespeichert.
 - **Syntax-Highlighting mit automatischer Spracherkennung:** JSON/JSONC, XML,
   HTML, C/C++, C#, JavaScript/TypeScript, SQL (T-SQL und ANSI), PowerShell,
   Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS und

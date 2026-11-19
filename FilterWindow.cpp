@@ -242,6 +242,7 @@ bool FilterWindow::OnCreate(const FilterViewOptions& options)
     m_code->SetWordWrap(options.wordWrap);
     m_code->SetMiniMap(options.miniMap);
     m_code->SetStatusBar(options.statusBar);
+    m_code->SetSymbols(options.symbols);
     m_code->SetTabWidth(options.tabWidth);
     m_code->SetZoom(options.zoom);
     m_foldedLevels = options.foldedLevels & CodeWindow::kAllFoldLevels;
