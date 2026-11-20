@@ -3,8 +3,8 @@
  * @brief Implementation of the explorer's filter and search.
  */
 
+#include "pch.h"  // first: MSVC skips everything before the precompiled header
 #ifdef _WIN32
-#include "pch.h"
 #include <windows.h>
 #endif
 #include "ExplorerScan.h"

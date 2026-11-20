@@ -3,8 +3,8 @@
  * @brief Implementation of the ZIP reader and of inflate (RFC 1951).
  */
 
+#include "pch.h"  // first: MSVC skips everything before the precompiled header
 #ifdef _WIN32
-#include "pch.h"
 #include <windows.h>
 #else
 #include <unistd.h>
