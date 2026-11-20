@@ -49,14 +49,41 @@ namespace ExplorerScan
     /// Files and folders visited at most.
     constexpr std::size_t kMaxVisited = 1000000;
 
-    /// What to look for.
+    /// What to look for, as typed; see NamePattern and TextPattern.
     struct Query
     {
         std::vector<std::filesystem::path> roots;  ///< Folders, archives or files.
-        std::wstring names;                        ///< Regular expression for names; empty: all.
-        std::wstring content;                      ///< Regular expression for lines; empty: no search.
-        bool matchCase = false;                    ///< For the content only.
+        std::wstring names;                        ///< Wildcards (or a regular expression) for names; empty: all.
+        bool namesRegex = false;                   ///< @c names is a regular expression.
+        bool namesMatchCase = false;               ///< The name filter distinguishes case.
+        std::wstring content;                      ///< Text (or a regular expression) for lines; empty: no search.
+        bool contentRegex = false;                 ///< @c content is a regular expression.
+        bool matchCase = false;                    ///< The search distinguishes case.
+        bool wholeWord = false;                    ///< The search matches whole words only.
     };
+
+    /**
+     * @brief The name filter as an ECMAScript pattern.
+     *
+     * Without @p regex, @p text holds wildcards as in Explorer: @c * any
+     * characters, @c ? one; several patterns are separated by @c ;. A
+     * pattern with wildcards must match the whole name (@c *.cpp), one
+     * without matches any name that contains it.
+     */
+    [[nodiscard]] std::wstring NamePattern(const std::wstring& text, bool regex);
+
+    /// @brief The search as an ECMAScript pattern: @p text literally unless @p regex; @p wholeWord adds @c \b around it.
+    [[nodiscard]] std::wstring TextPattern(const std::wstring& text, bool regex, bool wholeWord);
+
+    /**
+     * @brief Compiles the patterns of @p query.
+     *
+     * @param[out] names   The name filter; unset if there is none.
+     * @param[out] content The search; unset if there is none.
+     * @param[out] error   Why a pattern is invalid.
+     * @return @c false if a pattern is invalid.
+     */
+    bool Prepare(const Query& query, std::wregex& names, std::wregex& content, std::wstring& error);
 
     /// One match in a line.
     struct Match

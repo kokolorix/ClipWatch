@@ -383,7 +383,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |
 | DockPane.h / .cpp | Klasse `DockPane`: Bereich mit Kopfzeile, Splitter und Reitern unten, der an einen Rand des Hauptfensters andockt oder in einem eigenen Fenster schwebt, wie die Panels von VS Code; hält eine oder mehrere Seiten (`FilterWindow`, `ExplorerWindow`). |
 | DockManager.h / .cpp | Klasse `DockManager`: die Docks eines Hauptfensters. Höchstens ein angedockter Pane pro Rand, beliebig viele schwebende; ein Werkzeug an einem besetzten Rand wird ein weiterer Reiter. Schaltet Ränder ein und aus (`ShowSide`) und meldet `WM_DOCK_PANE`. |
-| ExplorerWindow.h / .cpp | Klasse `ExplorerWindow`: Explorer wie in VS Code, Baum aus Ordnern und ZIP-Archiven mit Dateinamenfilter und Textsuche (Regex), Mehrfachauswahl; meldet die Auswahl mit `WM_EXPLORER_OPEN` / `WM_EXPLORER_COPY` ans Hauptfenster. |
+| ExplorerWindow.h / .cpp | Klasse `ExplorerWindow`: Explorer wie in VS Code, Baum aus Ordnern und ZIP-Archiven mit Dateinamenfilter (Jokerzeichen oder Regex) und Textsuche (Text oder Regex, Aa, ganzes Wort), Baum oder flache Liste, Mehrfachauswahl; meldet die Auswahl mit `WM_EXPLORER_OPEN` / `WM_EXPLORER_COPY` ans Hauptfenster. |
 | ExplorerScan.h / .cpp | Namespace `ExplorerScan`: Filter und Suche des Explorers in einem Worker-Thread (`std::wregex`, ECMAScript), auch in Archiven; liefert Treffer in Paketen. Ohne Fenster. |
 | ZipArchive.h / .cpp | Namespace `Zip`: liest das zentrale Verzeichnis (ZIP64, SFX), entpackt Einträge mit eigenem Inflate (RFC 1951) samt CRC-Prüfung, baut den Baum und entpackt für das Hauptfenster in `%TEMP%\ClipWatch\<pid>` (`ExtractToTemp`). |
 | XPathCompletion.h / .cpp | Namespace `XPathCompletion`: Vorschläge im XPath-Filter (Ctrl+Space). `Names::Scan` sammelt Element-, Attribut- und JSON-Schlüsselnamen des Textes, `Complete` liest den Ausdruck vor der Schreibmarke und liefert, was dort passt. Ohne Windows und Saxon. |
@@ -724,11 +724,15 @@ wenn die Zwischenablage einem eigenen Fenster gehört. Ordner werden beim
 Aufklappen gelesen, Archive über `Zip::ReadDirectory` und `Zip::BuildTree`
 (einmal gelesen, zwischengespeichert).
 
-Filter und Suche laufen in `ExplorerScan::Run` in einem Worker-Thread, der
+`ExplorerScan::NamePattern` macht aus Jokerzeichen (`*.cpp; *.h`) und
+`TextPattern` aus Text (ggf. mit `\b` für ganze Wörter) ECMAScript-Muster;
+mit dem Schalter *.\** wird die Eingabe direkt verwendet. Filter und Suche laufen in `ExplorerScan::Run` in einem Worker-Thread, der
 Pakete von Treffern mit `PostMessage` schickt; eine Generationsnummer
 verwirft Pakete einer überholten Suche. Der Baum wird dann aus den Treffern
 aufgebaut; gefundene Zeilen stehen als eigene Einträge unter ihrer Datei,
-per Custom Draw mit grauer Zeilennummer und hervorgehobenem Treffer.
+per Custom Draw mit grauer Zeilennummer und hervorgehobenem Treffer. Mit
+dem Schalter ☰ stehen die Treffer flach unter ihrer Wurzel, der Ordner grau
+hinter dem Namen (`Node::detail`).
 
 Die Auswahl (Ctrl/Shift für mehrere) geht nach kurzer Pause als
 `ExplorerSelection` per `WM_EXPLORER_OPEN` ans Hauptfenster.

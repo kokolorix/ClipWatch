@@ -158,10 +158,15 @@ installer. You run one EXE.
 - Folders and archives open on demand. **ZIP archives** (also docx, xlsx,
   jar, nupkg, …) open like folders; their entries are read without unpacking
   the archive.
-- **Filter** for file names and **search** in the files' text, both
-  **regular expressions** (ECMAScript); **Aa** makes the search distinguish
-  case. The tree then shows only what matches, opened up to it; the search
-  lists the matching lines below each file with the match highlighted. Both
+- **Filter** for file names and **search** in the files' text, each with
+  the toggles of the find bar: **Aa** match case, **W** whole word (search),
+  **.\*** regular expression (ECMAScript). The filter takes **wildcards** as
+  in Explorer (`*.cpp; *.h`; without wildcards any name containing the
+  text), the search plain text, unless **.\*** is on. Alt+C, Alt+W, Alt+R in
+  the field switch them. The tree then shows only what matches, opened up
+  to it; the search lists the matching lines below each file with the match
+  highlighted. **☰** in the filter's row (Alt+L) lists the files found
+  flat, without their folders, each with its folder in grey. Both
   run in the background and also look into archives. The status line counts
   files and lines, or shows the error of an expression.
 - What is selected is shown in the main window **as if it had been copied

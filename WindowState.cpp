@@ -416,6 +416,11 @@ ExplorerSettings LoadExplorerSettings()
         return settings;
     }
     settings.matchCase = document.value.GetBoolean("explorer.matchCase", settings.matchCase);
+    settings.filterRegex = document.value.GetBoolean("explorer.filterRegex", settings.filterRegex);
+    settings.filterMatchCase = document.value.GetBoolean("explorer.filterMatchCase", settings.filterMatchCase);
+    settings.flat = document.value.GetBoolean("explorer.flat", settings.flat);
+    settings.wholeWord = document.value.GetBoolean("explorer.wholeWord", settings.wholeWord);
+    settings.searchRegex = document.value.GetBoolean("explorer.searchRegex", settings.searchRegex);
     settings.open = document.value.GetBoolean("explorer.open", settings.open);
     ReadDock(document.value, "explorer", settings.dock);
     if (const Json::Value* roots = document.value.FindPath("explorer.roots"))
@@ -451,6 +456,11 @@ bool SaveExplorerSettings(const ExplorerSettings& settings)
     }
     explorer.Set("roots", std::move(roots));
     explorer.Set("matchCase", settings.matchCase);
+    explorer.Set("filterRegex", settings.filterRegex);
+    explorer.Set("filterMatchCase", settings.filterMatchCase);
+    explorer.Set("flat", settings.flat);
+    explorer.Set("wholeWord", settings.wholeWord);
+    explorer.Set("searchRegex", settings.searchRegex);
     explorer.Set("open", settings.open);
     WriteDock(explorer, settings.dock);
     return Json::SaveFile(path, root);

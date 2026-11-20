@@ -140,7 +140,8 @@ struct XPathSettings
  * Stored in the settings file in an object of its own:
  * @code
  * "explorer": { "roots": [ "C:\\Projects\\ClipWatch", "D:\\Downloads\\archive.zip" ],
- *               "matchCase": false, "open": true,
+ *               "filterRegex": false, "filterMatchCase": false, "flat": false,
+ *               "matchCase": false, "wholeWord": false, "searchRegex": false, "open": true,
  *               "dock": "left", "dockSize": 300, "floating": false,
  *               "window": { "x": 900, "y": 120, "width": 640, "height": 480, "maximized": false } }
  * @endcode
@@ -148,7 +149,12 @@ struct XPathSettings
 struct ExplorerSettings
 {
     std::vector<std::filesystem::path> roots;  ///< Folders, archives and files shown at the top level.
+    bool filterRegex = false;                  ///< The file name filter is a regular expression, not wildcards.
+    bool filterMatchCase = false;              ///< The file name filter distinguishes case.
+    bool flat = false;                         ///< Filter and search list the files without their folders.
     bool matchCase = false;                    ///< The search distinguishes case.
+    bool wholeWord = false;                    ///< The search matches whole words.
+    bool searchRegex = false;                  ///< The search is a regular expression, not text.
     DockState dock{ DockSide::Left, 300 };     ///< Where the explorer pane is; at first on the left, as in Visual Studio Code.
     bool open = false;                         ///< It was open when it was last placed; new windows open it then.
 };

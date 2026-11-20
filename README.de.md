@@ -172,11 +172,16 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 - Ordner und Archive öffnen sich bei Bedarf. **ZIP-Archive** (auch docx,
   xlsx, jar, nupkg, …) öffnen sich wie Ordner; ihre Einträge werden gelesen,
   ohne das Archiv zu entpacken.
-- **Filter** für Dateinamen und **Suche** im Text der Dateien, beide als
-  **reguläre Ausdrücke** (ECMAScript); **Aa** unterscheidet bei der Suche
-  Groß- und Kleinschreibung. Der Baum zeigt dann nur, was passt, bis dorthin
-  aufgeklappt; die Suche listet unter jeder Datei die gefundenen Zeilen mit
-  hervorgehobenem Treffer. Beides läuft im Hintergrund und schaut auch in
+- **Filter** für Dateinamen und **Suche** im Text der Dateien, jeweils mit
+  den Schaltern der Suchleiste: **Aa** Groß-/Kleinschreibung, **W** ganzes
+  Wort (Suche), **.\*** regulärer Ausdruck (ECMAScript). Der Filter nimmt
+  **Jokerzeichen** wie im Explorer (`*.cpp; *.h`; ohne Jokerzeichen passt
+  jeder Name, der den Text enthält), die Suche einfachen Text, außer **.\***
+  ist an. Alt+C, Alt+W, Alt+R im Feld schalten sie um. Der Baum zeigt dann
+  nur, was passt, bis dorthin aufgeklappt; die Suche listet unter jeder
+  Datei die gefundenen Zeilen mit hervorgehobenem Treffer. **☰** in der
+  Zeile des Filters (Alt+L) listet die gefundenen Dateien flach, ohne
+  Ordnerstruktur, jede mit ihrem Ordner in Grau. Beides läuft im Hintergrund und schaut auch in
   Archive. Die Statuszeile zählt Dateien und Zeilen oder zeigt den Fehler
   eines Ausdrucks.
 - Was ausgewählt ist, zeigt das Hauptfenster **so, als wäre es im Explorer

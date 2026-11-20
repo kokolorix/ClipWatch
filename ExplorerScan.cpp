@@ -11,6 +11,7 @@
 #include "ZipArchive.h"
 #include <algorithm>
 #include <chrono>
+#include <cwchar>
 #include <cwctype>
 #include <fstream>
 #include <map>
@@ -161,6 +162,21 @@ namespace
             }
         }
         return text;
+    }
+
+    /// @brief @p text with the characters that mean something in ECMAScript escaped.
+    std::wstring Escape(std::wstring_view text)
+    {
+        std::wstring escaped;
+        for (const wchar_t c : text)
+        {
+            if (std::wcschr(L"\\^$.|?*+()[]{}/", c) != nullptr && c != L'\0')
+            {
+                escaped += L'\\';
+            }
+            escaped += c;
+        }
+        return escaped;
     }
 
     struct Walker
@@ -442,12 +458,91 @@ namespace ExplorerScan
         }
     }
 
+    std::wstring NamePattern(const std::wstring& text, bool regex)
+    {
+        if (regex)
+        {
+            return text;
+        }
+        std::wstring pattern;
+        std::size_t start = 0;
+        while (start <= text.size())
+        {
+            const std::size_t end = std::min(text.find(L';', start), text.size());
+            std::wstring_view part(text.data() + start, end - start);
+            while (!part.empty() && part.front() == L' ')
+            {
+                part.remove_prefix(1);
+            }
+            while (!part.empty() && part.back() == L' ')
+            {
+                part.remove_suffix(1);
+            }
+            if (!part.empty())
+            {
+                const bool wild = part.find_first_of(L"*?") != std::wstring_view::npos;
+                std::wstring alternative = wild ? L"^" : L"";
+                for (const wchar_t c : part)
+                {
+                    if (c == L'*')
+                    {
+                        alternative += L".*";
+                    }
+                    else if (c == L'?')
+                    {
+                        alternative += L'.';
+                    }
+                    else
+                    {
+                        alternative += Escape(std::wstring_view(&c, 1));
+                    }
+                }
+                if (wild)
+                {
+                    alternative += L'$';
+                }
+                pattern += (pattern.empty() ? L"" : L"|") + alternative;
+            }
+            start = end + 1;
+        }
+        return pattern;
+    }
+
+    std::wstring TextPattern(const std::wstring& text, bool regex, bool wholeWord)
+    {
+        if (text.empty())
+        {
+            return text;
+        }
+        const std::wstring pattern = regex ? text : Escape(text);
+        return wholeWord ? L"\\b(?:" + pattern + L")\\b" : pattern;
+    }
+
+    bool Prepare(const Query& query, std::wregex& names, std::wregex& content, std::wstring& error)
+    {
+        const std::wstring namePattern = NamePattern(query.names, query.namesRegex);
+        const std::wstring textPattern = TextPattern(query.content, query.contentRegex, query.wholeWord);
+        if (!namePattern.empty() && !Compile(namePattern, query.namesMatchCase, names, error))
+        {
+            return false;
+        }
+        if (!textPattern.empty() && !Compile(textPattern, query.matchCase, content, error))
+        {
+            return false;
+        }
+        return true;
+    }
+
     Summary Run(const Query& query, std::stop_token stop, const Sink& sink)
     {
         Walker walker{ query, stop, sink, {}, {}, {}, false, false, {} };
         std::wstring error;
-        walker.hasNames = !query.names.empty() && Compile(query.names, false, walker.names, error);
-        walker.hasContent = !query.content.empty() && Compile(query.content, query.matchCase, walker.content, error);
+        if (!Prepare(query, walker.names, walker.content, error))
+        {
+            return walker.summary;
+        }
+        walker.hasNames = !NamePattern(query.names, query.namesRegex).empty();
+        walker.hasContent = !query.content.empty();
         if (!walker.hasNames && !walker.hasContent)
         {
             return walker.summary;

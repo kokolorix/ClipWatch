@@ -8,8 +8,11 @@
  * the XPath filter as a tab when both are docked there.
  *
  * - At the top a filter for file names and a search in the files' text,
- *   both regular expressions (ECMAScript syntax, see ExplorerScan.h); "Aa"
- *   makes the search distinguish case. The filter ignores case.
+ *   each with toggles as in the find bar of the CodeWindow. The filter
+ *   takes wildcards (*.cpp; *.h), the search text; ".*" makes either a
+ *   regular expression (ECMAScript, see ExplorerScan.h), "Aa" distinguishes
+ *   case, "W" finds whole words only. The list toggle in the filter's row
+ *   shows the files found without their folders, each with its folder in grey.
  * - Below a status line: how many files match, how many lines were found,
  *   or the error of an expression in red.
  * - The rest is a tree. Its roots are the folders and archives copied
@@ -41,6 +44,7 @@
 #include "ZipArchive.h"
 #include <windows.h>
 #include <commctrl.h>
+#include <array>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -160,6 +164,7 @@ private:
         bool root = false;            ///< One of m_roots.
         ExplorerScan::Match match;    ///< For Kind::Match.
         std::size_t prefix = 0;       ///< For Kind::Match: characters of the line number in front of the preview.
+        std::size_t detail = 0;       ///< In the flat list: where the folder starts in the text, shown grey; 0 for none.
     };
 
     /// An archive's directory, read once.
@@ -230,11 +235,35 @@ private:
 
     [[nodiscard]] std::wstring Text(HWND control) const;
 
+    /// The toggles beside the filter and the search, in the order of the tab key.
+    enum Option : std::size_t
+    {
+        kFilterCase,   ///< "Aa" of the filter.
+        kFilterRegex,  ///< ".*" of the filter.
+        kFlat,         ///< The flat list.
+        kSearchCase,   ///< "Aa" of the search.
+        kSearchWord,   ///< "W" of the search.
+        kSearchRegex,  ///< ".*" of the search.
+        kOptionCount,
+    };
+
+    /// @brief @c true if the toggle is pressed.
+    [[nodiscard]] bool IsOn(Option option) const noexcept;
+
+    /// @brief Presses or releases a toggle, as a click does (Alt+C, Alt+W, Alt+R, Alt+L in a field).
+    void Toggle(Option option);
+
+    /// @brief The query the fields and toggles make.
+    [[nodiscard]] ExplorerScan::Query MakeQuery() const;
+
+    /// @brief Tab and Shift+Tab: filter, its toggles, search, its toggles, tree.
+    void FocusNext(HWND from, bool back);
+
     HWND m_hwnd = nullptr;
     HWND m_main = nullptr;
     HWND m_filter = nullptr;     ///< File name filter.
     HWND m_search = nullptr;     ///< Search in the files' text.
-    HWND m_matchCase = nullptr;  ///< Push-like check box "Aa".
+    std::array<HWND, kOptionCount> m_options{};  ///< Push-like check boxes, see Option.
     HWND m_status = nullptr;
     HWND m_tree = nullptr;
     HWND m_tips = nullptr;

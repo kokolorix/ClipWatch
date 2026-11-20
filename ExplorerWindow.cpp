@@ -38,7 +38,7 @@ namespace
     /// Child window identifiers.
     constexpr int kIdFilter = 100;
     constexpr int kIdSearch = 101;
-    constexpr int kIdMatchCase = 102;
+    constexpr int kIdOption = 110;  ///< The toggles: kIdOption + Option.
     constexpr int kIdStatus = 103;
     constexpr int kIdTree = 104;
 
@@ -204,7 +204,12 @@ void ExplorerWindow::SaveSettings() const
 {
     LoadSettings();
     s_settings.roots = m_roots;
-    s_settings.matchCase = SendMessageW(m_matchCase, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    s_settings.filterMatchCase = IsOn(kFilterCase);
+    s_settings.filterRegex = IsOn(kFilterRegex);
+    s_settings.flat = IsOn(kFlat);
+    s_settings.matchCase = IsOn(kSearchCase);
+    s_settings.wholeWord = IsOn(kSearchWord);
+    s_settings.searchRegex = IsOn(kSearchRegex);
     if (!SaveExplorerSettings(s_settings))
     {
         LOG_DETAILED_MESSAGE(Warning, L"Explorer settings could not be saved", GetSettingsFilePath().wstring());
@@ -238,7 +243,15 @@ bool ExplorerWindow::OnCreate()
     LoadSettings();
     m_roots = s_settings.roots;
     CreateControls();
-    SendMessageW(m_matchCase, BM_SETCHECK, s_settings.matchCase ? BST_CHECKED : BST_UNCHECKED, 0);
+    const std::pair<Option, bool> options[] = {
+        { kFilterCase, s_settings.filterMatchCase }, { kFilterRegex, s_settings.filterRegex },
+        { kFlat, s_settings.flat },                  { kSearchCase, s_settings.matchCase },
+        { kSearchWord, s_settings.wholeWord },       { kSearchRegex, s_settings.searchRegex },
+    };
+    for (const auto& [option, on] : options)
+    {
+        SendMessageW(m_options[option], BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    }
 
     // The system's icons, by file type: nothing is read from the files for them.
     SHFILEINFOW info{};
@@ -294,7 +307,11 @@ void ExplorerWindow::CreateControls()
     }
     if (m_filter != nullptr)
     {
-        for (HWND control : { m_filter, m_search, m_matchCase, m_status, m_tree })
+        for (HWND control : { m_filter, m_search, m_status, m_tree })
+        {
+            SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(m_font), TRUE);
+        }
+        for (HWND control : m_options)
         {
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(m_font), TRUE);
         }
@@ -319,7 +336,13 @@ void ExplorerWindow::CreateControls()
 
     m_filter = control(WS_EX_CLIENTEDGE, WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdFilter);
     m_search = control(WS_EX_CLIENTEDGE, WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdSearch);
-    m_matchCase = control(0, WC_BUTTONW, L"Aa", WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, kIdMatchCase);
+    // The toggles of the find bar of the CodeWindow; the list one only for the filter.
+    static constexpr const wchar_t* kOptionText[kOptionCount] = { L"Aa", L".*", L"\u2630", L"Aa", L"W", L".*" };
+    for (std::size_t option = 0; option < kOptionCount; ++option)
+    {
+        m_options[option] = control(0, WC_BUTTONW, kOptionText[option], WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE,
+                                    kIdOption + static_cast<int>(option));
+    }
     m_status = control(0, WC_STATICW, L"", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS, kIdStatus);
     m_tree = control(0, WC_TREEVIEWW, L"",
                      WS_TABSTOP | WS_VSCROLL | TVS_HASBUTTONS | TVS_LINESATROOT | TVS_SHOWSELALWAYS | TVS_INFOTIP |
@@ -328,9 +351,13 @@ void ExplorerWindow::CreateControls()
     TreeView_SetExtendedStyle(m_tree, TVS_EX_DOUBLEBUFFER | TVS_EX_FADEINOUTEXPANDOS,
                               TVS_EX_DOUBLEBUFFER | TVS_EX_FADEINOUTEXPANDOS);
 
-    SendMessageW(m_filter, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Filter file names (regex), e.g. \\.(cpp|h)$"));
-    SendMessageW(m_search, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Search in files (regex), e.g. TODO|FIXME"));
-    for (HWND field : { m_filter, m_search, m_matchCase })
+    SendMessageW(m_filter, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Filter file names, e.g. *.cpp; *.h"));
+    SendMessageW(m_search, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Search in files"));
+    for (HWND field : { m_filter, m_search })
+    {
+        SetWindowSubclass(field, EditProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    }
+    for (HWND field : m_options)
     {
         SetWindowSubclass(field, EditProc, 0, reinterpret_cast<DWORD_PTR>(this));
     }
@@ -340,12 +367,17 @@ void ExplorerWindow::CreateControls()
                              CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, m_hwnd, nullptr, hInst, nullptr);
     SendMessageW(m_tips, TTM_SETMAXTIPWIDTH, 0, 480);
     const std::pair<HWND, const wchar_t*> tips[] = {
-        { m_filter, L"Only files and folders whose name contains a match of this regular expression "
-                    L"(ECMAScript, case ignored), also in ZIP archives. Enter applies it at once, Escape clears it." },
-        { m_search, L"Lines of text files that contain a match of this regular expression (ECMAScript), "
-                    L"in the files the filter lets through, also in ZIP archives. Choose a line to see it in the "
-                    L"main window." },
-        { m_matchCase, L"Match case in the search" },
+        { m_filter, L"Only files and folders whose name matches, also in ZIP archives. Wildcards as in Explorer: "
+                    L"* any characters, ? one, several patterns separated by ; (*.cpp; *.h). Without wildcards a "
+                    L"name containing the text matches. Enter applies it at once, Escape clears it." },
+        { m_search, L"Lines of text files that contain this text, in the files the filter lets through, also in "
+                    L"ZIP archives. Choose a line to see it in the main window." },
+        { m_options[kFilterCase], L"Match case in file names (Alt+C)" },
+        { m_options[kFilterRegex], L"File name filter as a regular expression, ECMAScript syntax (Alt+R)" },
+        { m_options[kFlat], L"List the files found without their folders (Alt+L)" },
+        { m_options[kSearchCase], L"Match case (Alt+C)" },
+        { m_options[kSearchWord], L"Whole word (Alt+W)" },
+        { m_options[kSearchRegex], L"Regular expression, ECMAScript syntax (Alt+R)" },
     };
     for (const auto& [hwnd, text] : tips)
     {
@@ -372,20 +404,31 @@ void ExplorerWindow::Layout()
     HGDIOBJ old = SelectObject(hdc, m_font);
     TEXTMETRICW metrics{};
     GetTextMetricsW(hdc, &metrics);
-    SIZE caseSize{};
-    GetTextExtentPoint32W(hdc, L"AaWW", 4, &caseSize);
     SelectObject(hdc, old);
     ReleaseDC(m_hwnd, hdc);
 
     const int rowHeight = metrics.tmHeight + Scale(8, dpi);
     const int fieldWidth = std::max(0, width - 2 * margin);
+    const int button = rowHeight;  // square, as in the find bar
+    const int step = Scale(2, dpi);
     int y = margin;
-    MoveWindow(m_filter, margin, y, fieldWidth, rowHeight, TRUE);
-    y += rowHeight + gap;
-    const int caseWidth = caseSize.cx;
-    MoveWindow(m_search, margin, y, std::max(0, fieldWidth - caseWidth - gap), rowHeight, TRUE);
-    MoveWindow(m_matchCase, margin + std::max(0, fieldWidth - caseWidth), y, caseWidth, rowHeight, TRUE);
-    y += rowHeight + gap;
+
+    // A field with its toggles on the right.
+    auto row = [&](HWND field, std::initializer_list<Option> options)
+    {
+        const int buttons = static_cast<int>(options.size());
+        const int fieldRight = margin + std::max(0, fieldWidth - buttons * (button + step) - gap + step);
+        MoveWindow(field, margin, y, std::max(0, fieldRight - margin), rowHeight, TRUE);
+        int x = fieldRight + gap;
+        for (const Option option : options)
+        {
+            MoveWindow(m_options[option], x, y, button, rowHeight, TRUE);
+            x += button + step;
+        }
+        y += rowHeight + gap;
+    };
+    row(m_filter, { kFilterCase, kFilterRegex, kFlat });
+    row(m_search, { kSearchCase, kSearchWord, kSearchRegex });
     const int statusHeight = metrics.tmHeight + Scale(4, dpi);
     MoveWindow(m_status, margin, y, fieldWidth, statusHeight, TRUE);
     y += statusHeight + gap;
@@ -394,7 +437,11 @@ void ExplorerWindow::Layout()
 
 void ExplorerWindow::ApplyTheme()
 {
-    for (HWND control : { m_filter, m_search, m_matchCase, m_status, m_tips })
+    for (HWND control : { m_filter, m_search, m_status, m_tips })
+    {
+        Theme::ApplyToControl(control);
+    }
+    for (HWND control : m_options)
     {
         Theme::ApplyToControl(control);
     }
@@ -408,6 +455,57 @@ void ExplorerWindow::ApplyTheme()
         Theme::ApplyToControl(tips);
     }
     RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+}
+
+bool ExplorerWindow::IsOn(Option option) const noexcept
+{
+    return SendMessageW(m_options[option], BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+void ExplorerWindow::Toggle(Option option)
+{
+    SendMessageW(m_options[option], BM_SETCHECK, IsOn(option) ? BST_UNCHECKED : BST_CHECKED, 0);
+    SendMessageW(m_hwnd, WM_COMMAND, MAKEWPARAM(kIdOption + static_cast<int>(option), BN_CLICKED),
+                 reinterpret_cast<LPARAM>(m_options[option]));
+}
+
+ExplorerScan::Query ExplorerWindow::MakeQuery() const
+{
+    ExplorerScan::Query query;
+    query.roots = m_roots;
+    query.names = Text(m_filter);
+    query.namesRegex = IsOn(kFilterRegex);
+    query.namesMatchCase = IsOn(kFilterCase);
+    query.content = Text(m_search);
+    query.contentRegex = IsOn(kSearchRegex);
+    query.matchCase = IsOn(kSearchCase);
+    query.wholeWord = IsOn(kSearchWord);
+    return query;
+}
+
+void ExplorerWindow::FocusNext(HWND from, bool back)
+{
+    const HWND order[] = { m_filter, m_options[kFilterCase], m_options[kFilterRegex], m_options[kFlat],
+                           m_search, m_options[kSearchCase], m_options[kSearchWord], m_options[kSearchRegex], m_tree };
+    constexpr std::size_t count = std::size(order);
+    std::size_t index = 0;
+    while (index < count && order[index] != from)
+    {
+        ++index;
+    }
+    const std::size_t next = index == count ? 0 : (back ? index + count - 1 : index + 1) % count;
+    if (order[next] == m_filter)
+    {
+        FocusFilter();
+    }
+    else if (order[next] == m_search)
+    {
+        FocusSearch();
+    }
+    else
+    {
+        SetFocus(order[next]);
+    }
 }
 
 void ExplorerWindow::FocusFilter() const
@@ -733,11 +831,10 @@ void ExplorerWindow::Rebuild()
         ShowRoots();
         return;
     }
-    const bool matchCase = SendMessageW(m_matchCase, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    std::wregex regex;
+    std::wregex namesRegex;
+    std::wregex contentRegex;
     std::wstring error;
-    if ((!names.empty() && !ExplorerScan::Compile(names, false, regex, error)) ||
-        (!content.empty() && !ExplorerScan::Compile(content, matchCase, regex, error)))
+    if (!ExplorerScan::Prepare(MakeQuery(), namesRegex, contentRegex, error))
     {
         CancelScan();
         SetStatus(error, true);  // the last result stays
@@ -774,11 +871,7 @@ void ExplorerWindow::StartScan()
     m_matchCount = 0;
     UpdateStatus();
 
-    ExplorerScan::Query query;
-    query.roots = m_roots;
-    query.names = Text(m_filter);
-    query.content = Text(m_search);
-    query.matchCase = SendMessageW(m_matchCase, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    ExplorerScan::Query query = MakeQuery();
     LOG_DETAILED_MESSAGE(Debug, L"Explorer scan", L"names: " + query.names + L", content: " + query.content);
 
     // Detached, as the file inspection: a hanging network share must not block anything.
@@ -868,8 +961,38 @@ void ExplorerWindow::AddHit(const ExplorerScan::Hit& hit)
     }
 
     const std::size_t none = static_cast<std::size_t>(-1);
+    if (IsOn(kFlat) && !hit.parts.empty())
+    {
+        // The flat list: the item right below its root, its folder in grey behind the name.
+        const bool inArchive = hit.archivePart != none && hit.archivePart + 1 < hit.parts.size();
+        std::wstring folder;
+        for (std::size_t index = 0; index + 1 < hit.parts.size(); ++index)
+        {
+            key += hit.parts[index] + L"/";
+            folder += (folder.empty() ? L"" : L"\\") + hit.parts[index];
+        }
+        key += hit.parts.back() + L"/";
+        if (const auto found = m_scanItems.find(key); found != m_scanItems.end())
+        {
+            parent = found->second;
+        }
+        else
+        {
+            const Kind kind = hit.folder ? (inArchive ? Kind::ArchiveFolder : Kind::Folder)
+                            : hit.archive ? Kind::Archive
+                            : inArchive ? Kind::ArchiveFile : Kind::File;
+            const std::wstring& name = hit.parts.back();
+            const std::wstring text = folder.empty() ? name : name + L"  " + folder;
+            parent = Insert(parent, kind, text, hit.file, hit.entry, !hit.matches.empty());
+            if (Node* node = NodeOf(parent))
+            {
+                node->detail = folder.empty() ? 0 : name.size();
+            }
+            m_scanItems.emplace(key, parent);
+        }
+    }
     std::wstring entry;
-    for (std::size_t index = 0; index < hit.parts.size(); ++index)
+    for (std::size_t index = 0; index < hit.parts.size() && !IsOn(kFlat); ++index)
     {
         const bool last = index + 1 == hit.parts.size();
         const bool isArchive = hit.archivePart != none && index == hit.archivePart;
@@ -1372,7 +1495,7 @@ LRESULT ExplorerWindow::OnCustomDraw(NMTVCUSTOMDRAW& draw)
             draw.clrText = Theme::Colors().grayText;
             return CDRF_NEWFONT;
         }
-        if (node->kind == Kind::Match && (draw.nmcd.uItemState & CDIS_SELECTED) == 0)
+        if ((node->kind == Kind::Match || node->detail != 0) && (draw.nmcd.uItemState & CDIS_SELECTED) == 0)
         {
             return CDRF_NOTIFYPOSTPAINT;
         }
@@ -1391,6 +1514,32 @@ LRESULT ExplorerWindow::OnCustomDraw(NMTVCUSTOMDRAW& draw)
         const Palette& colours = Theme::Colors();
         HDC hdc = draw.nmcd.hdc;
         FillRect(hdc, &rect, Theme::Brush(colours.window));
+        SetBkMode(hdc, TRANSPARENT);
+        if (node->kind != Kind::Match)
+        {
+            // The flat list: the name, then its folder in grey.
+            wchar_t buffer[MAX_PATH * 2]{};
+            TVITEMW info{};
+            info.mask = TVIF_TEXT;
+            info.hItem = item;
+            info.pszText = buffer;
+            info.cchTextMax = static_cast<int>(std::size(buffer));
+            TreeView_GetItem(m_tree, &info);
+            const std::wstring_view text(buffer);
+            const std::size_t split = std::min(node->detail, text.size());
+            RECT part = rect;
+            part.left += 2;
+            SetTextColor(hdc, colours.text);
+            DrawTextW(hdc, text.data(), static_cast<int>(split), &part,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SIZE extent{};
+            GetTextExtentPoint32W(hdc, text.data(), static_cast<int>(split), &extent);
+            part.left += extent.cx;
+            SetTextColor(hdc, colours.grayText);
+            DrawTextW(hdc, text.data() + split, static_cast<int>(text.size() - split), &part,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            break;
+        }
         const std::wstring number = std::to_wstring(node->match.line + 1) + L": ";
         const std::wstring& preview = node->match.preview;
         const std::size_t start = std::min(node->match.previewStart, preview.size());
@@ -1503,12 +1652,13 @@ LRESULT ExplorerWindow::OnNotify(const NMHDR& header)
 LRESULT CALLBACK ExplorerWindow::EditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR data)
 {
     auto* window = reinterpret_cast<ExplorerWindow*>(data);
-    if (message == WM_KEYDOWN && hwnd == window->m_matchCase)
+    const bool field = hwnd == window->m_filter || hwnd == window->m_search;
+    if (message == WM_KEYDOWN && !field)
     {
-        // The button: only the keys that move on; no dialog manager does it here.
+        // A toggle: only the keys that move on; no dialog manager does it here.
         if (wParam == VK_TAB)
         {
-            GetKeyState(VK_SHIFT) < 0 ? window->FocusSearch() : static_cast<void>(SetFocus(window->m_tree));
+            window->FocusNext(hwnd, GetKeyState(VK_SHIFT) < 0);
             return 0;
         }
         if (wParam == VK_ESCAPE)
@@ -1552,37 +1702,32 @@ LRESULT CALLBACK ExplorerWindow::EditProc(HWND hwnd, UINT message, WPARAM wParam
             }
             break;
         case VK_TAB:
-        {
-            const bool back = GetKeyState(VK_SHIFT) < 0;
-            if (hwnd == window->m_filter)
-            {
-                if (back)
-                {
-                    SetFocus(window->m_tree);
-                }
-                else
-                {
-                    window->FocusSearch();
-                }
-            }
-            else
-            {
-                if (back)
-                {
-                    window->FocusFilter();
-                }
-                else
-                {
-                    SetFocus(window->m_matchCase);
-                }
-            }
+            window->FocusNext(hwnd, GetKeyState(VK_SHIFT) < 0);
             return 0;
-        }
         default:
             break;
         }
     }
-    else if (message == WM_CHAR && hwnd != window->m_matchCase && (wParam == L'\r' || wParam == L'\x1B' || wParam == L'\t'))
+    else if (message == WM_SYSKEYDOWN && field)
+    {
+        // As in the find bar: Alt and the letter of a toggle of this field.
+        const bool filter = hwnd == window->m_filter;
+        switch (wParam)
+        {
+        case 'C': window->Toggle(filter ? kFilterCase : kSearchCase); return 0;
+        case 'R': window->Toggle(filter ? kFilterRegex : kSearchRegex); return 0;
+        case 'W':
+            if (!filter)
+            {
+                window->Toggle(kSearchWord);
+                return 0;
+            }
+            break;
+        case 'L': window->Toggle(kFlat); return 0;
+        default: break;
+        }
+    }
+    else if (message == WM_CHAR && field && (wParam == L'\r' || wParam == L'\x1B' || wParam == L'\t'))
     {
         return 0;  // no beep
     }
@@ -1638,14 +1783,7 @@ LRESULT CALLBACK ExplorerWindow::TreeProc(HWND hwnd, UINT message, WPARAM wParam
     case WM_KEYDOWN:
         if (wParam == VK_TAB)
         {
-            if (GetKeyState(VK_SHIFT) < 0)
-            {
-                SetFocus(window->m_matchCase);
-            }
-            else
-            {
-                window->FocusFilter();
-            }
+            window->FocusNext(hwnd, GetKeyState(VK_SHIFT) < 0);
             return 0;
         }
         if (wParam == VK_ESCAPE)
@@ -1713,10 +1851,16 @@ LRESULT ExplorerWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
             SetTimer(m_hwnd, kScanTimer, kScanDelay, nullptr);
             return 0;
         }
-        if (id == kIdMatchCase && code == BN_CLICKED)
+        if (id >= kIdOption && id < kIdOption + static_cast<int>(kOptionCount) && code == BN_CLICKED)
         {
             SaveSettings();
-            if (GetWindowTextLengthW(m_search) > 0)
+            // Only what the toggle changes: the filter's for the filter, the list for either.
+            const auto option = static_cast<Option>(id - kIdOption);
+            const bool filterOption = option == kFilterCase || option == kFilterRegex;
+            const bool searchOption = option == kSearchCase || option == kSearchWord || option == kSearchRegex;
+            if ((filterOption && GetWindowTextLengthW(m_filter) > 0) ||
+                (searchOption && GetWindowTextLengthW(m_search) > 0) ||
+                (option == kFlat && m_scanMode))
             {
                 Rebuild();
             }
