@@ -55,8 +55,19 @@ namespace
     /// The search controls after the edit field, in layout order.
     constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext };
 
-    /// Width of the minimap at 96 DPI.
-    constexpr int kMiniMapWidth = 60;
+    /// Width of the minimap at 96 DPI, shared by all code windows; see CodeWindow::SetMiniMapWidth.
+    int s_miniMapWidth = CodeWindow::kDefaultMiniMapWidth;
+
+    /// The live code windows, to show a new minimap width in all of them.
+    std::vector<CodeWindow*> s_codeWindows;
+
+    /// Width of the grip at the left edge of the minimap, at 96 DPI: dragged
+    /// there, together with the border before it, the minimap gets wider or
+    /// narrower, as in Notepad++.
+    constexpr int kSplitterGrip = 4;
+
+    /// The text keeps at least this width when the minimap is dragged wider, at 96 DPI.
+    constexpr int kMinEditorWidth = 80;
 
     /// Width of the fold margin at 96 DPI.
     constexpr int kFoldMarginWidth = 14;
@@ -199,6 +210,7 @@ bool CodeWindow::OnCreate()
 
     SetWindowSubclass(editor, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
     SetWindowSubclass(miniMap, MiniMapProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    s_codeWindows.push_back(this);
 
     m_editor(SCI_SETVSCROLLBAR, m_miniMapVisible ? 0 : 1);  // see SetMiniMap
 
@@ -211,6 +223,7 @@ bool CodeWindow::OnCreate()
 void CodeWindow::OnDestroy()
 {
     KillTimer(m_hwnd, kMiniMapSyncTimer);
+    std::erase(s_codeWindows, this);
     if (m_findTips != nullptr)
     {
         DestroyWindow(m_findTips);
@@ -403,13 +416,24 @@ void CodeWindow::Layout()
         top = y + rowHeight + pad;
     }
 
-    const int miniMapWidth = m_miniMapVisible ? Scale(kMiniMapWidth, dpi) : 0;
+    int miniMapWidth = 0;
+    if (m_miniMapVisible)
+    {
+        // A narrow window shrinks the minimap first down to its minimum,
+        // then the text; the stored width stays for a wider window.
+        const int wanted = m_resizing ? m_resizeWidth : Scale(s_miniMapWidth, dpi);
+        const int fits = std::max(Scale(kMinMiniMapWidth, dpi), width - Scale(kMinEditorWidth, dpi));
+        miniMapWidth = std::min(wanted, fits);
+    }
     const int separator = m_miniMapVisible ? 1 : 0;  // the background shows through
     const int editorWidth = std::max(0, width - miniMapWidth - separator);
     const int editorHeight = std::max(0, height - top - m_statusHeight);
     MoveWindow(m_editor.Window(), 0, top, editorWidth, editorHeight, TRUE);
     MoveWindow(m_miniMap.Window(), editorWidth + separator, top, miniMapWidth, editorHeight, TRUE);
     ShowWindow(m_miniMap.Window(), m_miniMapVisible ? SW_SHOWNA : SW_HIDE);
+    m_splitter = m_miniMapVisible
+                     ? RECT{ editorWidth, top, editorWidth + separator + Scale(kSplitterGrip, dpi), top + editorHeight }
+                     : RECT{};
 
     const RECT bar = StatusBarRect();
     InvalidateRect(m_hwnd, &bar, FALSE);
@@ -582,6 +606,86 @@ void CodeWindow::SetMiniMap(bool show)
         // vertical scroll bar beside it would only repeat that.
         m_editor(SCI_SETVSCROLLBAR, show ? 0 : 1);
         Layout();
+    }
+}
+
+void CodeWindow::SetMiniMapWidth(int width)
+{
+    width = std::clamp(width, kMinMiniMapWidth, kMaxMiniMapWidth);
+    if (width != s_miniMapWidth)
+    {
+        s_miniMapWidth = width;
+        for (CodeWindow* window : s_codeWindows)
+        {
+            if (window->m_miniMapVisible)
+            {
+                window->Layout();
+            }
+        }
+    }
+}
+
+int CodeWindow::MiniMapWidth() noexcept
+{
+    return s_miniMapWidth;
+}
+
+bool CodeWindow::OnSplitter(POINT client) const noexcept
+{
+    return m_miniMapVisible && PtInRect(&m_splitter, client) != FALSE;
+}
+
+void CodeWindow::BeginSplitterDrag(POINT client)
+{
+    RECT miniMap{};
+    GetWindowRect(m_miniMap.Window(), &miniMap);
+    MapWindowPoints(nullptr, m_hwnd, reinterpret_cast<POINT*>(&miniMap), 2);
+    m_resizing = true;
+    m_resizeWidth = miniMap.right - miniMap.left;
+    m_resizeGrab = client.x - m_splitter.left;
+    SetCapture(m_hwnd);
+    SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+}
+
+void CodeWindow::DragSplitter(POINT client)
+{
+    RECT area{};
+    GetClientRect(m_hwnd, &area);
+    const UINT dpi = GetDpiForWindow(m_hwnd);
+    // The border follows the mouse; the minimap ends at the right edge.
+    const int border = client.x - m_resizeGrab;
+    // The text keeps its minimum, as in Layout.
+    const int widest = std::max(Scale(kMinMiniMapWidth, dpi),
+                                std::min(Scale(kMaxMiniMapWidth, dpi),
+                                         static_cast<int>(area.right) - Scale(kMinEditorWidth, dpi)));
+    const int width = std::clamp(static_cast<int>(area.right) - border - 1, Scale(kMinMiniMapWidth, dpi), widest);
+    SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+    if (width != m_resizeWidth)
+    {
+        m_resizeWidth = width;
+        Layout();
+    }
+}
+
+void CodeWindow::EndSplitterDrag()
+{
+    if (!m_resizing)
+    {
+        return;
+    }
+    m_resizing = false;
+    const UINT dpi = GetDpiForWindow(m_hwnd);
+    const int width = std::clamp(MulDiv(m_resizeWidth, 96, static_cast<int>(dpi)), kMinMiniMapWidth,
+                                 kMaxMiniMapWidth);
+    const bool changed = width != s_miniMapWidth;
+    SetMiniMapWidth(width);  // also lays out the other code windows
+    Layout();                // this one in any case: rounded to 96 DPI
+    if (changed)
+    {
+        if (HWND owner = GetAncestor(m_hwnd, GA_ROOTOWNER))
+        {
+            SendMessageW(owner, WM_CODE_MINIMAP_WIDTH_CHANGED, static_cast<WPARAM>(width), 0);
+        }
     }
 }
 
@@ -2815,6 +2919,15 @@ LRESULT CALLBACK CodeWindow::MiniMapProc(HWND hwnd, UINT message, WPARAM wParam,
     // The minimap is a scroll control: no caret, no selection, no focus.
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
+    {
+        POINT parent = point;
+        MapWindowPoints(hwnd, window->m_hwnd, &parent, 1);
+        if (window->OnSplitter(parent))
+        {
+            window->BeginSplitterDrag(parent);  // the code window takes the mouse
+            return 0;
+        }
+    }
         SetCapture(hwnd);
         window->m_dragging = true;
         window->ScrollToMiniMapPoint(point);
@@ -2854,8 +2967,13 @@ LRESULT CALLBACK CodeWindow::MiniMapProc(HWND hwnd, UINT message, WPARAM wParam,
         return SendMessageW(window->m_editor.Window(), message, wParam, lParam);
 
     case WM_SETCURSOR:
-        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+    {
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        ScreenToClient(window->m_hwnd, &cursor);
+        SetCursor(LoadCursorW(nullptr, window->OnSplitter(cursor) ? IDC_SIZEWE : IDC_ARROW));
         return TRUE;
+    }
 
     case WM_NCDESTROY:
         RemoveWindowSubclass(hwnd, MiniMapProc, 0);
@@ -2901,17 +3019,53 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_LBUTTONDOWN:
-        OnStatusBarClick(POINT{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) });
+    {
+        const POINT point{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+        if (OnSplitter(point))
+        {
+            BeginSplitterDrag(point);
+        }
+        else
+        {
+            OnStatusBarClick(point);
+        }
+        return 0;
+    }
+
+    case WM_MOUSEMOVE:
+        if (m_resizing)
+        {
+            DragSplitter(POINT{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) });
+            return 0;
+        }
+        break;
+
+    case WM_LBUTTONUP:
+        if (m_resizing)
+        {
+            ReleaseCapture();  // WM_CAPTURECHANGED ends the drag
+            return 0;
+        }
+        break;
+
+    case WM_CAPTURECHANGED:
+        // Also when another window takes the mouse, e.g. a message box: the
+        // width reached so far stays.
+        EndSplitterDrag();
         return 0;
 
     case WM_SETCURSOR:
-        // A hand over the tab width, which opens a menu.
+        // A hand over the tab width, which opens a menu; arrows to the sides
+        // over the border before the minimap.
         if (reinterpret_cast<HWND>(wParam) == m_hwnd && LOWORD(lParam) == HTCLIENT)
         {
             POINT point{};
             GetCursorPos(&point);
             ScreenToClient(m_hwnd, &point);
-            SetCursor(LoadCursorW(nullptr, PtInRect(&m_tabWidthField, point) ? IDC_HAND : IDC_ARROW));
+            const wchar_t* cursor = OnSplitter(point)                    ? IDC_SIZEWE
+                                    : PtInRect(&m_tabWidthField, point) ? IDC_HAND
+                                                                        : IDC_ARROW;
+            SetCursor(LoadCursorW(nullptr, cursor));
             return TRUE;
         }
         break;

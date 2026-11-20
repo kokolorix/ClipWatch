@@ -185,6 +185,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     // The theme first: windows and menus take their colours from it.
     Theme::Initialize(viewSettings.theme);
     MainWindow::SetViewSettings(viewSettings);
+    CodeWindow::SetMiniMapWidth(viewSettings.miniMapWidth);  // shared by all code windows
 
     // Start in tray: hidden until the icon is clicked; overrides a shortcut's show command.
     const bool startInTray = viewSettings.startInTray;

@@ -61,6 +61,12 @@ constexpr UINT WM_CODE_ZOOM_CHANGED = WM_APP + 22;
 /// @c wParam is the new width (see CodeWindow::SetTabWidth), as an @c int.
 constexpr UINT WM_CODE_TAB_WIDTH_CHANGED = WM_APP + 23;
 
+/// Sent to the top-level owner (GA_ROOTOWNER) when the user dragged the
+/// minimap to a new width; @c wParam is the new width (see
+/// CodeWindow::SetMiniMapWidth), as an @c int. The owner saves it; the other
+/// code windows already show it.
+constexpr UINT WM_CODE_MINIMAP_WIDTH_CHANGED = WM_APP + 25;
+
 /**
  * @brief The code child window; one instance per window handle.
  */
@@ -124,6 +130,23 @@ public:
 
     /// @brief Shows or hides the minimap.
     void SetMiniMap(bool show);
+
+    /// Narrowest, default and widest minimap, at 96 DPI.
+    static constexpr int kMinMiniMapWidth = 30;
+    static constexpr int kDefaultMiniMapWidth = 60;
+    static constexpr int kMaxMiniMapWidth = 600;
+
+    /**
+     * @brief Width of the minimap at 96 DPI, for all code windows.
+     *
+     * As in Notepad++'s document map the user drags the border between the
+     * text and the minimap; every code window shows the same width. The value
+     * is clamped to kMinMiniMapWidth..kMaxMiniMapWidth.
+     */
+    static void SetMiniMapWidth(int width);
+
+    /// @brief See SetMiniMapWidth.
+    [[nodiscard]] static int MiniMapWidth() noexcept;
 
     /// @brief Shows or hides the status bar.
     void SetStatusBar(bool show);
@@ -317,6 +340,10 @@ private:
     void ApplyFoldedLevels();
     void UpdateMiniMapView();
     void ScrollToMiniMapPoint(POINT client);
+    [[nodiscard]] bool OnSplitter(POINT client) const noexcept;
+    void BeginSplitterDrag(POINT client);
+    void DragSplitter(POINT client);
+    void EndSplitterDrag();
     void HighlightBraces();
     void HighlightSelectedWord();
 
@@ -437,6 +464,10 @@ private:
     bool  m_linesFiltered = false; ///< Lines are hidden by the filter now; see UpdateLineFilter.
     bool  m_filterSuspended = false; ///< Whole text shown by a double-click; see ToggleFilterSuspended.
     bool  m_dragging = false;      ///< The minimap is being dragged.
+    bool  m_resizing = false;      ///< The border before the minimap is being dragged.
+    int   m_resizeWidth = 0;       ///< Minimap width in pixels while resizing.
+    int   m_resizeGrab = 0;        ///< Mouse x minus the border's x at the start of the drag.
+    RECT  m_splitter{};            ///< The border before the minimap, plus the grip on the minimap; client coordinates.
 
     bool  m_hadSelection = false;  ///< Last reported selection state.
     bool  m_editable = false;      ///< See SetEditable.

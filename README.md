@@ -25,7 +25,7 @@ installer. You run one EXE.
 
 ### Clipboard content
 - **Text and code:** shown in a [Scintilla](https://www.scintilla.org)
-  view with line numbers, folding, a minimap, bracket matching, highlighting of
+  view with line numbers, folding, a minimap (width adjustable by dragging its edge), bracket matching, highlighting of
   the selected word, zoom, and a search bar that supports regular expressions.
   Its line filter (Alt+L) shows only the lines with a match, with the same
   options: match case, whole word, regular expression.
