@@ -89,6 +89,11 @@ namespace
         { XPathInput::Auto, "auto" }, { XPathInput::Xml, "xml" }, { XPathInput::Json, "json" }, { XPathInput::Text, "text" },
     };
 
+    /// Names of DockSide in the settings file.
+    constexpr std::pair<DockSide, const char*> kDockSideNames[] = {
+        { DockSide::Left, "left" }, { DockSide::Top, "top" }, { DockSide::Right, "right" }, { DockSide::Bottom, "bottom" },
+    };
+
     /// Expressions read from the file at most; FilterWindow keeps fewer.
     constexpr std::size_t kMaxXPathHistory = 100;
 
@@ -334,7 +339,17 @@ XPathSettings LoadXPathSettings()
     }
 
     settings.anyNamespace = document.value.GetBoolean("xpath.anyNamespace", settings.anyNamespace);
-    ReadGeometry(document.value, "xpath.window", settings.window);
+    ReadGeometry(document.value, "xpath.window", settings.dock.window);
+    const std::string side = document.value.GetString("xpath.dock", "right");
+    for (const auto& [value, name] : kDockSideNames)
+    {
+        if (side == name)
+        {
+            settings.dock.side = value;
+        }
+    }
+    settings.dock.size = std::clamp(document.value.GetInt("xpath.dockSize", 0), 0, 10000);
+    settings.dock.floating = document.value.GetBoolean("xpath.floating", false);
     const std::string input = document.value.GetString("xpath.input", "auto");
     for (const auto& [value, name] : kXPathInputNames)
     {
@@ -398,9 +413,18 @@ bool SaveXPathSettings(const XPathSettings& settings)
     }
     xpath->Set("history", std::move(history));
 
-    if (settings.window.HasGeometry())
+    for (const auto& [value, name] : kDockSideNames)
     {
-        WriteGeometry(xpath->Set("window", Json::Value::Object{}), settings.window);
+        if (settings.dock.side == value)
+        {
+            xpath->Set("dock", name);
+        }
+    }
+    xpath->Set("dockSize", settings.dock.size);
+    xpath->Set("floating", settings.dock.floating);
+    if (settings.dock.window.HasGeometry())
+    {
+        WriteGeometry(xpath->Set("window", Json::Value::Object{}), settings.dock.window);
     }
 
     return Json::SaveFile(path, root);

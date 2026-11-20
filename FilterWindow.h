@@ -2,9 +2,13 @@
  * @file FilterWindow.h
  * @brief Window that filters the text of a ClipWatch window with XPath 3.1.
  *
- * Opened from a MainWindow (Edit > XPath filter, Ctrl+Shift+Q) and owned by
- * it: it stays in front of that window, is minimized and hidden with it and
- * closes with it. Each MainWindow has at most one.
+ * Opened from a MainWindow (Edit > XPath filter, Ctrl+Shift+Q) in a
+ * DockPane (DockPane.h): docked to the left, top, right or bottom edge of
+ * that window like a panel in Visual Studio Code, with a splitter to size
+ * it, or floating in a window of its own that stays in front of the main
+ * window, is minimized and hidden with it and closes with it. Where it is
+ * and how big is kept in the settings (XPathSettings::dock) for the next
+ * one. Each MainWindow has at most one.
  *
  * - At the top the expression, a combo box whose list holds the last
  *   expressions; the input (Auto, XML, JSON, Text); and "Any namespace"
@@ -32,8 +36,14 @@
  *
  * Copying a selection of the result (Ctrl+C) behaves as in the main
  * window: the source window pauses, so it keeps the text the filter works
- * on, and another window shows the copy. Commands the filter window does
- * not handle itself (Ctrl+M, Ctrl+H, ...) go to its main window.
+ * on, and another window shows the copy. Commands the filter does not
+ * handle itself (Ctrl+M, Ctrl+H, ...) go to its main window. The keyboard
+ * shortcuts reach the filter through its main window (or the floating
+ * window), which passes them on with HandleCommand while the focus is in
+ * the filter.
+ *
+ * Escape in the expression gives the focus back to the main window's text
+ * while docked, and closes the filter while it floats.
  */
 
 #pragma once
@@ -41,6 +51,7 @@
 #include "CodeStyles.h"
 #include "SyntaxHighlighter.h"
 #include "XPathCompletion.h"
+#include "WindowState.h"
 #include "XPathEngine.h"
 #include <windows.h>
 #include <memory>
@@ -49,7 +60,7 @@
 
 class CodeWindow;
 
-/// Sent to the owner when a filter window closes; @c wParam is its handle.
+/// Sent to the MainWindow when its filter closes; @c wParam is the filter's handle.
 constexpr UINT WM_FILTER_CLOSED = WM_APP + 41;
 
 /// Options of the result view, taken over from the main window.
@@ -74,19 +85,29 @@ public:
     static bool Register(HINSTANCE instance);
 
     /**
-     * @brief Creates and shows a filter window for @p owner.
+     * @brief Creates the filter as a child of @p parent, its DockPane.
      *
-     * Opens where the last filter window was closed (position, size and
-     * maximized, see XPathSettings::window), moved onto a monitor if that
-     * place is no longer visible. The first time it is placed to the right
-     * of the owner if there is room on its monitor, otherwise over its
-     * right half.
-     *
-     * @param owner   The MainWindow whose text is filtered; owns the window.
+     * @param parent  The pane it is shown in; the filter sets its title.
+     * @param main    The MainWindow whose text is filtered; gets WM_FILTER_CLOSED.
      * @param options Word wrap, minimap and zoom of the result view.
      * @return The window, or @c nullptr on failure.
      */
-    static HWND Create(HWND owner, const FilterViewOptions& options);
+    static HWND Create(HWND parent, HWND main, const FilterViewOptions& options);
+
+    /// @brief Where the last filter pane was (XPathSettings::dock); read from the settings the first time.
+    [[nodiscard]] static DockState Dock();
+
+    /// @brief Keeps @p state for the next filter pane and saves it.
+    static void SaveDock(const DockState& state);
+
+    /**
+     * @brief Carries out a menu command or shortcut meant for the filter.
+     *
+     * The MainWindow calls it while the focus is in the filter.
+     *
+     * @return @c true if the filter handled @p id, @c false if it is the main window's.
+     */
+    bool HandleCommand(int id);
 
     /// @brief The object behind a filter window handle, or @c nullptr.
     [[nodiscard]] static FilterWindow* From(HWND hwnd) noexcept;
@@ -117,7 +138,7 @@ public:
     void SetExpression(const std::wstring& expression, XPathInput input);
 
 private:
-    explicit FilterWindow(HWND hwnd) noexcept : m_hwnd(hwnd) {}
+    FilterWindow(HWND hwnd, HWND main) noexcept : m_hwnd(hwnd), m_main(main) {}
 
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
@@ -176,6 +197,7 @@ private:
     [[nodiscard]] const XPathCompletion::Names& DocumentNames();
 
     HWND        m_hwnd = nullptr;
+    HWND        m_main = nullptr;        ///< The MainWindow whose text is filtered.
     HWND        m_label = nullptr;       ///< "XPath 3.1".
     HWND        m_expression = nullptr;  ///< Combo box with edit field.
     HWND        m_input = nullptr;       ///< Combo box: Auto, XML, JSON, Text.
@@ -185,7 +207,6 @@ private:
     HWND        m_codeWindow = nullptr;
     CodeWindow* m_code = nullptr;
     HFONT       m_font = nullptr;
-    HWND        m_lastFocus = nullptr;   ///< Had the focus when the window was deactivated.
     HWND        m_expressionEdit = nullptr;  ///< The edit field of m_expression.
 
     HWND        m_completion = nullptr;      ///< Popup with the suggestions; created on first use.

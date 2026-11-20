@@ -149,11 +149,26 @@ installer. You run one EXE.
   (Ctrl+E).
 
 ### XPath filter
-- **Edit → XPath filter** (Ctrl+Shift+Q) opens a window next to the current
-  one that filters its text with **XPath 3.1**. The result is shown in a code
-  view of its own (highlighting, folding, search) and updates while you type.
-  The filter follows its window: new clipboard text is filtered right away.
-  It opens where the last filter window was closed, with the same size.
+- **Edit → XPath filter** (Ctrl+Shift+Q, or the **XPath** button in the
+  toolbar) opens a pane that filters the window's text with **XPath 3.1**.
+  The result is shown in a code view of its own (highlighting, folding,
+  search) and updates while you type. The filter follows its window: new
+  clipboard text is filtered right away.
+- **Docking**, as the panels of Visual Studio Code: the pane is docked to
+  the right of the text at first, below the toolbar, with a splitter to
+  size it. The buttons in its header dock it **left**, at the **bottom** or
+  **right**, let it **float** in a window of its own, or close it; a right
+  click on the header also offers **top**, a double click switches between
+  docked and floating. Dragging the header pulls the pane out into a
+  floating window; moving a floating window near an edge of the main window
+  shows where it docks when released (hold Ctrl to keep it floating). Also
+  in **Edit → XPath filter position**. Edge, size and the floating window's
+  place are kept for the next time.
+- Ctrl+Shift+Q opens the filter, puts the focus into it, and closes it
+  when it has the focus already. While the focus is in the filter, the
+  shortcuts act on its result (Ctrl+C, Ctrl+F, Alt+1..9, Ctrl+W closes
+  the filter). Escape in the expression gives the focus back to the text;
+  a floating filter closes.
 - **Input:** *Auto* takes XML or JSON from the content; *XML*, *JSON* and
   *Text* force it.
 
@@ -244,7 +259,7 @@ installer. You run one EXE.
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |
-| Ctrl+Shift+Q | XPath filter (in it: Ctrl+Space suggests, Enter keeps the expression, Escape closes) |
+| Ctrl+Shift+Q | XPath filter: open, focus, close (in it: Ctrl+Space suggests, Enter keeps the expression, Escape back to the text) |
 | Ctrl+Shift+X | XPath of the XML element or JSON value at the caret into the filter |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
@@ -304,7 +319,7 @@ need Java, and `PLANTUML_JAR_PATH` must point to
 
 | What | Where |
 |---|---|
-| Settings (window geometry, view options, tray options, hotkey, XPath history and filter window position) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Settings (window geometry, view options, tray options, hotkey, XPath history and where the filter is docked) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-separated, the last ten runs) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Every option is saved as soon as you change it. `window.json` is plain JSON and
@@ -333,7 +348,8 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `MainWindow.*` | Top-level window: toolbar, menus, clipboard monitoring, copy workflow |
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
-| `FilterWindow.*`, `XPathEngine.*` | XPath filter window; XPath 3.1 with SaxonC-HE on a worker thread |
+| `FilterWindow.*`, `XPathEngine.*` | XPath filter; XPath 3.1 with SaxonC-HE on a worker thread |
+| `DockPane.*` | Pane that docks to an edge of the main window or floats, with splitter and header buttons (holds the XPath filter) |
 | `XPathCompletion.*` | Suggestions for the XPath filter (Ctrl+Space): names of the text, axes, functions, operators |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |

@@ -10,6 +10,7 @@
 #include "Clipboard.h"
 #include "CodeWindow.h"
 #include "ContentWindow.h"
+#include "DockPane.h"
 #include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
@@ -800,7 +801,8 @@ namespace
         kImageBack = 7,
         kImageForward = 8,
         kImageReload = 9,
-        kImageFoldLevel1 = 10  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageFilter = 10,
+        kImageFoldLevel1 = 11  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -839,6 +841,7 @@ namespace
             L'\xE72B',  // Back
             L'\xE72A',  // Forward
             L'\xE72C',  // Refresh
+            L'\xE71C',  // Filter: XPath filter
         };
 
         const int size = MulDiv(16, static_cast<int>(dpi), 96);
@@ -964,6 +967,7 @@ namespace
         case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, Base64 and rich text as pages or image (Ctrl+Shift+F)";
         case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         case IDM_FIND:       return L"Find in the text (Ctrl+F)";
+        case IDM_XPATH_FILTER: return L"XPath filter: open or close it, docked beside the text or floating (Ctrl+Shift+Q)";
         case IDM_WEB_BACK:    return L"Back to the previous page (Alt+Left)";
         case IDM_WEB_FORWARD: return L"Forward to the next page (Alt+Right)";
         case IDM_WEB_RELOAD:  return L"Load the page anew (F5)";
@@ -1084,10 +1088,14 @@ bool MainWindow::AnyWindowMonitoring() noexcept
 bool MainWindow::IsOwnWindow(HWND hwnd) noexcept
 {
     const HWND root = hwnd != nullptr ? GetAncestor(hwnd, GA_ROOT) : nullptr;
-    // A filter window belongs to the window that owns it.
+    // A floating filter belongs to the window that owns it.
     return root != nullptr &&
            std::any_of(s_windows.begin(), s_windows.end(),
-                       [root](const MainWindow* w) { return w->m_hwnd == root || w->m_filterWindow == root; });
+                       [root](const MainWindow* w)
+                       {
+                           const DockPane* pane = DockPane::From(w->m_filterPane);
+                           return w->m_hwnd == root || (pane != nullptr && pane->Frame() == root);
+                       });
 }
 
 HWND MainWindow::TopWindow() noexcept
@@ -1129,9 +1137,9 @@ void MainWindow::HideAll()
     for (const MainWindow* window : s_windows)
     {
         // Hiding the owner leaves owned windows on the screen.
-        if (window->m_filterWindow != nullptr)
+        if (const DockPane* pane = DockPane::From(window->m_filterPane); pane != nullptr && pane->Frame() != nullptr)
         {
-            ShowWindow(window->m_filterWindow, SW_HIDE);
+            ShowWindow(pane->Frame(), SW_HIDE);
         }
         ShowWindow(window->m_hwnd, SW_HIDE);
     }
@@ -1164,9 +1172,10 @@ void MainWindow::ShowAll()
         const int command = window->m_maximizeOnShow ? SW_SHOWMAXIMIZED : IsIconic(hwnd) ? SW_RESTORE : SW_SHOW;
         window->m_maximizeOnShow = false;
         ShowWindow(hwnd, command);
-        if (window->m_filterWindow != nullptr && !IsWindowVisible(window->m_filterWindow))
+        if (const DockPane* pane = DockPane::From(window->m_filterPane);
+            pane != nullptr && pane->Frame() != nullptr && !IsWindowVisible(pane->Frame()))
         {
-            ShowWindow(window->m_filterWindow, SW_SHOWNA);
+            ShowWindow(pane->Frame(), SW_SHOWNA);
         }
     };
     MainWindow* topWindow = nullptr;
@@ -1399,6 +1408,7 @@ void MainWindow::CreateToolbar()
                BTNS_CHECK | BTNS_AUTOSIZE, L"Wrap"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         button(image(kImageFind), IDM_FIND, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Find"),
+        button(image(kImageFilter), IDM_XPATH_FILTER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"XPath"),
         button(image(kImageRotate), IDM_ROTATE_RIGHT, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Rotate"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
     };
@@ -1470,6 +1480,10 @@ void MainWindow::ApplyTheme(bool switched)
     {
         m_preview->ApplyTheme();
     }
+    if (DockPane* pane = DockPane::From(m_filterPane))
+    {
+        pane->ApplyTheme();
+    }
     if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
     {
         filter->ApplyTheme();
@@ -1534,18 +1548,31 @@ void MainWindow::SetFoldedLevels(unsigned levels)
     SyncCommandState();
 }
 
+RECT MainWindow::DockArea() const
+{
+    RECT area{};
+    GetClientRect(m_hwnd, &area);
+    if (m_toolbar != nullptr)
+    {
+        RECT toolbar{};
+        GetWindowRect(m_toolbar, &toolbar);
+        area.top = std::min(area.bottom, area.top + (toolbar.bottom - toolbar.top));
+    }
+    return area;
+}
+
 void MainWindow::LayoutChildren()
 {
-    RECT client{};
-    GetClientRect(m_hwnd, &client);
-
-    int toolbarHeight = 0;
     if (m_toolbar != nullptr)
     {
         SendMessageW(m_toolbar, TB_AUTOSIZE, 0, 0);
-        RECT toolbar{};
-        GetWindowRect(m_toolbar, &toolbar);
-        toolbarHeight = toolbar.bottom - toolbar.top;
+    }
+
+    // The filter takes its strip first, as panels do in Visual Studio Code.
+    RECT area = DockArea();
+    if (DockPane* pane = DockPane::From(m_filterPane))
+    {
+        area = pane->Place(area);
     }
 
     if (m_contentWindow == nullptr)
@@ -1553,21 +1580,23 @@ void MainWindow::LayoutChildren()
         return;
     }
 
-    const int width = client.right - client.left;
-    const int height = std::max(0, static_cast<int>(client.bottom - client.top) - toolbarHeight);
+    const int left = area.left;
+    const int top = area.top;
+    const int width = std::max(0, static_cast<int>(area.right - area.left));
+    const int height = std::max(0, static_cast<int>(area.bottom - area.top));
 
     // Markdown and HTML as a web page: the whole area, like in a browser.
     if (m_previewShown)
     {
         ShowWindow(m_contentWindow, SW_HIDE);
-        MoveWindow(m_previewWindow, 0, toolbarHeight, width, height, TRUE);
+        MoveWindow(m_previewWindow, left, top, width, height, TRUE);
         return;
     }
 
     if (!m_codeShown)
     {
         ShowWindow(m_contentWindow, SW_SHOWNA);
-        MoveWindow(m_contentWindow, 0, toolbarHeight, width, height, TRUE);
+        MoveWindow(m_contentWindow, left, top, width, height, TRUE);
         return;
     }
 
@@ -1583,7 +1612,7 @@ void MainWindow::LayoutChildren()
     if (contentHeight > 0)
     {
         ShowWindow(m_contentWindow, SW_SHOWNA);
-        MoveWindow(m_contentWindow, 0, toolbarHeight, width, contentHeight, TRUE);
+        MoveWindow(m_contentWindow, left, top, width, contentHeight, TRUE);
         m_content->Relayout();
     }
     else
@@ -1594,8 +1623,7 @@ void MainWindow::LayoutChildren()
         }
         ShowWindow(m_contentWindow, SW_HIDE);
     }
-    MoveWindow(m_codeWindow, 0, toolbarHeight + contentHeight + gap, width,
-               std::max(0, height - contentHeight - gap), TRUE);
+    MoveWindow(m_codeWindow, left, top + contentHeight + gap, width, std::max(0, height - contentHeight - gap), TRUE);
 }
 
 void MainWindow::UpdateCodePane()
@@ -1685,19 +1713,30 @@ void MainWindow::UpdateCodePane()
 
 void MainWindow::OpenFilter()
 {
-    if (m_filterWindow != nullptr)
+    if (DockPane* pane = DockPane::From(m_filterPane); pane != nullptr && m_filterWindow != nullptr)
     {
-        if (IsIconic(m_filterWindow))
+        if (HWND frame = pane->Frame())
         {
-            ShowWindow(m_filterWindow, SW_RESTORE);
+            if (IsIconic(frame))
+            {
+                ShowWindow(frame, SW_RESTORE);
+            }
+            SetForegroundWindow(frame);
         }
-        SetForegroundWindow(m_filterWindow);
         if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
         {
             filter->FocusExpression();
         }
         return;
     }
+
+    DockPane* pane = DockPane::Create(m_hwnd, L"XPath filter", FilterWindow::Dock());
+    if (pane == nullptr)
+    {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    m_filterPane = pane->Handle();
 
     FilterViewOptions options;
     options.wordWrap = m_wordWrap;
@@ -1706,13 +1745,105 @@ void MainWindow::OpenFilter()
     options.symbols = m_symbols;
     options.tabWidth = m_tabWidth;
     options.zoom = m_zoom;
-    m_filterWindow = FilterWindow::Create(m_hwnd, options);
+    m_filterWindow = FilterWindow::Create(m_filterPane, m_hwnd, options);
     if (m_filterWindow == nullptr)
     {
+        DestroyWindow(m_filterPane);
+        m_filterPane = nullptr;
         MessageBeep(MB_ICONWARNING);
         return;
     }
-    UpdateFilterSource();
+    pane->SetContent(m_filterWindow);
+    UpdateFilterSource();  // also the title of a floating window
+    pane->Show();
+    if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
+    {
+        filter->FocusExpression();
+    }
+    SyncCommandState();
+}
+
+void MainWindow::CloseFilter()
+{
+    DockPane* pane = DockPane::From(m_filterPane);
+    if (pane == nullptr)
+    {
+        return;
+    }
+    const bool hadFocus = FocusInFilter() || (pane->Frame() != nullptr && GetForegroundWindow() == pane->Frame());
+    FilterWindow::SaveDock(pane->State());
+    pane->Destroy();  // with the filter, which sends WM_FILTER_CLOSED
+    m_filterPane = nullptr;
+    m_filterWindow = nullptr;
+    m_lastFocus = nullptr;
+    LayoutChildren();
+    SyncCommandState();
+    if (hadFocus)
+    {
+        SetForegroundWindow(m_hwnd);
+        SetFocus(m_hwnd);  // the text, see WM_SETFOCUS
+    }
+}
+
+void MainWindow::ToggleFilter()
+{
+    if (m_filterWindow != nullptr && FocusInFilter())
+    {
+        CloseFilter();
+        return;
+    }
+    OpenFilter();
+}
+
+void MainWindow::PlaceFilter(UINT command)
+{
+    const bool floating = command == IDM_FILTER_FLOAT;
+    const auto side = static_cast<DockSide>(floating ? 0u : command - IDM_FILTER_DOCK_LEFT);
+    DockPane* pane = DockPane::From(m_filterPane);
+    if (pane == nullptr)
+    {
+        // Opens there.
+        DockState state = FilterWindow::Dock();
+        state.floating = floating;
+        if (!floating)
+        {
+            state.side = side;
+        }
+        FilterWindow::SaveDock(state);
+        OpenFilter();
+        return;
+    }
+    if (floating)
+    {
+        if (pane->Floating())
+        {
+            pane->Dock(pane->Side());  // the menu item is checked: unchecking docks it again
+        }
+        else
+        {
+            pane->Float();
+        }
+    }
+    else
+    {
+        pane->Dock(side);
+    }
+}
+
+bool MainWindow::FocusInFilter() const noexcept
+{
+    const HWND focus = GetFocus();
+    return m_filterWindow != nullptr && focus != nullptr && (focus == m_filterWindow || IsChild(m_filterWindow, focus));
+}
+
+bool MainWindow::RouteToFilter(int id)
+{
+    if (id == IDM_XPATH_FILTER || !FocusInFilter())
+    {
+        return false;
+    }
+    FilterWindow* filter = FilterWindow::From(m_filterWindow);
+    return filter != nullptr && filter->HandleCommand(id);
 }
 
 void MainWindow::UpdateFilterSource()
@@ -1812,6 +1943,7 @@ void MainWindow::SyncCommandState()
         }
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_FORMAT, MAKELPARAM(m_formatting ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_WORD_WRAP, MAKELPARAM(m_wordWrap ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_XPATH_FILTER, MAKELPARAM(m_filterWindow != nullptr ? TRUE : FALSE, 0));
     }
 
     if (HMENU menu = GetMenu(m_hwnd))
@@ -1825,6 +1957,14 @@ void MainWindow::SyncCommandState()
         EnableMenuItem(menu, IDM_WEB_PAGES,
                        MF_BYCOMMAND | (m_preview != nullptr && m_preview->Available() ? MF_ENABLED : MF_GRAYED));
         CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(menu, IDM_XPATH_FILTER, MF_BYCOMMAND | (m_filterWindow != nullptr ? MF_CHECKED : MF_UNCHECKED));
+        {
+            const DockPane* pane = DockPane::From(m_filterPane);
+            const DockState dock = pane != nullptr ? pane->State() : FilterWindow::Dock();
+            CheckMenuRadioItem(menu, IDM_FILTER_DOCK_LEFT, IDM_FILTER_FLOAT,
+                               dock.floating ? IDM_FILTER_FLOAT : IDM_FILTER_DOCK_LEFT + static_cast<UINT>(dock.side),
+                               MF_BYCOMMAND);
+        }
         CheckMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_miniMap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_STATUS_BAR, MF_BYCOMMAND | (m_statusBar ? MF_CHECKED : MF_UNCHECKED));
         const std::pair<UINT, bool> symbols[] = {
@@ -3234,7 +3374,22 @@ void MainWindow::OnCommand(int id)
         SelectAll();
         break;
     case IDM_XPATH_FILTER:
-        OpenFilter();
+        ToggleFilter();
+        break;
+    case IDM_XPATH_FILTER_CLOSE:
+        CloseFilter();
+        break;
+    case IDM_FILTER_DOCK_LEFT:
+    case IDM_FILTER_DOCK_TOP:
+    case IDM_FILTER_DOCK_RIGHT:
+    case IDM_FILTER_DOCK_BOTTOM:
+    case IDM_FILTER_FLOAT:
+        static_assert(IDM_FILTER_DOCK_TOP - IDM_FILTER_DOCK_LEFT == static_cast<int>(DockSide::Top) &&
+                          IDM_FILTER_DOCK_RIGHT - IDM_FILTER_DOCK_LEFT == static_cast<int>(DockSide::Right) &&
+                          IDM_FILTER_DOCK_BOTTOM - IDM_FILTER_DOCK_LEFT == static_cast<int>(DockSide::Bottom) &&
+                          IDM_FILTER_FLOAT == IDM_FILTER_DOCK_BOTTOM + 1,
+                      "Edit > XPath filter position follows DockSide");
+        PlaceFilter(static_cast<UINT>(id));
         break;
     case IDM_XPATH_OF_ELEMENT:
         XPathOfElementToFilter();
@@ -3621,8 +3776,77 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_COMMAND:
+        // The toolbar button opens and closes the filter, wherever the focus is.
+        if (reinterpret_cast<HWND>(lParam) == m_toolbar && LOWORD(wParam) == IDM_XPATH_FILTER)
+        {
+            if (m_filterWindow != nullptr)
+            {
+                CloseFilter();
+            }
+            else
+            {
+                OpenFilter();
+            }
+            SyncCommandState();
+            return 0;
+        }
+        // Menus and shortcuts act on the filter while it has the focus; the toolbar on this window.
+        if (lParam == 0 && RouteToFilter(LOWORD(wParam)))
+        {
+            return 0;
+        }
         OnCommand(LOWORD(wParam));
         return 0;
+
+    case WM_DOCK_PANE:
+        if (reinterpret_cast<HWND>(lParam) == m_filterPane && m_filterPane != nullptr)
+        {
+            switch (static_cast<DockNotify>(wParam))
+            {
+            case DockNotify::Layout:
+                LayoutChildren();
+                break;
+            case DockNotify::Changed:
+                LayoutChildren();
+                if (const DockPane* pane = DockPane::From(m_filterPane))
+                {
+                    FilterWindow::SaveDock(pane->State());
+                }
+                SyncCommandState();
+                break;
+            case DockNotify::Close:
+                CloseFilter();
+                break;
+            }
+        }
+        return 0;
+
+    case WM_DOCK_AREA:
+        *reinterpret_cast<RECT*>(lParam) = DockArea();
+        return TRUE;
+
+    case WM_ACTIVATE:
+        // Back into the docked filter if it had the focus when the window was left.
+        if (LOWORD(wParam) == WA_INACTIVE)
+        {
+            const HWND focus = GetFocus();
+            m_lastFocus = FocusInFilter() && IsChild(m_hwnd, focus) ? focus : nullptr;
+        }
+        else if (HIWORD(wParam) == 0 && m_lastFocus != nullptr && IsWindow(m_lastFocus) && m_filterWindow != nullptr &&
+                 IsChild(m_filterWindow, m_lastFocus) && IsChild(m_hwnd, m_lastFocus))
+        {
+            SetFocus(m_lastFocus);
+            return 0;
+        }
+        break;
+
+    case WM_MOVE:
+        // The suggestions of the filter stay where they were otherwise.
+        if (m_filterWindow != nullptr)
+        {
+            SendMessageW(m_filterWindow, WM_MOVE, 0, 0);
+        }
+        break;
 
     case WM_NOTIFY:
     {
@@ -3710,6 +3934,8 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if (reinterpret_cast<HWND>(wParam) == m_filterWindow)
         {
             m_filterWindow = nullptr;
+            m_filterPane = nullptr;
+            m_lastFocus = nullptr;
         }
         return 0;
 
@@ -3840,6 +4066,15 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if ((Theme::IsColorSetChange(lParam) || wParam == SPI_SETHIGHCONTRAST) && Theme::Update())
         {
             ApplyThemeToAll();
+        }
+        if (wParam == SPI_SETNONCLIENTMETRICS && m_filterWindow != nullptr)
+        {
+            // Children get no WM_SETTINGCHANGE of their own.
+            if (DockPane* pane = DockPane::From(m_filterPane))
+            {
+                pane->UpdateFonts();
+            }
+            SendMessageW(m_filterWindow, message, wParam, lParam);
         }
         if (wParam == SPI_SETNONCLIENTMETRICS && m_content != nullptr)
         {

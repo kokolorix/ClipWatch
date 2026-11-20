@@ -75,12 +75,19 @@
  * with the tray icon, the hotkey or the balloon, restored as it was.
  * Only this window: others stay as they are.
  *
- * Edit > XPath filter (Ctrl+Shift+Q) opens a FilterWindow beside this
- * window: XPath 3.1 on the text shown here, XML or JSON, with the result in
- * a code view of its own. It follows what this window shows. Edit > XPath
- * of element to filter (Ctrl+Shift+X, also in the context menu of the
- * text) puts the path of the XML element or JSON value at the caret into
- * it, e.g. @c /catalog/book[2]/title or @c ?store?book?2?title.
+ * Edit > XPath filter (Ctrl+Shift+Q, or the XPath button of the toolbar)
+ * opens a FilterWindow: XPath 3.1 on the text shown here, XML or JSON, with
+ * the result in a code view of its own. It follows what this window shows.
+ * It sits in a DockPane, docked to an edge of this window below the
+ * toolbar (right at first) or floating in a window of its own; Edit >
+ * XPath filter position, the buttons in its header and dragging the header
+ * move it, see DockPane.h. Ctrl+Shift+Q opens it, puts the focus into it,
+ * and closes it when the focus is in it already; the toolbar button opens
+ * and closes it. While the focus is in the filter, the shortcuts and the
+ * menu commands it knows (copy, find, fold, zoom, ...) act on its result.
+ * Edit > XPath of element to filter (Ctrl+Shift+X, also in the context
+ * menu of the text) puts the path of the XML element or JSON value at the
+ * caret into it, e.g. @c /catalog/book[2]/title or @c ?store?book?2?title.
  *
  * Format, Word wrap, Show symbol, Minimap, Status bar, Tab size (also when chosen in the
  * status bar), the folded levels, the toolbar labels, the theme and the
@@ -231,8 +238,27 @@ private:
     /// @brief Puts @p text (or @p image) on the clipboard; see CopyText.
     void CopyToClipboard(const std::wstring& text, const ClipboardImage& image, const std::wstring& html = {});
 
-    /// @brief Opens the FilterWindow, or brings it to the front.
+    /// @brief Opens the FilterWindow in its DockPane, or brings it to the front; the focus goes into its expression.
     void OpenFilter();
+
+    /// @brief Closes the FilterWindow and its DockPane, keeping where the pane was.
+    void CloseFilter();
+
+    /// @brief Ctrl+Shift+Q: opens the filter, focuses it, or closes it if it has the focus.
+    void ToggleFilter();
+
+    /// @brief Edit > XPath filter position: docks the filter or makes it float, opening it if needed.
+    void PlaceFilter(UINT command);
+
+    /// @brief @c true if the keyboard focus is in the FilterWindow.
+    [[nodiscard]] bool FocusInFilter() const noexcept;
+
+    /// @brief Passes a menu command or shortcut to the filter while it has the focus.
+    /// @return @c true if the filter carried it out.
+    bool RouteToFilter(int id);
+
+    /// @brief The part of the client area below the toolbar, where the children and the DockPane go.
+    [[nodiscard]] RECT DockArea() const;
 
     /// @brief Gives the FilterWindow, if open, the text this window shows now.
     void UpdateFilterSource();
@@ -314,6 +340,8 @@ private:
     HWND            m_codeWindow = nullptr;
     CodeWindow*     m_code = nullptr;            ///< Scintilla view; @c nullptr if it failed.
     HWND            m_filterWindow = nullptr;    ///< The XPath filter of this window; @c nullptr if closed.
+    HWND            m_filterPane = nullptr;      ///< The DockPane around it; see DockPane::From.
+    HWND            m_lastFocus = nullptr;       ///< In the docked filter when the window was deactivated.
     bool            m_codeShown = false;         ///< The CodeWindow shows a block.
     HWND            m_previewWindow = nullptr;
     WebPreview*     m_preview = nullptr;         ///< Markdown and HTML as a web page; @c nullptr if it could not be created.

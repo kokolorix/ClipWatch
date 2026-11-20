@@ -329,6 +329,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="FileInspector.h">
       <DependentUpon>FileInspector.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="DockPane.h">
+      <DependentUpon>DockPane.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="FilterWindow.h">
       <DependentUpon>FilterWindow.cpp</DependentUpon>
     </ClInclude>
@@ -401,6 +404,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="ContentView.cpp" />
     <ClCompile Include="ContentWindow.cpp" />
     <ClCompile Include="FileInspector.cpp" />
+    <ClCompile Include="DockPane.cpp" />
     <ClCompile Include="FilterWindow.cpp" />
     <ClCompile Include="Formatter.cpp" />
     <ClCompile Include="ClipWatch.cpp" />
