@@ -2091,6 +2091,7 @@ void MainWindow::RememberViewSettings()
     s_settings.webPages = m_webPages;
     s_settings.wordWrap = m_wordWrap;
     s_settings.miniMap = m_miniMap;
+    s_settings.miniMapWidth = CodeWindow::MiniMapWidth();
     s_settings.statusBar = m_statusBar;
     s_settings.symbols = m_symbols;
     s_settings.tabWidth = m_tabWidth;
@@ -3728,6 +3729,12 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         {
             SyncCommandState();
         }
+        return 0;
+
+    case WM_CODE_MINIMAP_WIDTH_CHANGED:
+        // Dragged in this window's or the filter window's code view; all show it already.
+        LOG_DETAILED_MESSAGE(Debug, L"Minimap width changed", std::to_wstring(static_cast<int>(wParam)));
+        RememberViewSettings();
         return 0;
 
     case WM_CODE_ZOOM_CHANGED:

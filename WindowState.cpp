@@ -207,6 +207,7 @@ ViewSettings LoadViewSettings()
         settings.webPages   = document.value.GetBoolean("view.webPages", settings.webPages);
         settings.wordWrap   = document.value.GetBoolean("view.wordWrap", settings.wordWrap);
         settings.miniMap    = document.value.GetBoolean("view.miniMap", settings.miniMap);
+        settings.miniMapWidth = document.value.GetInt("view.miniMapWidth", settings.miniMapWidth);
         settings.statusBar  = document.value.GetBoolean("view.statusBar", settings.statusBar);
         SymbolOptions& symbols = settings.symbols;
         symbols.spaceTab     = document.value.GetBoolean("view.showSpaceTab", symbols.spaceTab);
@@ -282,6 +283,7 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("webPages", settings.webPages);
     view->Set("wordWrap", settings.wordWrap);
     view->Set("miniMap", settings.miniMap);
+    view->Set("miniMapWidth", settings.miniMapWidth);
     view->Set("statusBar", settings.statusBar);
     view->Set("showSpaceTab", settings.symbols.spaceTab);
     view->Set("showEndOfLine", settings.symbols.endOfLine);

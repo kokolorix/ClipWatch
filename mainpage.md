@@ -173,7 +173,11 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 - **Minimap** rechts: der ganze Text in Kleinstschrift, der sichtbare Teil
   hellblau hinterlegt, Suchtreffer orange. Klicken oder Ziehen scrollt den
   Editor dorthin, das Mausrad scrollt den Editor. Ein-/ausblenden über
-  *View → Minimap*, die Wahl wird gespeichert.
+  *View → Minimap*, die Wahl wird gespeichert. Die Breite lässt sich wie in
+  Notepad++ (Document Map) mit der Maus am linken Rand der Minimap ziehen
+  (30 … 600 px bei 96 DPI); sie gilt für alle Code-Ansichten, auch die des
+  XPath-Filters, und wird als `view.miniMapWidth` gespeichert
+  (`CodeWindow::SetMiniMapWidth`, Meldung `WM_CODE_MINIMAP_WIDTH_CHANGED`).
 - **Symbole** (*View → Show symbol*, wie in Notepad++), nur im Editor, nicht
   in der Minimap; `CodeWindow::SetSymbols` mit `SymbolOptions`, umgesetzt von
   `ApplySymbols` (CodeStyles.cpp):
@@ -448,6 +452,7 @@ class CodeWindow {
   +SetContent(text, language, runs)
   +SetWordWrap(on)
   +SetMiniMap(on)
+  +SetMiniMapWidth(width)$
   +SetSymbols(options)
   +ShowFind()
   +FindNext(forward)
@@ -551,6 +556,7 @@ struct ViewSettings {
   +formatting : bool
   +wordWrap : bool
   +miniMap : bool
+  +miniMapWidth : int
   +symbols : SymbolOptions
   +toolbarLabels : bool
   +foldedLevels : unsigned
@@ -668,6 +674,7 @@ bleibt das jeweils andere Objekt erhalten.
     "formatting": true,
     "wordWrap": true,
     "miniMap": true,
+    "miniMapWidth": 60,
     "showSpaceTab": false,
     "showEndOfLine": false,
     "showNonPrinting": false,

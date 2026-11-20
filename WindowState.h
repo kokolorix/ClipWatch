@@ -53,7 +53,7 @@ struct WindowState
  *
  * Stored in the same file as the geometry, in an object of its own:
  * @code
- * "view": { "formatting": true, "webPages": false, "wordWrap": true, "miniMap": true,
+ * "view": { "formatting": true, "webPages": false, "wordWrap": true, "miniMap": true, "miniMapWidth": 60,
  *           "statusBar": true, "tabWidth": 3,
  *           "showSpaceTab": false, "showEndOfLine": false, "showNonPrinting": false,
  *           "showControlChars": true, "showIndentGuide": false, "showWrapSymbol": true,
@@ -72,6 +72,7 @@ struct ViewSettings
     bool webPages = false;   ///< Clipboard text that is a web address shows the page (WebPreview).
     bool wordWrap = true;    ///< Long lines wrap at the window width.
     bool miniMap = true;     ///< CodeWindow shows the minimap.
+    int miniMapWidth = 60;   ///< Width of the minimap at 96 DPI, dragged at its border; see CodeWindow::SetMiniMapWidth.
     bool statusBar = true;   ///< CodeWindow shows the status bar.
     SymbolOptions symbols;   ///< View > Show symbol; stored as "showSpaceTab", "showEndOfLine" and so on.
     int tabWidth = 3;        ///< Columns of a tab in the CodeWindow; see CodeWindow::SetTabWidth.
