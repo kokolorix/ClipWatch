@@ -381,7 +381,11 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
 | FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |
-| DockPane.h / .cpp | Klasse `DockPane`: Bereich mit Kopfzeile und Splitter, der an einen Rand des Hauptfensters andockt oder in einem eigenen Fenster schwebt, wie die Panels von VS Code; hält das `FilterWindow`. |
+| DockPane.h / .cpp | Klasse `DockPane`: Bereich mit Kopfzeile, Splitter und Reitern unten, der an einen Rand des Hauptfensters andockt oder in einem eigenen Fenster schwebt, wie die Panels von VS Code; hält eine oder mehrere Seiten (`FilterWindow`, `ExplorerWindow`). |
+| DockManager.h / .cpp | Klasse `DockManager`: die Docks eines Hauptfensters. Höchstens ein angedockter Pane pro Rand, beliebig viele schwebende; ein Werkzeug an einem besetzten Rand wird ein weiterer Reiter. Schaltet Ränder ein und aus (`ShowSide`) und meldet `WM_DOCK_PANE`. |
+| ExplorerWindow.h / .cpp | Klasse `ExplorerWindow`: Explorer wie in VS Code, Baum aus Ordnern und ZIP-Archiven mit Dateinamenfilter und Textsuche (Regex), Mehrfachauswahl; meldet die Auswahl mit `WM_EXPLORER_OPEN` / `WM_EXPLORER_COPY` ans Hauptfenster. |
+| ExplorerScan.h / .cpp | Namespace `ExplorerScan`: Filter und Suche des Explorers in einem Worker-Thread (`std::wregex`, ECMAScript), auch in Archiven; liefert Treffer in Paketen. Ohne Fenster. |
+| ZipArchive.h / .cpp | Namespace `Zip`: liest das zentrale Verzeichnis (ZIP64, SFX), entpackt Einträge mit eigenem Inflate (RFC 1951) samt CRC-Prüfung, baut den Baum und entpackt für das Hauptfenster in `%TEMP%\ClipWatch\<pid>` (`ExtractToTemp`). |
 | XPathCompletion.h / .cpp | Namespace `XPathCompletion`: Vorschläge im XPath-Filter (Ctrl+Space). `Names::Scan` sammelt Element-, Attribut- und JSON-Schlüsselnamen des Textes, `Complete` liest den Ausdruck vor der Schreibmarke und liefert, was dort passt. Ohne Windows und Saxon. |
 | XPathEngine.h / .cpp | Namespace `XPathEngine`: XPath 3.1 mit SaxonC-HE in einem Worker-Thread; pro Fenster nur die neueste Abfrage, Ergebnis per `PostMessage`. SaxonC ist optional und per `/DELAYLOAD` gelinkt. |
 | ThirdParty/ | Scintilla und Lexilla (Quellcode, Lizenzen) mit den Projekten `Scintilla.vcxproj` und `Lexilla.vcxproj` für statische Bibliotheken. |
@@ -664,7 +668,9 @@ Ausdrücke des XPath-Filters als `history`, die Eingabeart `input`,
 (`left`, `top`, `right`, `bottom`), seine Breite oder Höhe bei 96 DPI als
 `dockSize` (0: zwei Fünftel), `floating` und `window`, die Geometrie des
 schwebenden Fensters wie oben; ohne sie öffnet es rechts neben seinem
-Hauptfenster). Die Schalter
+Hauptfenster) und `explorer` (`ExplorerSettings`: die Wurzeln als `roots`,
+`matchCase`, `open` und der Platz wie beim Filter, zuerst links). Die
+ausgeschalteten Ränder stehen in `view.hiddenDocks`, z.B. `["bottom"]`. Die Schalter
 werden beim Umschalten sofort gespeichert und gelten für neue Fenster und den
 nächsten Start; bereits offene Fenster behalten ihren Zustand. Beim Schreiben
 bleibt das jeweils andere Objekt erhalten.
@@ -706,6 +712,36 @@ bleibt das jeweils andere Objekt erhalten.
 @endjson
 ```
 
+## Explorer
+
+*View → Explorer* (Ctrl+Shift+E) öffnet ein `ExplorerWindow`, zuerst links
+angedockt. Oben stehen Dateinamenfilter, Suche und der Schalter *Aa*,
+darunter eine Statuszeile und der Baum (`WC_TREEVIEW` mit den kleinen
+Systemicons). Die Wurzeln sind die zuletzt kopierten Ordner und Archive:
+`MainWindow::UpdateExplorerRoots` reicht die Dateien der Zwischenablage an
+`ShowClipboardFiles` weiter, auch bei pausierter Überwachung, aber nicht,
+wenn die Zwischenablage einem eigenen Fenster gehört. Ordner werden beim
+Aufklappen gelesen, Archive über `Zip::ReadDirectory` und `Zip::BuildTree`
+(einmal gelesen, zwischengespeichert).
+
+Filter und Suche laufen in `ExplorerScan::Run` in einem Worker-Thread, der
+Pakete von Treffern mit `PostMessage` schickt; eine Generationsnummer
+verwirft Pakete einer überholten Suche. Der Baum wird dann aus den Treffern
+aufgebaut; gefundene Zeilen stehen als eigene Einträge unter ihrer Datei,
+per Custom Draw mit grauer Zeilennummer und hervorgehobenem Treffer.
+
+Die Auswahl (Ctrl/Shift für mehrere) geht nach kurzer Pause als
+`ExplorerSelection` per `WM_EXPLORER_OPEN` ans Hauptfenster.
+`ShowExplorerSelection` pausiert, leert den Textteil und startet die
+Dateiprüfung wie bei kopierten Dateien; Einträge von Archiven entpackt der
+Worker vorher mit `Zip::ExtractToTemp`, die Überschrift nennt den Pfad im
+Archiv. Eine Zeile der Suche wählt nach dem Ergebnis mit
+`CodeWindow::Reveal` den Treffer aus: an Zeile und Spalte, und wenn der
+Text neu eingerückt wurde, als n-tes Vorkommen. Ctrl+C (`WM_EXPLORER_COPY`)
+legt die Auswahl als `CF_HDROP` in die Zwischenablage, Einträge von
+Archiven vorher entpackt. Die temporären Ordner räumt erst der nächste
+Start weg (`Zip::RemoveTempFiles`), damit eingefügte Dateien noch da sind.
+
 ## XPath-Filter
 
 *Edit → XPath filter* (Ctrl+Shift+Q) öffnet ein `FilterWindow` in einem
@@ -715,13 +751,30 @@ Text (`UpdateFilterSource`); ist er neu, wird der Ausdruck neu ausgewertet.
 ### Docksystem
 
 Der `DockPane` ist ein Child-Fenster mit Kopfzeile (Titel, Knöpfe links,
-unten, rechts, schweben, schließen) und Splitter, das genau ein
-Child-Fenster hält, hier das `FilterWindow`. Er kennt zwei Zustände:
+unten, rechts, schweben, schließen) und Splitter, das eine oder mehrere
+Seiten hält, das `FilterWindow` und das `ExplorerWindow`. Ab zwei Seiten
+zeigt er unten Reiter wie Visual Studio: Klick wählt, Mittelklick schließt,
+Herausziehen lässt die Seite schweben. Die Knöpfe gelten der aktiven Seite,
+Ziehen und Doppelklick der Kopfzeile dem ganzen Pane.
+
+Welche Seite in welchen Pane kommt, entscheidet der `DockManager` des
+Hauptfensters: höchstens ein angedockter Pane pro Rand; wird ein Werkzeug
+an einen besetzten Rand gedockt, wird es dort ein Reiter, und ein
+schwebender Pane, der auf einem besetzten Rand losgelassen wird, gibt dort
+alle Seiten ab. Die letzte Seite nimmt ihren Pane mit. `ShowSide` blendet
+einen Rand mit allen Seiten aus, ohne sie zu schließen (*View → Docks*,
+Ctrl+B, Ctrl+J, Ctrl+Alt+B, die Knöpfe am Ende der Toolbar). Das
+Hauptfenster kennt seine Werkzeuge nur über Nummern (`kToolFilter`,
+`kToolExplorer`) und bekommt `WM_DOCK_PANE` mit `DockNotify::Layout`,
+`Changed` (neu anordnen und speichern) und `Closing` (Platz merken).
+
+Ein Pane kennt zwei Zustände:
 
 - **Angedockt** ist er Child des Hauptfensters. `MainWindow::LayoutChildren`
   zieht zuerst die Toolbar ab, gibt den Rest (`DockArea`) an
-  `DockPane::Place`, das sich seinen Streifen am Rand nimmt und den Rest
-  zurückgibt; darin liegen Inhalt, Code-Ansicht und Webseite wie bisher.
+  `DockManager::Layout`, das links und rechts über die ganze Höhe, dann oben
+  und unten dazwischen jedem Pane mit `DockPane::Place` seinen Streifen gibt
+  und den Rest zurückgibt; darin liegen Inhalt, Code-Ansicht und Webseite wie bisher.
   Der Splitter liegt im Pane selbst, an der Innenkante: Ziehen ändert die
   Größe (bei 96 DPI gespeichert) und meldet `DockNotify::Layout`, das
   Loslassen `DockNotify::Changed`.
@@ -746,10 +799,14 @@ participant MainWindow as M
 participant DockPane as P
 participant "Schwebendes\nFenster" as F
 participant FilterWindow as W
-M -> P : Create(DockState), SetContent(W), Show()
+participant DockManager as D
+M -> D : Open(id, caption, DockState, create)
+D -> P : Create, AddPage(W), Show()
 P -> M : WM_DOCK_AREA (Bereich unter der Toolbar)
-P -> M : WM_DOCK_PANE(Layout / Changed / Close)
-M -> P : Place(area) in LayoutChildren
+P -> D : DockPage / FloatPage / TearOffPage / ClosePage
+D -> M : WM_DOCK_PANE(Layout / Changed / Closing, id)
+M -> D : Layout(area) in LayoutChildren
+D -> P : Place(area)
 P -> F : Float(): SetParent(P, F)
 F -> M : WM_COMMAND (Tastenkürzel)
 M -> W : HandleCommand(id), wenn der Fokus im Filter ist
@@ -759,8 +816,9 @@ M -> W : HandleCommand(id), wenn der Fokus im Filter ist
 Tastenkürzel übersetzt die Nachrichtenschleife für das Top-Level-Fenster:
 angedockt das Hauptfenster, schwebend das Fenster des Pane, das sie an das
 Hauptfenster weitergibt. `MainWindow` reicht Menübefehle und Kürzel
-(`lParam == 0`) an `FilterWindow::HandleCommand`, solange der Fokus im
-Filter ist; Toolbar-Knöpfe gelten immer dem Hauptfenster. Ctrl+Shift+Q
+(`lParam == 0`) an `FilterWindow::HandleCommand` bzw.
+`ExplorerWindow::HandleCommand`, solange der Fokus im Werkzeug ist
+(`RouteToTool`); Toolbar-Knöpfe gelten immer dem Hauptfenster. Ctrl+Shift+Q
 öffnet, fokussiert oder schließt (`ToggleFilter`), der Toolbar-Knopf
 öffnet und schließt. Wie angedockt wird, speichert `FilterWindow::SaveDock`
 bei jeder Änderung in `XPathSettings::dock`.

@@ -63,7 +63,7 @@ struct WindowState
  *           "trayNotifications": true,
  *           "closeToTray": false,
  *           "minimizeToTray": false, "pdfPreviewPages": 5,
- *           "guidBraces": false, "guidUppercase": true }
+ *           "guidBraces": false, "guidUppercase": true, "hiddenDocks": [ "bottom" ] }
  * @endcode
  */
 struct ViewSettings
@@ -89,6 +89,7 @@ struct ViewSettings
     unsigned pdfPreviewPages = 5;  ///< Pages of a copied PDF file shown as pictures, 0 for none; see PdfPreview.h.
     bool guidBraces = false;      ///< Copy new GUID: enclosed in braces, {...}.
     bool guidUppercase = true;    ///< Copy new GUID: hex digits A-F instead of a-f.
+    unsigned hiddenDocks = 0;     ///< Edges switched off, bit 1 << DockSide; stored as "hiddenDocks": [ "left" ].
 };
 
 /// Edge of the main window a DockPane is docked to; see DockPane.h.
@@ -132,6 +133,35 @@ struct XPathSettings
     bool anyNamespace = true;             ///< Unprefixed element names match any namespace.
     DockState dock;                       ///< Where the filter pane is; dock.side stored as "left", "top", "right", "bottom".
 };
+
+/**
+ * @brief Options of the explorer (ExplorerWindow.h).
+ *
+ * Stored in the settings file in an object of its own:
+ * @code
+ * "explorer": { "roots": [ "C:\\Projects\\ClipWatch", "D:\\Downloads\\archive.zip" ],
+ *               "matchCase": false, "open": true,
+ *               "dock": "left", "dockSize": 300, "floating": false,
+ *               "window": { "x": 900, "y": 120, "width": 640, "height": 480, "maximized": false } }
+ * @endcode
+ */
+struct ExplorerSettings
+{
+    std::vector<std::filesystem::path> roots;  ///< Folders, archives and files shown at the top level.
+    bool matchCase = false;                    ///< The search distinguishes case.
+    DockState dock{ DockSide::Left, 300 };     ///< Where the explorer pane is; at first on the left, as in Visual Studio Code.
+    bool open = false;                         ///< It was open when it was last placed; new windows open it then.
+};
+
+/// @brief Reads the explorer options; missing values keep their defaults.
+ExplorerSettings LoadExplorerSettings();
+
+/**
+ * @brief Writes the explorer options, keeping everything else in the file.
+ *
+ * @return @c true on success; otherwise @c false.
+ */
+bool SaveExplorerSettings(const ExplorerSettings& settings);
 
 /**
  * @brief Returns the full path of the settings file.

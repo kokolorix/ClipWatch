@@ -51,6 +51,13 @@ struct ClipboardFiles
     /// virtual folder), or VS Code URIs of remote or deleted files.
     std::vector<std::wstring> unresolved;
 
+    /// Headings of the items instead of their paths, by index; empty or shorter: the path. The
+    /// explorer names an entry it extracted from an archive like this, see ExplorerItem::Title.
+    std::vector<std::wstring> titles;
+
+    /// Chosen in the explorer (ExplorerWindow.h), not taken from the clipboard.
+    bool selected = false;
+
     /// @brief Returns @c true if the clipboard holds no files.
     [[nodiscard]] bool Empty() const noexcept { return paths.empty(); }
 };

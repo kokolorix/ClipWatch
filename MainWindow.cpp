@@ -11,6 +11,7 @@
 #include "CodeWindow.h"
 #include "ContentWindow.h"
 #include "DockPane.h"
+#include "ExplorerWindow.h"
 #include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
@@ -18,6 +19,7 @@
 #include "Theme.h"
 #include "TrayIcon.h"
 #include "WebPreview.h"
+#include "ZipArchive.h"
 #include <objbase.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -477,6 +479,9 @@ namespace
     /// Attempts before giving up on one clipboard change (2 seconds in total).
     constexpr int kClipboardRetryLimit = 40;
 
+    /// Largest entry or folder of an archive the explorer's choice unpacks, in bytes.
+    constexpr std::uint64_t kMaxExtractSize = 512ull * 1024 * 1024;
+
     /// Posted by the file inspection thread; @c lParam owns an InspectionResult.
     constexpr UINT WM_APP_FILES_INSPECTED = WM_APP + 1;
 
@@ -802,7 +807,11 @@ namespace
         kImageForward = 8,
         kImageReload = 9,
         kImageFilter = 10,
-        kImageFoldLevel1 = 11  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageExplorer = 11,
+        kImageDockLeft = 12,
+        kImageDockBottom = 13,
+        kImageDockRight = 14,
+        kImageFoldLevel1 = 15  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -813,6 +822,8 @@ namespace
         unsigned                  generation = 0;  ///< Clipboard change it belongs to.
         bool                      textSection = false;  ///< Describes the Base64 text, not the files.
         std::vector<ContentBlock> blocks;          ///< Description of the files or of the text's data.
+        ClipboardFiles            files;           ///< Described; entries of archives as the extracted files.
+        bool                      extracted = false;  ///< Entries of archives were extracted: @c files replaces the window's.
     };
 
     /**
@@ -842,6 +853,10 @@ namespace
             L'\xE72A',  // Forward
             L'\xE72C',  // Refresh
             L'\xE71C',  // Filter: XPath filter
+            L'\xE8B7',  // Folder: explorer
+            L'\xE90C',  // DockLeft: left edge on or off
+            L'\xE90E',  // DockBottom: bottom edge
+            L'\xE90D',  // DockRight: right edge
         };
 
         const int size = MulDiv(16, static_cast<int>(dpi), 96);
@@ -968,6 +983,10 @@ namespace
         case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         case IDM_FIND:       return L"Find in the text (Ctrl+F)";
         case IDM_XPATH_FILTER: return L"XPath filter: open or close it, docked beside the text or floating (Ctrl+Shift+Q)";
+        case IDM_EXPLORER:     return L"Explorer: folders and ZIP archives with filter and search, open or close it (Ctrl+Shift+E)";
+        case IDM_DOCK_SHOW_LEFT:   return L"Show or hide the tools docked on the left (Ctrl+B)";
+        case IDM_DOCK_SHOW_BOTTOM: return L"Show or hide the tools docked at the bottom (Ctrl+J)";
+        case IDM_DOCK_SHOW_RIGHT:  return L"Show or hide the tools docked on the right (Ctrl+Alt+B)";
         case IDM_WEB_BACK:    return L"Back to the previous page (Alt+Left)";
         case IDM_WEB_FORWARD: return L"Forward to the next page (Alt+Right)";
         case IDM_WEB_RELOAD:  return L"Load the page anew (F5)";
@@ -1088,13 +1107,13 @@ bool MainWindow::AnyWindowMonitoring() noexcept
 bool MainWindow::IsOwnWindow(HWND hwnd) noexcept
 {
     const HWND root = hwnd != nullptr ? GetAncestor(hwnd, GA_ROOT) : nullptr;
-    // A floating filter belongs to the window that owns it.
+    // A floating tool belongs to the window that owns it.
     return root != nullptr &&
            std::any_of(s_windows.begin(), s_windows.end(),
                        [root](const MainWindow* w)
                        {
-                           const DockPane* pane = DockPane::From(w->m_filterPane);
-                           return w->m_hwnd == root || (pane != nullptr && pane->Frame() == root);
+                           const std::vector<HWND> frames = w->m_docks.Frames();
+                           return w->m_hwnd == root || std::find(frames.begin(), frames.end(), root) != frames.end();
                        });
 }
 
@@ -1137,9 +1156,9 @@ void MainWindow::HideAll()
     for (const MainWindow* window : s_windows)
     {
         // Hiding the owner leaves owned windows on the screen.
-        if (const DockPane* pane = DockPane::From(window->m_filterPane); pane != nullptr && pane->Frame() != nullptr)
+        for (const HWND frame : window->m_docks.Frames())
         {
-            ShowWindow(pane->Frame(), SW_HIDE);
+            ShowWindow(frame, SW_HIDE);
         }
         ShowWindow(window->m_hwnd, SW_HIDE);
     }
@@ -1172,10 +1191,12 @@ void MainWindow::ShowAll()
         const int command = window->m_maximizeOnShow ? SW_SHOWMAXIMIZED : IsIconic(hwnd) ? SW_RESTORE : SW_SHOW;
         window->m_maximizeOnShow = false;
         ShowWindow(hwnd, command);
-        if (const DockPane* pane = DockPane::From(window->m_filterPane);
-            pane != nullptr && pane->Frame() != nullptr && !IsWindowVisible(pane->Frame()))
+        for (const HWND frame : window->m_docks.Frames())
         {
-            ShowWindow(pane->Frame(), SW_SHOWNA);
+            if (!IsWindowVisible(frame))
+            {
+                ShowWindow(frame, SW_SHOWNA);
+            }
         }
     };
     MainWindow* topWindow = nullptr;
@@ -1277,6 +1298,14 @@ bool MainWindow::OnCreate()
     {
         LOG_DETAILED_MESSAGE(Warning, L"Web preview could not be created",
                              L"GetLastError: " + std::to_wstring(GetLastError()));
+    }
+
+    // The edges switched off last, and the explorer if it was open, docked:
+    // a floating window of its own would show before this one.
+    m_docks.SetHiddenSides(s_settings.hiddenDocks);
+    if (ExplorerWindow::WasOpen() && !ExplorerWindow::Dock().floating)
+    {
+        OpenExplorer(false);
     }
 
     ApplyTheme(false);
@@ -1408,8 +1437,10 @@ void MainWindow::CreateToolbar()
                BTNS_CHECK | BTNS_AUTOSIZE, L"Wrap"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         button(image(kImageFind), IDM_FIND, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Find"),
-        button(image(kImageFilter), IDM_XPATH_FILTER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"XPath"),
         button(image(kImageRotate), IDM_ROTATE_RIGHT, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Rotate"),
+        button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
+        button(image(kImageExplorer), IDM_EXPLORER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Explorer"),
+        button(image(kImageFilter), IDM_XPATH_FILTER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"XPath"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
     };
     SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
@@ -1424,6 +1455,20 @@ void MainWindow::CreateToolbar()
                                             BTNS_CHECK | BTNS_AUTOSIZE, m_images != nullptr ? nullptr : kDigits[level]);
         SendMessageW(m_toolbar, TB_ADDBUTTONSW, 1, reinterpret_cast<LPARAM>(&levelButton));
     }
+
+    // The edges, as the layout toggles of Visual Studio Code: no label
+    // either, the picture shows which edge; pressed: shown.
+    const bool glyphs = m_images != nullptr;
+    const TBBUTTON docks[] = {
+        button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
+        button(image(kImageDockLeft), IDM_DOCK_SHOW_LEFT, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE,
+               glyphs ? nullptr : L"Left"),
+        button(image(kImageDockBottom), IDM_DOCK_SHOW_BOTTOM, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE,
+               glyphs ? nullptr : L"Bottom"),
+        button(image(kImageDockRight), IDM_DOCK_SHOW_RIGHT, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE,
+               glyphs ? nullptr : L"Right"),
+    };
+    SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(docks), reinterpret_cast<LPARAM>(docks));
 
     ApplyToolbarLabels();
 }
@@ -1480,13 +1525,14 @@ void MainWindow::ApplyTheme(bool switched)
     {
         m_preview->ApplyTheme();
     }
-    if (DockPane* pane = DockPane::From(m_filterPane))
-    {
-        pane->ApplyTheme();
-    }
+    m_docks.ApplyTheme();
     if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
     {
         filter->ApplyTheme();
+    }
+    if (ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow))
+    {
+        explorer->ApplyTheme();
     }
     RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 
@@ -1568,12 +1614,8 @@ void MainWindow::LayoutChildren()
         SendMessageW(m_toolbar, TB_AUTOSIZE, 0, 0);
     }
 
-    // The filter takes its strip first, as panels do in Visual Studio Code.
-    RECT area = DockArea();
-    if (DockPane* pane = DockPane::From(m_filterPane))
-    {
-        area = pane->Place(area);
-    }
+    // The docked tools take their strips first, as panels do in Visual Studio Code.
+    const RECT area = m_docks.Layout(DockArea());
 
     if (m_contentWindow == nullptr)
     {
@@ -1713,30 +1755,15 @@ void MainWindow::UpdateCodePane()
 
 void MainWindow::OpenFilter()
 {
-    if (DockPane* pane = DockPane::From(m_filterPane); pane != nullptr && m_filterWindow != nullptr)
+    if (m_filterWindow != nullptr)
     {
-        if (HWND frame = pane->Frame())
-        {
-            if (IsIconic(frame))
-            {
-                ShowWindow(frame, SW_RESTORE);
-            }
-            SetForegroundWindow(frame);
-        }
+        m_docks.Activate(kToolFilter);
         if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
         {
             filter->FocusExpression();
         }
         return;
     }
-
-    DockPane* pane = DockPane::Create(m_hwnd, L"XPath filter", FilterWindow::Dock());
-    if (pane == nullptr)
-    {
-        MessageBeep(MB_ICONWARNING);
-        return;
-    }
-    m_filterPane = pane->Handle();
 
     FilterViewOptions options;
     options.wordWrap = m_wordWrap;
@@ -1745,17 +1772,15 @@ void MainWindow::OpenFilter()
     options.symbols = m_symbols;
     options.tabWidth = m_tabWidth;
     options.zoom = m_zoom;
-    m_filterWindow = FilterWindow::Create(m_filterPane, m_hwnd, options);
-    if (m_filterWindow == nullptr)
+    const HWND window = m_docks.Open(kToolFilter, L"XPath filter", FilterWindow::Dock(),
+                                     [this, &options](HWND pane) { return FilterWindow::Create(pane, m_hwnd, options); });
+    if (window == nullptr)
     {
-        DestroyWindow(m_filterPane);
-        m_filterPane = nullptr;
         MessageBeep(MB_ICONWARNING);
         return;
     }
-    pane->SetContent(m_filterWindow);
+    m_filterWindow = window;
     UpdateFilterSource();  // also the title of a floating window
-    pane->Show();
     if (FilterWindow* filter = FilterWindow::From(m_filterWindow))
     {
         filter->FocusExpression();
@@ -1765,24 +1790,15 @@ void MainWindow::OpenFilter()
 
 void MainWindow::CloseFilter()
 {
-    DockPane* pane = DockPane::From(m_filterPane);
-    if (pane == nullptr)
+    if (!m_docks.IsOpen(kToolFilter))
     {
         return;
     }
-    const bool hadFocus = FocusInFilter() || (pane->Frame() != nullptr && GetForegroundWindow() == pane->Frame());
-    FilterWindow::SaveDock(pane->State());
-    pane->Destroy();  // with the filter, which sends WM_FILTER_CLOSED
-    m_filterPane = nullptr;
+    m_docks.Close(kToolFilter);  // saves where it was, see WM_DOCK_PANE; the filter sends WM_FILTER_CLOSED
     m_filterWindow = nullptr;
     m_lastFocus = nullptr;
     LayoutChildren();
     SyncCommandState();
-    if (hadFocus)
-    {
-        SetForegroundWindow(m_hwnd);
-        SetFocus(m_hwnd);  // the text, see WM_SETFOCUS
-    }
 }
 
 void MainWindow::ToggleFilter()
@@ -1795,55 +1811,269 @@ void MainWindow::ToggleFilter()
     OpenFilter();
 }
 
-void MainWindow::PlaceFilter(UINT command)
+void MainWindow::OpenExplorer(bool focus)
 {
-    const bool floating = command == IDM_FILTER_FLOAT;
-    const auto side = static_cast<DockSide>(floating ? 0u : command - IDM_FILTER_DOCK_LEFT);
-    DockPane* pane = DockPane::From(m_filterPane);
-    if (pane == nullptr)
+    if (m_explorerWindow == nullptr)
+    {
+        const HWND window = m_docks.Open(kToolExplorer, L"Explorer", ExplorerWindow::Dock(),
+                                         [this](HWND pane) { return ExplorerWindow::Create(pane, m_hwnd); });
+        if (window == nullptr)
+        {
+            MessageBeep(MB_ICONWARNING);
+            return;
+        }
+        m_explorerWindow = window;
+        SaveDocks();  // open, for the next window
+    }
+    else
+    {
+        m_docks.Activate(kToolExplorer);
+    }
+    if (focus)
+    {
+        if (const ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow))
+        {
+            explorer->FocusFilter();
+        }
+    }
+    SyncCommandState();
+}
+
+void MainWindow::CloseExplorer()
+{
+    if (!m_docks.IsOpen(kToolExplorer))
+    {
+        return;
+    }
+    m_docks.Close(kToolExplorer);  // saves where it was and that it is closed, see WM_DOCK_PANE
+    m_explorerWindow = nullptr;
+    m_lastFocus = nullptr;
+    LayoutChildren();
+    SyncCommandState();
+}
+
+void MainWindow::ToggleExplorer()
+{
+    if (m_explorerWindow != nullptr && FocusIn(kToolExplorer))
+    {
+        CloseExplorer();
+        return;
+    }
+    OpenExplorer(true);
+}
+
+void MainWindow::PlaceTool(int tool, DockSide side, bool floating)
+{
+    if (!m_docks.IsOpen(tool))
     {
         // Opens there.
-        DockState state = FilterWindow::Dock();
+        DockState state = tool == kToolFilter ? FilterWindow::Dock() : ExplorerWindow::Dock();
         state.floating = floating;
         if (!floating)
         {
             state.side = side;
         }
-        FilterWindow::SaveDock(state);
-        OpenFilter();
-        return;
-    }
-    if (floating)
-    {
-        if (pane->Floating())
+        if (tool == kToolFilter)
         {
-            pane->Dock(pane->Side());  // the menu item is checked: unchecking docks it again
+            FilterWindow::SaveDock(state);
+            OpenFilter();
         }
         else
         {
-            pane->Float();
+            ExplorerWindow::SaveDock(state, true);
+            OpenExplorer(true);
+        }
+        return;
+    }
+
+    const DockState state = m_docks.State(tool);
+    if (floating)
+    {
+        if (state.floating)
+        {
+            m_docks.Dock(tool, state.side);  // the menu item is checked: unchecking docks it again
+        }
+        else
+        {
+            m_docks.Float(tool);
         }
     }
     else
     {
-        pane->Dock(side);
+        m_docks.Dock(tool, side);
     }
+    m_docks.Activate(tool);
+    SyncCommandState();
 }
 
-bool MainWindow::FocusInFilter() const noexcept
+void MainWindow::ToggleDockSide(DockSide side)
 {
+    if (m_docks.SideHasTools(side))
+    {
+        m_docks.ShowSide(side, !m_docks.SideShown(side));
+        SyncCommandState();
+        return;
+    }
+
+    // Nothing there: the tool that was there last, as Visual Studio Code's side bar shows its explorer.
+    if (const DockState explorer = ExplorerWindow::Dock();
+        m_explorerWindow == nullptr && !explorer.floating && explorer.side == side)
+    {
+        OpenExplorer(false);
+        return;
+    }
+    if (const DockState filter = FilterWindow::Dock(); m_filterWindow == nullptr && !filter.floating && filter.side == side)
+    {
+        OpenFilter();
+        return;
+    }
+    MessageBeep(MB_OK);
+    SyncCommandState();  // the toolbar button checked itself
+}
+
+bool MainWindow::FocusIn(int tool) const noexcept
+{
+    const HWND content = m_docks.Content(tool);
     const HWND focus = GetFocus();
-    return m_filterWindow != nullptr && focus != nullptr && (focus == m_filterWindow || IsChild(m_filterWindow, focus));
+    return content != nullptr && focus != nullptr && (focus == content || IsChild(content, focus));
 }
 
-bool MainWindow::RouteToFilter(int id)
+bool MainWindow::RouteToTool(int id)
 {
-    if (id == IDM_XPATH_FILTER || !FocusInFilter())
+    // Opening and closing them is this window's business.
+    if (id == IDM_XPATH_FILTER || id == IDM_EXPLORER)
     {
         return false;
     }
-    FilterWindow* filter = FilterWindow::From(m_filterWindow);
-    return filter != nullptr && filter->HandleCommand(id);
+    if (FocusIn(kToolFilter))
+    {
+        FilterWindow* filter = FilterWindow::From(m_filterWindow);
+        return filter != nullptr && filter->HandleCommand(id);
+    }
+    if (FocusIn(kToolExplorer))
+    {
+        ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow);
+        return explorer != nullptr && explorer->HandleCommand(id);
+    }
+    return false;
+}
+
+void MainWindow::SaveDocks()
+{
+    if (m_docks.IsOpen(kToolFilter))
+    {
+        FilterWindow::SaveDock(m_docks.State(kToolFilter));
+    }
+    if (m_docks.IsOpen(kToolExplorer))
+    {
+        ExplorerWindow::SaveDock(m_docks.State(kToolExplorer), true);
+    }
+    if (s_settings.hiddenDocks != m_docks.HiddenSides())
+    {
+        RememberViewSettings();
+    }
+}
+
+void MainWindow::ShowExplorerSelection(const ExplorerSelection& selection)
+{
+    if (m_content == nullptr || selection.items.empty())
+    {
+        return;
+    }
+
+    // Text edited while paused is not dropped by a click in the tree.
+    if (m_codeShown && m_code->Edited() &&
+        MessageBoxW(m_hwnd, L"The text was edited. Drop the edits and show what was chosen in the explorer?",
+                    L"Explorer", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK)
+    {
+        return;
+    }
+
+    // As Copy does: the window keeps showing it, whatever is copied next.
+    SetMonitoring(false);
+
+    // The clipboard's text and data are no longer shown.
+    m_clipboardText.clear();
+    m_textData.reset();
+    m_textInspectionStop.request_stop();
+    ++m_textInspectionGeneration;
+    m_textBlocks = 0;
+    m_fileBlocksStart = 0;
+
+    ClipboardFiles files;
+    files.source = L"explorer";
+    files.selected = true;
+    std::vector<std::wstring> entries;
+    const bool archived = std::any_of(selection.items.begin(), selection.items.end(),
+                                      [](const ExplorerItem& item) { return !item.entry.empty(); });
+    for (const ExplorerItem& item : selection.items)
+    {
+        files.paths.push_back(item.file);
+        files.titles.push_back(item.Title());
+        if (archived)
+        {
+            entries.push_back(item.entry);
+        }
+    }
+    m_files = files;  // the extracted paths once the inspection is in
+    m_pendingReveal = selection.reveal ? std::make_shared<ExplorerReveal>(*selection.reveal) : nullptr;
+
+    LOG_DETAILED_MESSAGE(Info, L"Explorer selection shown",
+                         std::to_wstring(files.paths.size()) + L" item(s), first: " + files.titles.front());
+    std::vector<ContentBlock> blocks;
+    blocks.push_back(ContentBlock::MakeText(
+        ContentBlock::Style::Note,
+        std::wstring(archived ? L"Unpacking and reading " : L"Reading ") + std::to_wstring(files.paths.size()) +
+            (files.paths.size() == 1 ? L" file..." : L" files...")));
+    m_content->Replace(0, std::move(blocks), true);
+    StartFileInspection(std::move(files), std::move(entries));
+    UpdateCodePane();
+}
+
+void MainWindow::CopyExplorerSelection(const ExplorerSelection& selection)
+{
+    // Entries of archives are unpacked first, as Explorer does when one is copied out of a ZIP folder.
+    std::vector<std::filesystem::path> paths;
+    for (const ExplorerItem& item : selection.items)
+    {
+        if (item.entry.empty())
+        {
+            paths.push_back(item.file);
+            continue;
+        }
+        std::wstring problem;
+        std::filesystem::path extracted = Zip::ExtractToTemp(item.file, item.entry, kMaxExtractSize, {}, problem);
+        if (extracted.empty())
+        {
+            LOG_DETAILED_MESSAGE(Warning, L"Archive entry could not be unpacked", item.Title() + L": " + problem);
+            MessageBoxW(m_hwnd, (item.Title() + L"\n\n" + problem).c_str(), L"Copy", MB_OK | MB_ICONWARNING);
+            return;
+        }
+        paths.push_back(std::move(extracted));
+    }
+    if (paths.empty())
+    {
+        return;
+    }
+    if (!SetClipboardFiles(m_hwnd, paths))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"Explorer selection could not be copied to the clipboard",
+                             DescribeClipboardBlocker());
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    LOG_DETAILED_MESSAGE(Info, L"Explorer selection copied to the clipboard",
+                         std::to_wstring(paths.size()) + L" item(s), first: " + paths.front().wstring());
+}
+
+void MainWindow::UpdateExplorerRoots(const ClipboardFiles& files)
+{
+    // Not what this window or its explorer put there: those are no new roots.
+    ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow);
+    if (explorer != nullptr && !files.Empty() && !IsOwnWindow(GetClipboardOwner()))
+    {
+        explorer->ShowClipboardFiles(files.paths);
+    }
 }
 
 void MainWindow::UpdateFilterSource()
@@ -1944,6 +2174,13 @@ void MainWindow::SyncCommandState()
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_FORMAT, MAKELPARAM(m_formatting ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_WORD_WRAP, MAKELPARAM(m_wordWrap ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_XPATH_FILTER, MAKELPARAM(m_filterWindow != nullptr ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_EXPLORER, MAKELPARAM(m_explorerWindow != nullptr ? TRUE : FALSE, 0));
+        for (const DockSide side : { DockSide::Left, DockSide::Bottom, DockSide::Right })
+        {
+            const bool shown = m_docks.SideHasTools(side) && m_docks.SideShown(side);
+            SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_DOCK_SHOW_LEFT + static_cast<int>(side),
+                         MAKELPARAM(shown ? TRUE : FALSE, 0));
+        }
     }
 
     if (HMENU menu = GetMenu(m_hwnd))
@@ -1959,11 +2196,22 @@ void MainWindow::SyncCommandState()
         CheckMenuItem(menu, IDM_WORD_WRAP, MF_BYCOMMAND | (m_wordWrap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_XPATH_FILTER, MF_BYCOMMAND | (m_filterWindow != nullptr ? MF_CHECKED : MF_UNCHECKED));
         {
-            const DockPane* pane = DockPane::From(m_filterPane);
-            const DockState dock = pane != nullptr ? pane->State() : FilterWindow::Dock();
+            const DockState dock = m_docks.IsOpen(kToolFilter) ? m_docks.State(kToolFilter) : FilterWindow::Dock();
             CheckMenuRadioItem(menu, IDM_FILTER_DOCK_LEFT, IDM_FILTER_FLOAT,
                                dock.floating ? IDM_FILTER_FLOAT : IDM_FILTER_DOCK_LEFT + static_cast<UINT>(dock.side),
                                MF_BYCOMMAND);
+        }
+        CheckMenuItem(menu, IDM_EXPLORER, MF_BYCOMMAND | (m_explorerWindow != nullptr ? MF_CHECKED : MF_UNCHECKED));
+        {
+            const DockState dock = m_docks.IsOpen(kToolExplorer) ? m_docks.State(kToolExplorer) : ExplorerWindow::Dock();
+            CheckMenuRadioItem(menu, IDM_EXPLORER_DOCK_LEFT, IDM_EXPLORER_FLOAT,
+                               dock.floating ? IDM_EXPLORER_FLOAT : IDM_EXPLORER_DOCK_LEFT + static_cast<UINT>(dock.side),
+                               MF_BYCOMMAND);
+        }
+        for (const DockSide side : { DockSide::Left, DockSide::Top, DockSide::Right, DockSide::Bottom })
+        {
+            const bool shown = m_docks.SideHasTools(side) && m_docks.SideShown(side);
+            CheckMenuItem(menu, IDM_DOCK_SHOW_LEFT + static_cast<UINT>(side), MF_BYCOMMAND | (shown ? MF_CHECKED : MF_UNCHECKED));
         }
         CheckMenuItem(menu, IDM_MINIMAP, MF_BYCOMMAND | (m_miniMap ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_STATUS_BAR, MF_BYCOMMAND | (m_statusBar ? MF_CHECKED : MF_UNCHECKED));
@@ -2239,6 +2487,7 @@ void MainWindow::RememberViewSettings()
     s_settings.foldedLevels = m_foldedLevels;
     s_settings.zoom = m_zoom;
     s_settings.theme = Theme::Mode();
+    s_settings.hiddenDocks = m_docks.HiddenSides();
     if (!SaveViewSettings(s_settings))
     {
         LOG_DETAILED_MESSAGE(Warning, L"View settings could not be saved", GetSettingsFilePath().wstring());
@@ -3021,6 +3270,8 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     ClipboardFiles files = GetClipboardFiles();
 
     CloseClipboard();
+    UpdateExplorerRoots(files);
+    m_pendingReveal.reset();
 
     // Entries without a local file: at least say what they are. Before the
     // file section, which the inspection results replace.
@@ -3142,7 +3393,7 @@ void MainWindow::RefreshFromClipboard(bool resetScroll)
                          preview);
 }
 
-void MainWindow::StartFileInspection(ClipboardFiles files)
+void MainWindow::StartFileInspection(ClipboardFiles files, std::vector<std::wstring> entries)
 {
     m_inspectionStop.request_stop();
     m_inspectionStop = std::stop_source();
@@ -3155,8 +3406,8 @@ void MainWindow::StartFileInspection(ClipboardFiles files)
     // Detached: a file on a hanging network share must not block the window,
     // neither now nor on exit. Should the window be gone by then, posting
     // fails and the thread frees the result itself.
-    std::thread([hwnd, generation, background, pdfPreviewPages, files = std::move(files),
-                 stop = m_inspectionStop.get_token()]
+    std::thread([hwnd, generation, background, pdfPreviewPages, files = std::move(files), entries = std::move(entries),
+                 stop = m_inspectionStop.get_token()]() mutable
     {
         Log::NameCurrentThread(L"FileInspector");
 
@@ -3165,11 +3416,48 @@ void MainWindow::StartFileInspection(ClipboardFiles files)
         {
             auto result = std::make_unique<InspectionResult>();
             result->generation = generation;
+
+            // Entries of archives chosen in the explorer: into a temporary
+            // folder, then described like any file. One that fails is
+            // reported and left out.
+            std::vector<ContentBlock> problems;
+            if (!entries.empty())
+            {
+                LOG_DURATION_DETAILED(Debug, L"ExtractToTemp", std::to_wstring(entries.size()) + L" item(s)");
+                ClipboardFiles extracted = files;
+                extracted.paths.clear();
+                extracted.titles.clear();
+                for (std::size_t i = 0; i < files.paths.size() && !stop.stop_requested(); ++i)
+                {
+                    const std::wstring title = i < files.titles.size() ? files.titles[i] : files.paths[i].wstring();
+                    std::filesystem::path path = files.paths[i];
+                    if (i < entries.size() && !entries[i].empty())
+                    {
+                        std::wstring problem;
+                        path = Zip::ExtractToTemp(files.paths[i], entries[i], kMaxExtractSize, stop, problem);
+                        if (path.empty())
+                        {
+                            problems.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading, title));
+                            problems.push_back(ContentBlock::MakeText(ContentBlock::Style::Note,
+                                                                      L"Could not be unpacked: " + problem));
+                            continue;
+                        }
+                    }
+                    extracted.paths.push_back(std::move(path));
+                    extracted.titles.push_back(title);
+                }
+                files = std::move(extracted);
+                result->extracted = true;
+            }
+            if (!files.paths.empty())
             {
                 LOG_DURATION_DETAILED(Debug, L"InspectFiles",
                                       std::to_wstring(files.paths.size()) + L" item(s)");
                 result->blocks = InspectFiles(files, background, pdfPreviewPages, stop);
             }
+            result->blocks.insert(result->blocks.end(), std::make_move_iterator(problems.begin()),
+                                  std::make_move_iterator(problems.end()));
+            result->files = std::move(files);
 
             if (!stop.stop_requested())
             {
@@ -3390,7 +3678,38 @@ void MainWindow::OnCommand(int id)
                           IDM_FILTER_DOCK_BOTTOM - IDM_FILTER_DOCK_LEFT == static_cast<int>(DockSide::Bottom) &&
                           IDM_FILTER_FLOAT == IDM_FILTER_DOCK_BOTTOM + 1,
                       "Edit > XPath filter position follows DockSide");
-        PlaceFilter(static_cast<UINT>(id));
+        PlaceTool(kToolFilter, static_cast<DockSide>(id == IDM_FILTER_FLOAT ? 0 : id - IDM_FILTER_DOCK_LEFT),
+                  id == IDM_FILTER_FLOAT);
+        break;
+    case IDM_EXPLORER:
+        ToggleExplorer();
+        break;
+    case IDM_EXPLORER_CLOSE:
+        CloseExplorer();
+        break;
+    case IDM_EXPLORER_DOCK_LEFT:
+    case IDM_EXPLORER_DOCK_TOP:
+    case IDM_EXPLORER_DOCK_RIGHT:
+    case IDM_EXPLORER_DOCK_BOTTOM:
+    case IDM_EXPLORER_FLOAT:
+        static_assert(IDM_EXPLORER_DOCK_TOP - IDM_EXPLORER_DOCK_LEFT == static_cast<int>(DockSide::Top) &&
+                          IDM_EXPLORER_DOCK_RIGHT - IDM_EXPLORER_DOCK_LEFT == static_cast<int>(DockSide::Right) &&
+                          IDM_EXPLORER_DOCK_BOTTOM - IDM_EXPLORER_DOCK_LEFT == static_cast<int>(DockSide::Bottom) &&
+                          IDM_EXPLORER_FLOAT == IDM_EXPLORER_DOCK_BOTTOM + 1,
+                      "View > Explorer placement follows DockSide");
+        PlaceTool(kToolExplorer,
+                  static_cast<DockSide>(id == IDM_EXPLORER_FLOAT ? 0 : id - IDM_EXPLORER_DOCK_LEFT),
+                  id == IDM_EXPLORER_FLOAT);
+        break;
+    case IDM_DOCK_SHOW_LEFT:
+    case IDM_DOCK_SHOW_TOP:
+    case IDM_DOCK_SHOW_RIGHT:
+    case IDM_DOCK_SHOW_BOTTOM:
+        static_assert(IDM_DOCK_SHOW_TOP - IDM_DOCK_SHOW_LEFT == static_cast<int>(DockSide::Top) &&
+                          IDM_DOCK_SHOW_RIGHT - IDM_DOCK_SHOW_LEFT == static_cast<int>(DockSide::Right) &&
+                          IDM_DOCK_SHOW_BOTTOM - IDM_DOCK_SHOW_LEFT == static_cast<int>(DockSide::Bottom),
+                      "View > Docks follows DockSide");
+        ToggleDockSide(static_cast<DockSide>(id - IDM_DOCK_SHOW_LEFT));
         break;
     case IDM_XPATH_OF_ELEMENT:
         XPathOfElementToFilter();
@@ -3777,7 +4096,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_COMMAND:
-        // The toolbar button opens and closes the filter, wherever the focus is.
+        // The toolbar buttons open and close the tools, wherever the focus is.
         if (reinterpret_cast<HWND>(lParam) == m_toolbar && LOWORD(wParam) == IDM_XPATH_FILTER)
         {
             if (m_filterWindow != nullptr)
@@ -3791,8 +4110,21 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             SyncCommandState();
             return 0;
         }
-        // Menus and shortcuts act on the filter while it has the focus; the toolbar on this window.
-        if (lParam == 0 && RouteToFilter(LOWORD(wParam)))
+        if (reinterpret_cast<HWND>(lParam) == m_toolbar && LOWORD(wParam) == IDM_EXPLORER)
+        {
+            if (m_explorerWindow != nullptr)
+            {
+                CloseExplorer();
+            }
+            else
+            {
+                OpenExplorer(true);
+            }
+            SyncCommandState();
+            return 0;
+        }
+        // Menus and shortcuts act on a tool while it has the focus; the toolbar on this window.
+        if (lParam == 0 && RouteToTool(LOWORD(wParam)))
         {
             return 0;
         }
@@ -3800,25 +4132,27 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_DOCK_PANE:
-        if (reinterpret_cast<HWND>(lParam) == m_filterPane && m_filterPane != nullptr)
+        switch (static_cast<DockNotify>(wParam))
         {
-            switch (static_cast<DockNotify>(wParam))
+        case DockNotify::Layout:
+            LayoutChildren();
+            break;
+        case DockNotify::Changed:
+            LayoutChildren();
+            SaveDocks();
+            SyncCommandState();
+            break;
+        case DockNotify::Closing:
+            // Where it was, for the next time; ExplorerSettings also that it is closed.
+            if (lParam == kToolFilter)
             {
-            case DockNotify::Layout:
-                LayoutChildren();
-                break;
-            case DockNotify::Changed:
-                LayoutChildren();
-                if (const DockPane* pane = DockPane::From(m_filterPane))
-                {
-                    FilterWindow::SaveDock(pane->State());
-                }
-                SyncCommandState();
-                break;
-            case DockNotify::Close:
-                CloseFilter();
-                break;
+                FilterWindow::SaveDock(m_docks.State(kToolFilter));
             }
+            else if (lParam == kToolExplorer)
+            {
+                ExplorerWindow::SaveDock(m_docks.State(kToolExplorer), false);
+            }
+            break;
         }
         return 0;
 
@@ -3827,14 +4161,14 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return TRUE;
 
     case WM_ACTIVATE:
-        // Back into the docked filter if it had the focus when the window was left.
+        // Back into the docked tool if it had the focus when the window was left.
         if (LOWORD(wParam) == WA_INACTIVE)
         {
             const HWND focus = GetFocus();
-            m_lastFocus = FocusInFilter() && IsChild(m_hwnd, focus) ? focus : nullptr;
+            m_lastFocus = (FocusIn(kToolFilter) || FocusIn(kToolExplorer)) && IsChild(m_hwnd, focus) ? focus : nullptr;
         }
-        else if (HIWORD(wParam) == 0 && m_lastFocus != nullptr && IsWindow(m_lastFocus) && m_filterWindow != nullptr &&
-                 IsChild(m_filterWindow, m_lastFocus) && IsChild(m_hwnd, m_lastFocus))
+        else if (HIWORD(wParam) == 0 && m_lastFocus != nullptr && IsWindow(m_lastFocus) &&
+                 m_docks.ToolAt(m_lastFocus) != 0 && IsChild(m_hwnd, m_lastFocus))
         {
             SetFocus(m_lastFocus);
             return 0;
@@ -3935,8 +4269,39 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if (reinterpret_cast<HWND>(wParam) == m_filterWindow)
         {
             m_filterWindow = nullptr;
-            m_filterPane = nullptr;
             m_lastFocus = nullptr;
+            // Not while this window goes: its children, the code view among them, are being destroyed.
+            if (std::find(s_windows.begin(), s_windows.end(), this) != s_windows.end())
+            {
+                SyncCommandState();
+            }
+        }
+        return 0;
+
+    case WM_EXPLORER_CLOSED:
+        if (reinterpret_cast<HWND>(wParam) == m_explorerWindow)
+        {
+            m_explorerWindow = nullptr;
+            m_lastFocus = nullptr;
+            // Not while this window goes: its children, the code view among them, are being destroyed.
+            if (std::find(s_windows.begin(), s_windows.end(), this) != s_windows.end())
+            {
+                SyncCommandState();
+            }
+        }
+        return 0;
+
+    case WM_EXPLORER_OPEN:
+        if (const auto* selection = reinterpret_cast<const ExplorerSelection*>(lParam))
+        {
+            ShowExplorerSelection(*selection);
+        }
+        return 0;
+
+    case WM_EXPLORER_COPY:
+        if (const auto* selection = reinterpret_cast<const ExplorerSelection*>(lParam))
+        {
+            CopyExplorerSelection(*selection);
         }
         return 0;
 
@@ -4006,6 +4371,14 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             m_clipboardRetries = 0;
             RefreshFromClipboard(true);
         }
+        else if (m_explorerWindow != nullptr && ClipboardHasFiles() && !IsOwnWindow(GetClipboardOwner()) &&
+                 OpenClipboard(m_hwnd))
+        {
+            // Paused, but the explorer still takes the folders copied last.
+            const ClipboardFiles files = GetClipboardFiles();
+            CloseClipboard();
+            UpdateExplorerRoots(files);
+        }
         return 0;
 
     case WM_TIMER:
@@ -4043,8 +4416,19 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         {
             // Keeps the scroll position: the user may already be reading
             // the clipboard text above the files.
+            if (result->extracted)
+            {
+                m_files = std::move(result->files);  // Save, Open folder and Copy as Base64 take the extracted files
+            }
             m_content->Replace(m_fileBlocksStart, std::move(result->blocks), false);
             UpdateCodePane();
+
+            // A line found by the explorer's search.
+            if (const std::shared_ptr<ExplorerReveal> reveal = std::exchange(m_pendingReveal, nullptr);
+                reveal != nullptr && m_codeShown)
+            {
+                m_code->Reveal(reveal->line, reveal->column, reveal->length, reveal->text, reveal->occurrence);
+            }
         }
         return 0;
     }
@@ -4074,14 +4458,11 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         {
             ApplyThemeToAll();
         }
-        if (wParam == SPI_SETNONCLIENTMETRICS && m_filterWindow != nullptr)
+        if (wParam == SPI_SETNONCLIENTMETRICS)
         {
             // Children get no WM_SETTINGCHANGE of their own.
-            if (DockPane* pane = DockPane::From(m_filterPane))
-            {
-                pane->UpdateFonts();
-            }
-            SendMessageW(m_filterWindow, message, wParam, lParam);
+            m_docks.UpdateFonts();
+            m_docks.Broadcast(message, wParam, lParam);
         }
         if (wParam == SPI_SETNONCLIENTMETRICS && m_content != nullptr)
         {

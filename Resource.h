@@ -182,6 +182,21 @@
 #define IDM_FILTER_DOCK_BOTTOM	32881
 #define IDM_FILTER_FLOAT		32882
 
+// View > Explorer: open or close it, close it; dock it (in the order of DockSide) or float it
+#define IDM_EXPLORER			32883
+#define IDM_EXPLORER_CLOSE		32884
+#define IDM_EXPLORER_DOCK_LEFT	32885
+#define IDM_EXPLORER_DOCK_TOP	32886
+#define IDM_EXPLORER_DOCK_RIGHT	32887
+#define IDM_EXPLORER_DOCK_BOTTOM	32888
+#define IDM_EXPLORER_FLOAT		32889
+
+// View > Docks: switch the edges of the window on and off (in the order of DockSide)
+#define IDM_DOCK_SHOW_LEFT		32890
+#define IDM_DOCK_SHOW_TOP		32891
+#define IDM_DOCK_SHOW_RIGHT		32892
+#define IDM_DOCK_SHOW_BOTTOM	32893
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -212,7 +227,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32883
+#define _APS_NEXT_COMMAND_VALUE		32894
 #define _APS_NEXT_CONTROL_VALUE		1013
 #define _APS_NEXT_SYMED_VALUE		110
 #endif

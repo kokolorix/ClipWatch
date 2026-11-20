@@ -24,6 +24,7 @@
 #include "CodeWindow.h"
 #include "ContentWindow.h"
 #include "DockPane.h"
+#include "ExplorerWindow.h"
 #include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
@@ -34,6 +35,7 @@
 #include "WindowState.h"
 #include "Version.h"
 #include "XPathEngine.h"
+#include "ZipArchive.h"
 #include <commctrl.h>
 #include <objbase.h>
 #include <string>
@@ -157,13 +159,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     }
 
     if (!ContentWindow::Register(hInstance) || !MainWindow::Register(hInstance) ||
-        !FilterWindow::Register(hInstance) || !DockPane::Register(hInstance))
+        !FilterWindow::Register(hInstance) || !DockPane::Register(hInstance) || !ExplorerWindow::Register(hInstance))
     {
         LOG_DETAILED_MESSAGE(Error, L"Window classes could not be registered",
                              L"GetLastError: " + std::to_wstring(GetLastError()));
         shutDown();
         return FALSE;
     }
+
+    // Files the explorer unpacked from archives in earlier sessions. Not at
+    // exit: what was put on the clipboard must still be there to be pasted.
+    Zip::RemoveTempFiles(false);
 
     // Restore the geometry of the previous session. Missing or unusable
     // settings simply fall back to the system defaults.

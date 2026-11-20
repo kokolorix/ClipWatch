@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "DockPane.h"
 #include "ClipWatch.h"
+#include "DockManager.h"
 #include "Log.h"
 #include "Theme.h"
 #include <commctrl.h>
@@ -42,6 +43,9 @@ namespace
     /// Transparency of the drop highlight, 0 to 255.
     constexpr BYTE kPreviewAlpha = 90;
 
+    /// Narrowest tab when they do not all fit, at 96 DPI.
+    constexpr int kMinTabWidth = 48;
+
     /// Menu commands of the header's context menu.
     enum MenuCommand : UINT
     {
@@ -76,6 +80,12 @@ namespace
     [[nodiscard]] bool IsHorizontalSide(DockSide side) noexcept
     {
         return side == DockSide::Left || side == DockSide::Right;
+    }
+
+    [[nodiscard]] bool HasVisibleStyle(HWND hwnd) noexcept
+    {
+        // Not IsWindowVisible: that is false while the host itself is hidden (in the tray).
+        return (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE) != 0;
     }
 }
 
@@ -115,24 +125,20 @@ bool DockPane::Register(HINSTANCE instance)
     return RegisterClassExW(&preview) != 0;
 }
 
-DockPane* DockPane::Create(HWND host, const std::wstring& caption, const DockState& state)
+DockPane* DockPane::Create(DockManager& manager, HWND host, DockSide side, int size, const WindowState& placement)
 {
-    HWND hwnd = CreateWindowExW(0, kPaneClassName, caption.c_str(), WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0,
-                                0, 0, host, nullptr, hInst, nullptr);
+    HWND hwnd = CreateWindowExW(0, kPaneClassName, L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, host,
+                                nullptr, hInst, nullptr);
     if (hwnd == nullptr)
     {
         LOG_DETAILED_MESSAGE(Error, L"Dock pane could not be created", L"GetLastError: " + std::to_wstring(GetLastError()));
         return nullptr;
     }
     DockPane* pane = From(hwnd);
-    pane->m_caption = caption;
-    pane->m_title = caption;
-    pane->m_side = state.side;
-    pane->m_size = state.size;
-    pane->m_placement = state.window;
-    // Show makes it float; until then it is a hidden child of the host.
-    pane->m_floating = false;
-    pane->m_floatOnShow = state.floating;
+    pane->m_manager = &manager;
+    pane->m_side = side;
+    pane->m_size = size;
+    pane->m_placement = placement;
     return pane;
 }
 
@@ -236,6 +242,11 @@ int DockPane::HeaderHeight() const noexcept
     return std::max(m_fontHeight, Scale(15)) + Scale(12);
 }
 
+int DockPane::TabHeight() const noexcept
+{
+    return m_pages.size() > 1 ? std::max(m_fontHeight, Scale(15)) + Scale(10) : 0;
+}
+
 int DockPane::SplitterSize() const noexcept
 {
     return m_floating ? 0 : Scale(5);
@@ -265,7 +276,7 @@ RECT DockPane::SplitterRect() const noexcept
     return {};
 }
 
-RECT DockPane::HeaderRect() const noexcept
+RECT DockPane::InnerRect() const noexcept
 {
     RECT inner{};
     GetClientRect(m_hwnd, &inner);
@@ -277,14 +288,87 @@ RECT DockPane::HeaderRect() const noexcept
     case DockSide::Right:  inner.left += size; break;
     case DockSide::Bottom: inner.top += size; break;
     }
-    inner.bottom = std::min(inner.bottom, inner.top + HeaderHeight());
     return inner;
+}
+
+RECT DockPane::HeaderRect() const noexcept
+{
+    RECT header = InnerRect();
+    header.bottom = std::min(header.bottom, header.top + HeaderHeight());
+    return header;
+}
+
+RECT DockPane::TabStripRect() const noexcept
+{
+    RECT strip = InnerRect();
+    strip.top = std::max(strip.top + HeaderHeight(), strip.bottom - TabHeight());
+    return strip;
+}
+
+RECT DockPane::ContentRect() const noexcept
+{
+    const RECT header = HeaderRect();
+    const RECT strip = TabStripRect();
+    return { header.left, header.bottom, header.right, std::max(header.bottom, strip.top) };
+}
+
+std::vector<RECT> DockPane::TabRects() const
+{
+    std::vector<RECT> rects;
+    if (m_pages.size() < 2)
+    {
+        return rects;
+    }
+    const RECT strip = TabStripRect();
+    HDC hdc = GetDC(m_hwnd);
+    HGDIOBJ old = SelectObject(hdc, m_tabFont != nullptr ? static_cast<HGDIOBJ>(m_tabFont) : GetStockObject(DEFAULT_GUI_FONT));
+    std::vector<int> widths;
+    int total = 0;
+    for (const Page& page : m_pages)
+    {
+        SIZE extent{};
+        GetTextExtentPoint32W(hdc, page.caption.c_str(), static_cast<int>(page.caption.size()), &extent);
+        widths.push_back(extent.cx + Scale(20));
+        total += widths.back();
+    }
+    SelectObject(hdc, old);
+    ReleaseDC(m_hwnd, hdc);
+
+    // Too many for the width: all narrower, by the same share.
+    const int available = std::max(0, static_cast<int>(strip.right - strip.left) - Scale(4));
+    if (total > available && total > 0)
+    {
+        for (int& width : widths)
+        {
+            width = std::max(Scale(kMinTabWidth), MulDiv(width, available, total));
+        }
+    }
+    int x = strip.left + Scale(2);
+    for (const int width : widths)
+    {
+        rects.push_back({ x, strip.top, std::min(x + width, static_cast<int>(strip.right)), strip.bottom });
+        x += width;
+    }
+    return rects;
+}
+
+int DockPane::TabAt(POINT point) const
+{
+    const std::vector<RECT> rects = TabRects();
+    for (std::size_t index = 0; index < rects.size(); ++index)
+    {
+        if (Inside(rects[index], point))
+        {
+            return static_cast<int>(index);
+        }
+    }
+    return -1;
 }
 
 bool DockPane::ButtonShown(Button button) const noexcept
 {
-    // Floating, the dock buttons dock it again; "float" has nothing to do.
-    return button != Button::Float || !m_floating;
+    // Floating, the dock buttons dock it again; "float" only has to do with tabs: one page goes into a window of its own.
+    return button != Button::Float || !m_floating || m_pages.size() > 1;
 }
 
 RECT DockPane::ButtonRect(Button button) const noexcept
@@ -356,7 +440,7 @@ int DockPane::PixelSize(DockSide side, const RECT& area) const
 
 RECT DockPane::Place(const RECT& area)
 {
-    if (m_floating)
+    if (m_floating || !HasVisibleStyle(m_hwnd))
     {
         return area;
     }
@@ -387,22 +471,113 @@ RECT DockPane::Place(const RECT& area)
     return rest;
 }
 
-DockState DockPane::State() const
-{
-    DockState state;
-    state.side = m_side;
-    state.size = m_size;
-    state.floating = m_floating;
-    state.window = m_placement;
-    return state;
-}
-
 bool DockPane::Contains(HWND hwnd) const noexcept
 {
     return hwnd != nullptr && (hwnd == m_hwnd || hwnd == m_frame || IsChild(m_hwnd, hwnd) != FALSE);
 }
 
-// ---------------------------------------------------------------------------- content, layout, painting
+// ---------------------------------------------------------------------------- pages
+
+HWND DockPane::PageContent(std::size_t index) const noexcept
+{
+    return index < m_pages.size() ? m_pages[index].content : nullptr;
+}
+
+bool DockPane::HasPage(HWND content) const noexcept
+{
+    return std::any_of(m_pages.begin(), m_pages.end(), [content](const Page& page) { return page.content == content; });
+}
+
+HWND DockPane::ActivePage() const noexcept
+{
+    return m_active < m_pages.size() ? m_pages[m_active].content : nullptr;
+}
+
+void DockPane::AddPage(Page page, bool activate)
+{
+    if (page.content == nullptr || HasPage(page.content))
+    {
+        return;
+    }
+    const bool moved = GetParent(page.content) != m_hwnd;
+    if (moved)
+    {
+        ShowWindow(page.content, SW_HIDE);
+        SetParent(page.content, m_hwnd);
+    }
+    m_pages.push_back(std::move(page));
+    if (activate || m_pages.size() == 1)
+    {
+        m_active = m_pages.size() - 1;
+    }
+    if (moved)
+    {
+        // From another window, perhaps on a monitor with another scaling.
+        SendMessageW(m_pages.back().content, WM_DPICHANGED_AFTERPARENT, 0, 0);
+    }
+    Layout();
+    UpdateFrameTitle();
+}
+
+std::optional<DockPane::Page> DockPane::TakePage(HWND content)
+{
+    const auto found = std::find_if(m_pages.begin(), m_pages.end(), [content](const Page& page) { return page.content == content; });
+    if (found == m_pages.end())
+    {
+        return std::nullopt;
+    }
+    const auto index = static_cast<std::size_t>(found - m_pages.begin());
+    Page page = std::move(*found);
+    m_pages.erase(found);
+    ShowWindow(page.content, SW_HIDE);
+    if (index < m_active || m_active >= m_pages.size())
+    {
+        m_active = m_active > 0 ? m_active - 1 : 0;
+    }
+    m_hot = Button::None;
+    m_hotTab = -1;
+    Layout();
+    UpdateFrameTitle();
+    return page;
+}
+
+void DockPane::ActivatePage(HWND content)
+{
+    for (std::size_t index = 0; index < m_pages.size(); ++index)
+    {
+        if (m_pages[index].content == content && index != m_active)
+        {
+            m_active = index;
+            Layout();
+            UpdateFrameTitle();
+            return;
+        }
+    }
+}
+
+void DockPane::SetTitle(HWND content, const std::wstring& title)
+{
+    for (Page& page : m_pages)
+    {
+        if (page.content == content)
+        {
+            page.title = title;
+        }
+    }
+    UpdateFrameTitle();
+}
+
+void DockPane::UpdateFrameTitle()
+{
+    if (m_frame == nullptr || m_active >= m_pages.size())
+    {
+        return;
+    }
+    const Page& page = m_pages[m_active];
+    SetWindowTextW(m_frame, (page.title.empty() ? page.caption : page.title).c_str());
+}
+
+// ---------------------------------------------------------------------------- layout, painting
 
 void DockPane::OnCreate()
 {
@@ -415,7 +590,7 @@ void DockPane::OnCreate()
             L"Dock left",
             L"Dock at the bottom",
             L"Dock right",
-            L"Float in a window of its own (or drag the header out; double-click it to switch)",
+            L"Float in a window of its own (or drag the header or the tab out; double-click the header to switch)",
             L"Close",
         };
         static_assert(std::size(kTips) == static_cast<std::size_t>(Button::Count));
@@ -435,15 +610,19 @@ void DockPane::OnCreate()
 
 void DockPane::CreateFont()
 {
-    if (m_font != nullptr)
+    for (HFONT* font : { &m_font, &m_tabFont })
     {
-        DeleteObject(m_font);
-        m_font = nullptr;
+        if (*font != nullptr)
+        {
+            DeleteObject(*font);
+            *font = nullptr;
+        }
     }
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof(metrics);
     if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, Dpi()))
     {
+        m_tabFont = CreateFontIndirectW(&metrics.lfMessageFont);
         metrics.lfMessageFont.lfWeight = FW_SEMIBOLD;
         m_font = CreateFontIndirectW(&metrics.lfMessageFont);
     }
@@ -462,35 +641,22 @@ void DockPane::UpdateFonts()
     Layout();
 }
 
-void DockPane::SetContent(HWND content)
-{
-    m_content = content;
-    Layout();
-}
-
-void DockPane::SetTitle(const std::wstring& title)
-{
-    m_title = title;
-    if (m_frame != nullptr)
-    {
-        SetWindowTextW(m_frame, m_title.c_str());
-    }
-}
-
 void DockPane::Layout()
 {
-    if (m_content != nullptr)
+    const RECT content = ContentRect();
+    for (std::size_t index = 0; index < m_pages.size(); ++index)
     {
-        RECT client{};
-        GetClientRect(m_hwnd, &client);
-        const RECT header = HeaderRect();
-        RECT content{ header.left, header.bottom, header.right, client.bottom };
-        if (!m_floating && m_side == DockSide::Top)
+        const HWND page = m_pages[index].content;
+        if (index == m_active)
         {
-            content.bottom -= SplitterSize();
+            MoveWindow(page, content.left, content.top, std::max(0, static_cast<int>(content.right - content.left)),
+                       std::max(0, static_cast<int>(content.bottom - content.top)), TRUE);
+            ShowWindow(page, SW_SHOWNA);
         }
-        MoveWindow(m_content, content.left, content.top, std::max(0, static_cast<int>(content.right - content.left)),
-                   std::max(0, static_cast<int>(content.bottom - content.top)), TRUE);
+        else
+        {
+            ShowWindow(page, SW_HIDE);
+        }
     }
     UpdateTips();
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -554,7 +720,7 @@ void DockPane::Paint(HDC target) const
         }
     }
 
-    // The caption, then the buttons.
+    // The caption of the active page, then the buttons.
     const RECT header = HeaderRect();
     RECT text = header;
     text.left += Scale(8);
@@ -569,8 +735,12 @@ void DockPane::Paint(HDC target) const
     HGDIOBJ oldFont = SelectObject(hdc, m_font != nullptr ? static_cast<HGDIOBJ>(m_font) : GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, colours.faceText);
-    DrawTextW(hdc, m_caption.c_str(), static_cast<int>(m_caption.size()), &text,
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if (m_active < m_pages.size())
+    {
+        const std::wstring& caption = m_pages[m_active].caption;
+        DrawTextW(hdc, caption.c_str(), static_cast<int>(caption.size()), &text,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    }
     SelectObject(hdc, oldFont);
 
     for (int index = 0; index < static_cast<int>(Button::Count); ++index)
@@ -583,10 +753,53 @@ void DockPane::Paint(HDC target) const
         }
     }
 
+    PaintTabs(hdc);
+
     BitBlt(target, 0, 0, width, height, hdc, 0, 0, SRCCOPY);
     SelectObject(hdc, oldBitmap);
     DeleteObject(bitmap);
     DeleteDC(hdc);
+}
+
+void DockPane::PaintTabs(HDC hdc) const
+{
+    const std::vector<RECT> rects = TabRects();
+    if (rects.empty())
+    {
+        return;
+    }
+    const Palette& colours = Theme::Colors();
+    const RECT strip = TabStripRect();
+    const RECT line{ strip.left, strip.top, strip.right, strip.top + 1 };
+    FillRect(hdc, &line, Theme::Brush(colours.shadow));
+
+    HGDIOBJ oldFont = SelectObject(hdc, m_tabFont != nullptr ? static_cast<HGDIOBJ>(m_tabFont) : GetStockObject(DEFAULT_GUI_FONT));
+    SetBkMode(hdc, TRANSPARENT);
+    for (std::size_t index = 0; index < rects.size(); ++index)
+    {
+        RECT tab = rects[index];
+        const bool active = index == m_active;
+        // The active tab joins the page above it, as in Visual Studio, with the accent below.
+        if (active)
+        {
+            RECT fill{ tab.left, tab.top, tab.right, tab.bottom - Scale(2) };
+            FillRect(hdc, &fill, Theme::Brush(colours.window));
+            RECT accent{ tab.left, tab.bottom - Scale(2), tab.right, tab.bottom };
+            FillRect(hdc, &accent, Theme::Brush(colours.accent));
+        }
+        else if (static_cast<int>(index) == m_hotTab)
+        {
+            RECT fill{ tab.left, tab.top + 1, tab.right, tab.bottom };
+            FillRect(hdc, &fill, Theme::Brush(colours.faceHot));
+        }
+        SetTextColor(hdc, active ? colours.text : colours.faceText);
+        tab.left += Scale(8);
+        tab.right -= Scale(6);
+        const std::wstring& caption = m_pages[index].caption;
+        DrawTextW(hdc, caption.c_str(), static_cast<int>(caption.size()), &tab,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    }
+    SelectObject(hdc, oldFont);
 }
 
 void DockPane::DrawButton(HDC hdc, Button button, const RECT& rect) const
@@ -696,32 +909,41 @@ void DockPane::ApplyTheme()
 
 // ---------------------------------------------------------------------------- docking and floating
 
-void DockPane::Notify(DockNotify notify) const
+void DockPane::Changed(bool save) const
 {
-    SendMessageW(m_host, WM_DOCK_PANE, static_cast<WPARAM>(notify), reinterpret_cast<LPARAM>(m_hwnd));
+    if (m_manager != nullptr)
+    {
+        m_manager->PaneChanged(*const_cast<DockPane*>(this), save);
+    }
 }
 
 void DockPane::FocusContent() const
 {
+    const HWND content = ActivePage();
     const HWND focus = GetFocus();
-    if (m_content != nullptr && (focus == nullptr || (focus != m_content && !IsChild(m_content, focus))))
+    if (content != nullptr && (focus == nullptr || (focus != content && !IsChild(content, focus))))
     {
-        SetFocus(m_content);
+        SetFocus(content);
     }
 }
 
-void DockPane::Show()
+void DockPane::Show(bool floating)
 {
-    const bool floating = m_floatOnShow;
-    m_floatOnShow = false;
     if (floating)
     {
         Float();
         return;
     }
     Layout();
-    Notify(DockNotify::Layout);
     ShowWindow(m_hwnd, SW_SHOWNA);
+}
+
+void DockPane::Hide()
+{
+    if (!m_floating)
+    {
+        ShowWindow(m_hwnd, SW_HIDE);
+    }
 }
 
 void DockPane::Destroy()
@@ -737,14 +959,9 @@ void DockPane::Destroy()
     }
 }
 
-void DockPane::Dock(DockSide side)
-{
-    DockTo(side, true);
-}
-
 void DockPane::DockTo(DockSide side, bool capture)
 {
-    if (!m_floating && side == m_side && IsWindowVisible(m_hwnd))
+    if (!m_floating && side == m_side && HasVisibleStyle(m_hwnd))
     {
         FocusContent();
         return;
@@ -769,17 +986,17 @@ void DockPane::DockTo(DockSide side, bool capture)
         }
         // From a monitor with another scaling, perhaps.
         CreateFont();
-        if (m_content != nullptr)
+        for (const Page& page : m_pages)
         {
-            SendMessageW(m_content, WM_DPICHANGED_AFTERPARENT, 0, 0);
+            SendMessageW(page.content, WM_DPICHANGED_AFTERPARENT, 0, 0);
         }
         SetForegroundWindow(GetAncestor(m_host, GA_ROOT));
     }
     Layout();
-    Notify(DockNotify::Changed);
     ShowWindow(m_hwnd, SW_SHOWNA);
+    Changed(true);
     FocusContent();
-    LOG_DETAILED_MESSAGE(Debug, L"Pane docked", m_caption);
+    LOG_DETAILED_MESSAGE(Debug, L"Pane docked", m_active < m_pages.size() ? m_pages[m_active].caption : std::wstring());
 }
 
 void DockPane::Float()
@@ -842,14 +1059,14 @@ void DockPane::Float()
     }
     ShowWindow(m_frame, placement.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     CaptureFramePlacement();
-    Notify(DockNotify::Changed);
+    Changed(true);
     FocusContent();
-    LOG_DETAILED_MESSAGE(Debug, L"Pane floating", m_caption);
+    LOG_DETAILED_MESSAGE(Debug, L"Pane floating", m_active < m_pages.size() ? m_pages[m_active].caption : std::wstring());
 }
 
 bool DockPane::CreateFrame(const WindowState& placement)
 {
-    m_frame = CreateWindowExW(0, kFrameClassName, m_title.c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, placement.x,
+    m_frame = CreateWindowExW(0, kFrameClassName, L"", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, placement.x,
                               placement.y, placement.width, placement.height, GetAncestor(m_host, GA_ROOT), nullptr,
                               hInst, this);
     if (m_frame == nullptr)
@@ -859,14 +1076,15 @@ bool DockPane::CreateFrame(const WindowState& placement)
         return false;
     }
     Theme::ApplyToTopLevel(m_frame);
+    UpdateFrameTitle();
 
     ShowWindow(m_hwnd, SW_HIDE);
     SetParent(m_hwnd, m_frame);
     m_floating = true;
     CreateFont();
-    if (m_content != nullptr)
+    for (const Page& page : m_pages)
     {
-        SendMessageW(m_content, WM_DPICHANGED_AFTERPARENT, 0, 0);
+        SendMessageW(page.content, WM_DPICHANGED_AFTERPARENT, 0, 0);
     }
     RECT client{};
     GetClientRect(m_frame, &client);
@@ -885,13 +1103,17 @@ void DockPane::CaptureFramePlacement()
     }
 }
 
-void DockPane::TearOff(POINT cursor)
+void DockPane::TearOff(POINT cursor, SIZE size)
 {
     if (!m_floating)
     {
         // Under the mouse as it was in the header: the same spot of the title bar.
         RECT pane{};
         GetWindowRect(m_hwnd, &pane);
+        if (!IsWindowVisible(m_hwnd) || pane.right <= pane.left)
+        {
+            pane = { cursor.x - size.cx / 2, cursor.y, cursor.x + size.cx / 2, cursor.y + size.cy };
+        }
         const UINT dpi = Dpi();
         int width = std::max(MulDiv(kMinFrameWidth, static_cast<int>(dpi), 96), static_cast<int>(pane.right - pane.left));
         int height = std::max(MulDiv(kMinFrameHeight, static_cast<int>(dpi), 96), static_cast<int>(pane.bottom - pane.top));
@@ -910,9 +1132,9 @@ void DockPane::TearOff(POINT cursor)
         }
         ShowWindow(m_frame, SW_SHOWNORMAL);
         CaptureFramePlacement();
-        Notify(DockNotify::Changed);
+        Changed(true);
         FocusContent();
-        LOG_DETAILED_MESSAGE(Debug, L"Pane torn off", m_caption);
+        LOG_DETAILED_MESSAGE(Debug, L"Pane torn off", m_active < m_pages.size() ? m_pages[m_active].caption : std::wstring());
     }
     // The system moves the window while the button is held; WM_MOVING shows where it docks.
     SetForegroundWindow(m_frame);
@@ -988,20 +1210,27 @@ void DockPane::ShowPreview(const RECT* rect)
 
 void DockPane::OnButton(Button button)
 {
+    // The manager may move the page into another pane, or destroy this one: nothing after it.
+    const HWND page = ActivePage();
+    if (page == nullptr || m_manager == nullptr)
+    {
+        return;
+    }
     switch (button)
     {
-    case Button::DockLeft:   Dock(DockSide::Left); break;
-    case Button::DockBottom: Dock(DockSide::Bottom); break;
-    case Button::DockRight:  Dock(DockSide::Right); break;
-    case Button::Float:      Float(); break;
-    case Button::Close:      Notify(DockNotify::Close); break;
+    case Button::DockLeft:   m_manager->DockPage(*this, page, DockSide::Left); break;
+    case Button::DockBottom: m_manager->DockPage(*this, page, DockSide::Bottom); break;
+    case Button::DockRight:  m_manager->DockPage(*this, page, DockSide::Right); break;
+    case Button::Float:      m_manager->FloatPage(*this, page); break;
+    case Button::Close:      m_manager->ClosePage(page); break;
     default: break;
     }
 }
 
 void DockPane::ShowMenu(POINT screen)
 {
-    HMENU menu = CreatePopupMenu();
+    const HWND page = ActivePage();
+    HMENU menu = page != nullptr && m_manager != nullptr ? CreatePopupMenu() : nullptr;
     if (menu == nullptr)
     {
         return;
@@ -1011,7 +1240,8 @@ void DockPane::ShowMenu(POINT screen)
     AppendMenuW(menu, MF_STRING, kMenuDockRight, L"Dock &right");
     AppendMenuW(menu, MF_STRING, kMenuDockBottom, L"Dock at the &bottom");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | (m_floating ? MF_CHECKED : MF_UNCHECKED), kMenuFloat, L"&Float in own window");
+    AppendMenuW(menu, MF_STRING | (m_floating && m_pages.size() == 1 ? MF_CHECKED : MF_UNCHECKED), kMenuFloat,
+                L"&Float in own window");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuClose, L"&Close");
     if (!m_floating)
@@ -1021,14 +1251,24 @@ void DockPane::ShowMenu(POINT screen)
     const UINT command = static_cast<UINT>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, m_hwnd, nullptr));
     DestroyMenu(menu);
+    DockManager& manager = *m_manager;
     switch (command)
     {
-    case kMenuDockLeft:   Dock(DockSide::Left); break;
-    case kMenuDockTop:    Dock(DockSide::Top); break;
-    case kMenuDockRight:  Dock(DockSide::Right); break;
-    case kMenuDockBottom: Dock(DockSide::Bottom); break;
-    case kMenuFloat:      m_floating ? Dock(m_side) : Float(); break;
-    case kMenuClose:      Notify(DockNotify::Close); break;
+    case kMenuDockLeft:   manager.DockPage(*this, page, DockSide::Left); break;
+    case kMenuDockTop:    manager.DockPage(*this, page, DockSide::Top); break;
+    case kMenuDockRight:  manager.DockPage(*this, page, DockSide::Right); break;
+    case kMenuDockBottom: manager.DockPage(*this, page, DockSide::Bottom); break;
+    case kMenuFloat:
+        if (m_floating && m_pages.size() == 1)
+        {
+            manager.DockGroup(*this, m_side);  // the item is checked: unchecking docks it again
+        }
+        else
+        {
+            manager.FloatPage(*this, page);
+        }
+        break;
+    case kMenuClose:      manager.ClosePage(page); break;
     default: break;
     }
 }
@@ -1054,10 +1294,13 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             DestroyWindow(m_tips);
             m_tips = nullptr;
         }
-        if (m_font != nullptr)
+        for (HFONT* font : { &m_font, &m_tabFont })
         {
-            DeleteObject(m_font);
-            m_font = nullptr;
+            if (*font != nullptr)
+            {
+                DeleteObject(*font);
+                *font = nullptr;
+            }
         }
         return 0;
 
@@ -1123,18 +1366,32 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             const int maximum = std::max(minimum, extent - Scale(kMinRestSize));
             const int size = std::clamp(m_dragSize + (growsTowardsStart ? -delta : delta), minimum, maximum);
             m_size = MulDiv(size, 96, static_cast<int>(Dpi()));
-            Notify(DockNotify::Layout);
+            Changed(false);
             UpdateWindow(GetParent(m_hwnd));
             return 0;
         }
+        const bool dragged = std::abs(screen.x - m_dragStart.x) > GetSystemMetrics(SM_CXDRAG) * 2 ||
+                             std::abs(screen.y - m_dragStart.y) > GetSystemMetrics(SM_CYDRAG) * 2;
         if (m_headerDown)
         {
-            if (std::abs(screen.x - m_dragStart.x) > GetSystemMetrics(SM_CXDRAG) * 2 ||
-                std::abs(screen.y - m_dragStart.y) > GetSystemMetrics(SM_CYDRAG) * 2)
+            if (dragged)
             {
                 m_headerDown = false;
                 ReleaseCapture();
-                TearOff(screen);
+                TearOff(screen, {});
+            }
+            return 0;
+        }
+        if (m_tabDown >= 0)
+        {
+            // Out of the strip: only that page goes, into a window of its own.
+            const RECT strip = TabStripRect();
+            if (dragged && !Inside(strip, point) && m_pages.size() > 1 && m_manager != nullptr)
+            {
+                const HWND page = PageContent(static_cast<std::size_t>(m_tabDown));
+                m_tabDown = -1;
+                ReleaseCapture();
+                m_manager->TearOffPage(*this, page, screen);
             }
             return 0;
         }
@@ -1147,10 +1404,12 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             m_tracking = TrackMouseEvent(&track) != FALSE;
         }
         const Button hot = ButtonAt(point);
+        const int hotTab = TabAt(point);
         const bool splitterHot = !m_floating && m_pressed == Button::None && Inside(SplitterRect(), point);
-        if (hot != m_hot || splitterHot != m_splitterHot)
+        if (hot != m_hot || splitterHot != m_splitterHot || hotTab != m_hotTab)
         {
             m_hot = hot;
+            m_hotTab = hotTab;
             m_splitterHot = splitterHot;
             InvalidateRect(m_hwnd, nullptr, FALSE);
         }
@@ -1159,9 +1418,10 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
     case WM_MOUSELEAVE:
         m_tracking = false;
-        if (m_hot != Button::None || m_splitterHot)
+        if (m_hot != Button::None || m_splitterHot || m_hotTab >= 0)
         {
             m_hot = Button::None;
+            m_hotTab = -1;
             m_splitterHot = false;
             InvalidateRect(m_hwnd, nullptr, FALSE);
         }
@@ -1192,6 +1452,15 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             InvalidateRect(m_hwnd, nullptr, FALSE);
             return 0;
         }
+        if (const int tab = TabAt(point); tab >= 0)
+        {
+            ActivatePage(PageContent(static_cast<std::size_t>(tab)));
+            FocusContent();
+            m_tabDown = tab;
+            m_dragStart = screen;
+            SetCapture(m_hwnd);
+            return 0;
+        }
         if (Inside(HeaderRect(), point))
         {
             if (message == WM_LBUTTONDBLCLK)
@@ -1199,7 +1468,10 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
                 m_headerDown = false;
                 if (m_floating)
                 {
-                    Dock(m_side);
+                    if (m_manager != nullptr)
+                    {
+                        m_manager->DockGroup(*this, m_side);  // may destroy this pane
+                    }
                 }
                 else
                 {
@@ -1222,7 +1494,7 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         {
             m_sizing = false;
             ReleaseCapture();
-            Notify(DockNotify::Changed);
+            Changed(true);
             InvalidateRect(m_hwnd, nullptr, FALSE);
             return 0;
         }
@@ -1234,14 +1506,25 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             InvalidateRect(m_hwnd, nullptr, FALSE);
             if (ButtonAt(point) == pressed)
             {
-                OnButton(pressed);
+                OnButton(pressed);  // may destroy this pane: nothing after it
             }
             return 0;
         }
-        if (m_headerDown)
+        if (m_headerDown || m_tabDown >= 0)
         {
             m_headerDown = false;
+            m_tabDown = -1;
             ReleaseCapture();
+        }
+        return 0;
+    }
+
+    case WM_MBUTTONUP:
+    {
+        const POINT point{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+        if (const int tab = TabAt(point); tab >= 0 && m_manager != nullptr)
+        {
+            m_manager->ClosePage(PageContent(static_cast<std::size_t>(tab)));  // may destroy this pane
         }
         return 0;
     }
@@ -1251,15 +1534,16 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if (m_sizing)
         {
             m_sizing = false;
-            Notify(DockNotify::Changed);
+            Changed(true);
         }
         m_pressed = Button::None;
         m_headerDown = false;
+        m_tabDown = -1;
         InvalidateRect(m_hwnd, nullptr, FALSE);
         return 0;
 
     case WM_CONTEXTMENU:
-        // Only for the header; the content has its own menus.
+        // Only for the header and the tabs; the pages have their own menus.
         if (reinterpret_cast<HWND>(wParam) == m_hwnd)
         {
             POINT screen{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
@@ -1273,7 +1557,11 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             {
                 POINT point = screen;
                 ScreenToClient(m_hwnd, &point);
-                if (!Inside(HeaderRect(), point))
+                if (const int tab = TabAt(point); tab >= 0)
+                {
+                    ActivatePage(PageContent(static_cast<std::size_t>(tab)));
+                }
+                else if (!Inside(HeaderRect(), point))
                 {
                     return 0;
                 }
@@ -1283,9 +1571,9 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_APP_DOCK_TO:
-        if (m_floating)
+        if (m_floating && m_manager != nullptr)
         {
-            DockTo(static_cast<DockSide>(wParam), false);
+            m_manager->DockGroup(*this, static_cast<DockSide>(wParam));  // may destroy this pane
         }
         return 0;
 
@@ -1308,7 +1596,7 @@ LRESULT DockPane::HandleFrameMessage(HWND frame, UINT message, WPARAM wParam, LP
         if (!m_inSizeMove && (wParam == SIZE_MAXIMIZED || wParam == SIZE_RESTORED) && IsWindowVisible(frame))
         {
             CaptureFramePlacement();
-            Notify(DockNotify::Changed);
+            Changed(true);
         }
         return 0;
 
@@ -1354,21 +1642,24 @@ LRESULT DockPane::HandleFrameMessage(HWND frame, UINT message, WPARAM wParam, LP
         else
         {
             CaptureFramePlacement();
-            Notify(DockNotify::Changed);
+            Changed(true);
         }
         break;
     }
 
     case WM_MOVE:
         // E.g. the suggestions of the filter stay where they were otherwise.
-        if (m_content != nullptr)
+        for (const Page& page : m_pages)
         {
-            SendMessageW(m_content, WM_MOVE, 0, 0);
+            SendMessageW(page.content, WM_MOVE, 0, 0);
         }
         break;
 
     case WM_CLOSE:
-        Notify(DockNotify::Close);
+        if (m_manager != nullptr)
+        {
+            m_manager->ClosePane(*this);  // destroys the frame
+        }
         return 0;
 
     case WM_COMMAND:
@@ -1384,7 +1675,8 @@ LRESULT DockPane::HandleFrameMessage(HWND frame, UINT message, WPARAM wParam, LP
         }
         else if (HIWORD(wParam) == 0)
         {
-            if (m_lastFocus != nullptr && IsWindow(m_lastFocus) && IsChild(frame, m_lastFocus))
+            if (m_lastFocus != nullptr && IsWindow(m_lastFocus) && IsChild(frame, m_lastFocus) &&
+                IsWindowVisible(m_lastFocus))
             {
                 SetFocus(m_lastFocus);
             }

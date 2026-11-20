@@ -2513,6 +2513,69 @@ void CodeWindow::SelectMatch(std::size_t index)
 
 // --- Go to line ----------------------------------------------------------------
 
+void CodeWindow::Reveal(std::size_t line, std::size_t column, std::size_t length, const std::wstring& text,
+                        std::size_t occurrence)
+{
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    const std::string wanted = ToUtf8(text);
+    sptr_t start = -1;
+    sptr_t end = -1;
+
+    if (static_cast<sptr_t>(line) < lines)
+    {
+        const sptr_t lineStart = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+        const sptr_t lineEnd = m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line));
+        const sptr_t from = m_editor(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(lineStart),
+                                     static_cast<sptr_t>(column));
+        const sptr_t to = m_editor(SCI_POSITIONRELATIVECODEUNITS, static_cast<uptr_t>(from),
+                                   static_cast<sptr_t>(length));
+        if (from >= lineStart && to >= from && to <= lineEnd && (wanted.empty() || TextRange(m_editor, from, to) == wanted))
+        {
+            start = from;
+            end = to;
+        }
+    }
+
+    // Re-indented: the lines moved, the text did not change.
+    if (start < 0 && !wanted.empty())
+    {
+        const sptr_t size = m_editor(SCI_GETLENGTH);
+        m_editor(SCI_SETSEARCHFLAGS, SCFIND_MATCHCASE);
+        sptr_t position = 0;
+        for (std::size_t n = 0; position <= size; ++n)
+        {
+            m_editor(SCI_SETTARGETRANGE, static_cast<uptr_t>(position), size);
+            const sptr_t found = m_editor(SCI_SEARCHINTARGET, wanted.size(), wanted.c_str());
+            if (found < 0)
+            {
+                break;
+            }
+            if (n == occurrence)
+            {
+                start = found;
+                end = m_editor(SCI_GETTARGETEND);
+                break;
+            }
+            position = std::max(m_editor(SCI_GETTARGETEND), found + 1);
+        }
+    }
+
+    if (start < 0)
+    {
+        if (static_cast<sptr_t>(line) >= lines)
+        {
+            return;
+        }
+        start = end = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+    }
+
+    const sptr_t at = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+    m_editor(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<uptr_t>(at));
+    m_editor(SCI_SETSEL, static_cast<uptr_t>(start), end);
+    m_editor(SCI_SCROLLRANGE, static_cast<uptr_t>(end), start);
+    NotifySelection();
+}
+
 void CodeWindow::ShowGoToLine()
 {
     if (!m_gotoVisible)

@@ -8,7 +8,9 @@
  * it, or floating in a window of its own that stays in front of the main
  * window, is minimized and hidden with it and closes with it. Where it is
  * and how big is kept in the settings (XPathSettings::dock) for the next
- * one. Each MainWindow has at most one.
+ * one. Docked to an edge that holds the explorer (ExplorerWindow.h) as
+ * well, both are tabs of one pane (DockManager.h). Each MainWindow has at
+ * most one.
  *
  * - At the top the expression, a combo box whose list holds the last
  *   expressions; the input (Auto, XML, JSON, Text); and "Any namespace"

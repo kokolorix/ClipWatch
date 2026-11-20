@@ -161,6 +161,47 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 - **Zwischenablage in Datei speichern** (Ctrl+S) und **Ordner der kopierten
   Dateien öffnen** (Ctrl+E).
 
+### Explorer
+- **View → Explorer** (Ctrl+Shift+E oder der Knopf **Explorer** in der
+  Toolbar) öffnet einen Baum aus Ordnern und ZIP-Archiven, wie der Explorer
+  von Visual Studio Code. Seine Wurzeln sind die zuletzt kopierten Ordner
+  und Archive (eine Änderung der Zwischenablage mit mindestens einem Ordner
+  oder Archiv ersetzt sie), darauf gezogene Ordner oder solche, die mit
+  **Open folder…** im Kontextmenü gewählt wurden; sie bleiben für den
+  nächsten Start.
+- Ordner und Archive öffnen sich bei Bedarf. **ZIP-Archive** (auch docx,
+  xlsx, jar, nupkg, …) öffnen sich wie Ordner; ihre Einträge werden gelesen,
+  ohne das Archiv zu entpacken.
+- **Filter** für Dateinamen und **Suche** im Text der Dateien, beide als
+  **reguläre Ausdrücke** (ECMAScript); **Aa** unterscheidet bei der Suche
+  Groß- und Kleinschreibung. Der Baum zeigt dann nur, was passt, bis dorthin
+  aufgeklappt; die Suche listet unter jeder Datei die gefundenen Zeilen mit
+  hervorgehobenem Treffer. Beides läuft im Hintergrund und schaut auch in
+  Archive. Die Statuszeile zählt Dateien und Zeilen oder zeigt den Fehler
+  eines Ausdrucks.
+- Was ausgewählt ist, zeigt das Hauptfenster **so, als wäre es im Explorer
+  kopiert worden**: eine Datei mit Text, Bild oder Eigenschaften, ein Ordner
+  mit seinem Baum, mehrere mit Ctrl oder Shift. Einträge von Archiven werden
+  dafür in einen temporären Ordner entpackt. Eine Zeile der Suche zeigt ihre
+  Datei mit markiertem Treffer. Das Fenster pausiert, wie bei Copy.
+- **Ctrl+C** legt die Auswahl als Dateien in die Zwischenablage, bereit zum
+  Einfügen im Explorer. Das Kontextmenü kopiert auch den Pfad, zeigt das
+  Element im Datei-Explorer, entfernt eine Wurzel und liest den Baum neu
+  (F5).
+
+### Docks
+- Der Explorer und der XPath-Filter sind **Werkzeugfenster**, die an einen
+  Rand des Hauptfensters andocken (links, oben, rechts, unten) oder in einem
+  eigenen Fenster schweben. Werkzeuge am selben Rand teilen ihn sich mit
+  **Reitern unten**, wie in Visual Studio; wer einen Reiter aus der Leiste
+  zieht, lässt ihn schweben, ein Mittelklick schließt ihn.
+- **View → Docks** schaltet die Ränder aus und wieder ein, wie die
+  Umschalter für Seitenleiste und Panel in Visual Studio Code: **Left**
+  (Ctrl+B), **Top**, **Right** (Ctrl+Alt+B) und **Bottom** (Ctrl+J), auch
+  mit den drei Knöpfen am Ende der Toolbar. Ein ausgeschalteter Rand behält
+  seine Werkzeuge offen; ein leerer Rand öffnet das Werkzeug, das zuletzt
+  dort war.
+
 ### XPath-Filter
 - **Edit → XPath filter** (Ctrl+Shift+Q oder der Knopf **XPath** in der
   Toolbar) öffnet einen Bereich, der den Text des Fensters mit **XPath 3.1**
@@ -177,7 +218,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   schwebendes Fenster nahe an einen Rand des Hauptfensters geschoben, zeigt
   eine Markierung, wo es beim Loslassen andockt (mit Ctrl bleibt es
   schwebend). Auch unter **Edit → XPath filter position**. Rand, Größe und
-  Platz des schwebenden Fensters bleiben fürs nächste Mal.
+  Platz des schwebenden Fensters bleiben fürs nächste Mal. An einem Rand,
+  an dem schon der Explorer sitzt, teilen sich beide den Rand mit Reitern
+  (siehe Docks).
 - Ctrl+Shift+Q öffnet den Filter, setzt den Fokus hinein und schließt ihn,
   wenn er den Fokus schon hat. Solange der Fokus im Filter ist, wirken die
   Tastenkürzel auf sein Ergebnis (Ctrl+C, Ctrl+F, Alt+1..9, Ctrl+W schließt
@@ -278,6 +321,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+G | Neue GUID kopieren |
 | Ctrl+Shift+Q | XPath-Filter: öffnen, Fokus, schließen (darin: Ctrl+Space schlägt vor, Enter merkt den Ausdruck, Escape zurück zum Text) |
 | Ctrl+Shift+X | XPath des XML-Elements oder JSON-Werts am Cursor in den Filter |
+| Ctrl+Shift+E | Explorer: öffnen, Fokus, schließen (darin: Ctrl+C kopiert die Auswahl als Dateien, Ctrl+F sucht, F5 liest den Baum neu) |
+| Ctrl+B / Ctrl+J / Ctrl+Alt+B | Linken / unteren / rechten Dock-Rand ein- oder ausschalten |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
 | Alt+L (in der Suchleiste) | Nur Zeilen mit Treffern zeigen |
@@ -337,7 +382,7 @@ braucht es Java, und `PLANTUML_JAR_PATH` muss auf
 
 | Was | Wo |
 |---|---|
-| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf und wo der Filter angedockt ist) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf, die Wurzeln des Explorers und wo die Werkzeuge angedockt sind) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-getrennt, die letzten zehn Läufe) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Jede Option wird beim Umschalten sofort gespeichert. `window.json` ist
@@ -368,7 +413,8 @@ zum Beispiel als lesbarer Text:
 | `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath-Filter; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
-| `DockPane.*` | Bereich, der an einen Rand des Hauptfensters andockt oder schwebt, mit Splitter und Knöpfen in der Kopfzeile (hält den XPath-Filter) |
+| `DockPane.*`, `DockManager.*` | Bereich, der an einen Rand des Hauptfensters andockt oder schwebt, mit Splitter, Knöpfen in der Kopfzeile und Reitern unten; der Manager entscheidet, in welchen Bereich ein Werkzeug kommt, und schaltet Ränder ein und aus |
+| `ExplorerWindow.*`, `ExplorerScan.*`, `ZipArchive.*` | Explorer: Baum aus Ordnern und Archiven, Dateinamenfilter und Textsuche mit regulären Ausdrücken in einem Worker-Thread, ZIP-Leser mit eigenem Inflate |
 | `XPathCompletion.*` | Vorschläge im XPath-Filter (Ctrl+Space): Namen des Textes, Achsen, Funktionen, Operatoren |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |

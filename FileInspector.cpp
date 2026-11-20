@@ -1998,10 +1998,10 @@ namespace
         Add(properties, L"Codec MIME types", imageInfo.mimeTypes);
     }
 
-    void DescribeItem(const fs::path& path, COLORREF background, unsigned pdfPreviewPages,
+    void DescribeItem(const fs::path& path, const std::wstring& title, COLORREF background, unsigned pdfPreviewPages,
                       const std::stop_token& stop, std::vector<ContentBlock>& blocks)
     {
-        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading, path.wstring()));
+        blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Heading, title.empty() ? path.wstring() : title));
 
         WIN32_FILE_ATTRIBUTE_DATA data{};
         if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
@@ -2549,7 +2549,7 @@ std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF bac
     {
         blocks.push_back(ContentBlock::MakeText(
             ContentBlock::Style::Note,
-            std::format(L"{} items {}", count, files.cut ? L"cut" : L"copied")));
+            std::format(L"{} items {}", count, files.selected ? L"selected" : files.cut ? L"cut" : L"copied")));
     }
     else if (files.cut)
     {
@@ -2563,7 +2563,8 @@ std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF bac
             return blocks;
         }
         LOG_DETAILED_MESSAGE(Debug, L"Inspecting file", files.paths[i].wstring());
-        DescribeItem(files.paths[i], background, pdfPreviewPages, stop, blocks);
+        DescribeItem(files.paths[i], i < files.titles.size() ? files.titles[i] : std::wstring(), background,
+                     pdfPreviewPages, stop, blocks);
     }
 
     if (count > kMaxDetailedFiles)
@@ -2571,7 +2572,7 @@ std::vector<ContentBlock> InspectFiles(const ClipboardFiles& files, COLORREF bac
         std::wstring rest;
         for (std::size_t i = kMaxDetailedFiles; i < count; ++i)
         {
-            rest += files.paths[i].wstring() + L"\n";
+            rest += (i < files.titles.size() && !files.titles[i].empty() ? files.titles[i] : files.paths[i].wstring()) + L"\n";
         }
         rest.pop_back();
 

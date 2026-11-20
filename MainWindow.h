@@ -81,13 +81,28 @@
  * It sits in a DockPane, docked to an edge of this window below the
  * toolbar (right at first) or floating in a window of its own; Edit >
  * XPath filter position, the buttons in its header and dragging the header
- * move it, see DockPane.h. Ctrl+Shift+Q opens it, puts the focus into it,
+ * move it, see DockPane.h. The window's DockManager (m_docks) holds the
+ * panes; tools docked to the same edge are tabs of one pane. Ctrl+Shift+Q opens it, puts the focus into it,
  * and closes it when the focus is in it already; the toolbar button opens
  * and closes it. While the focus is in the filter, the shortcuts and the
  * menu commands it knows (copy, find, fold, zoom, ...) act on its result.
  * Edit > XPath of element to filter (Ctrl+Shift+X, also in the context
  * menu of the text) puts the path of the XML element or JSON value at the
  * caret into it, e.g. @c /catalog/book[2]/title or @c ?store?book?2?title.
+ *
+ * View > Explorer (Ctrl+Shift+E, or the Explorer button of the toolbar)
+ * opens an ExplorerWindow, docked on the left at first: folders and ZIP
+ * archives with a file name filter and a search. Its roots follow the
+ * folders and archives copied (UpdateExplorerRoots), also while paused.
+ * What is selected in it is shown here as if it had been copied in Explorer
+ * (ShowExplorerSelection), which pauses the window; entries of archives are
+ * extracted first. View > Explorer placement moves it.
+ *
+ * View > Docks switches the edges off and on (Ctrl+B left, Ctrl+J bottom,
+ * Ctrl+Alt+B right; also the last buttons of the toolbar), as the side bar
+ * and panel of Visual Studio Code; their tools stay open. Which edges are
+ * off is kept (ViewSettings::hiddenDocks), and the explorer opens again in
+ * new windows if it was open.
  *
  * Format, Word wrap, Show symbol, Minimap, Status bar, Tab size (also when chosen in the
  * status bar), the folded levels, the toolbar labels, the theme and the
@@ -97,6 +112,7 @@
 
 #pragma once
 
+#include "DockManager.h"
 #include "FileInspector.h"
 #include "WindowState.h"
 #include <windows.h>
@@ -104,6 +120,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -111,6 +128,8 @@
 class CodeWindow;
 class WebPreview;
 class ContentWindow;
+struct ExplorerReveal;
+struct ExplorerSelection;
 
 /**
  * @brief One top level window; owned by its window handle.
@@ -189,7 +208,14 @@ public:
     static void CopyText(HWND window, const std::wstring& text);
 
 private:
-    explicit MainWindow(HWND hwnd) noexcept : m_hwnd(hwnd) {}
+    explicit MainWindow(HWND hwnd) noexcept : m_hwnd(hwnd), m_docks(hwnd) {}
+
+    /// The host's numbers for its tool windows, see DockManager.
+    enum Tool : int
+    {
+        kToolFilter = 1,    ///< The XPath filter.
+        kToolExplorer = 2,  ///< The explorer.
+    };
 
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
@@ -247,15 +273,57 @@ private:
     /// @brief Ctrl+Shift+Q: opens the filter, focuses it, or closes it if it has the focus.
     void ToggleFilter();
 
-    /// @brief Edit > XPath filter position: docks the filter or makes it float, opening it if needed.
-    void PlaceFilter(UINT command);
+    /**
+     * @brief Edit > XPath filter position, View > Explorer placement: docks the tool or makes it float, opening it if needed.
+     *
+     * @param tool     kToolFilter or kToolExplorer.
+     * @param side     The edge; ignored for @p floating.
+     * @param floating Float button; for a floating tool it docks it again (the menu item is checked).
+     */
+    void PlaceTool(int tool, DockSide side, bool floating);
+
+    /// @brief Opens the explorer in its DockPane, or activates it; @p focus puts the focus into its filter.
+    void OpenExplorer(bool focus);
+
+    /// @brief Closes the explorer, keeping where it was.
+    void CloseExplorer();
+
+    /// @brief Ctrl+Shift+E: opens the explorer, focuses it, or closes it if it has the focus.
+    void ToggleExplorer();
+
+    /**
+     * @brief View > Docks: switches an edge with its tools off or on, as the side bar toggles of Visual Studio Code do.
+     *
+     * An edge without tools opens the tool that was there last (the explorer first).
+     */
+    void ToggleDockSide(DockSide side);
+
+    /// @brief @c true if the keyboard focus is in the tool's window.
+    [[nodiscard]] bool FocusIn(int tool) const noexcept;
 
     /// @brief @c true if the keyboard focus is in the FilterWindow.
-    [[nodiscard]] bool FocusInFilter() const noexcept;
+    [[nodiscard]] bool FocusInFilter() const noexcept { return FocusIn(kToolFilter); }
 
-    /// @brief Passes a menu command or shortcut to the filter while it has the focus.
-    /// @return @c true if the filter carried it out.
-    bool RouteToFilter(int id);
+    /// @brief Passes a menu command or shortcut to the filter or the explorer while it has the focus.
+    /// @return @c true if the tool carried it out.
+    bool RouteToTool(int id);
+
+    /// @brief Saves where the tools are and which edges are shown.
+    void SaveDocks();
+
+    /**
+     * @brief Shows what was chosen in the explorer as if it had been copied in Explorer.
+     *
+     * Pauses monitoring, as Copy does. Entries of archives are extracted
+     * first, on the inspection thread.
+     */
+    void ShowExplorerSelection(const ExplorerSelection& selection);
+
+    /// @brief Puts what was chosen in the explorer on the clipboard as files.
+    void CopyExplorerSelection(const ExplorerSelection& selection);
+
+    /// @brief Gives the explorer the folders and archives of the clipboard as roots.
+    void UpdateExplorerRoots(const ClipboardFiles& files);
 
     /// @brief The part of the client area below the toolbar, where the children and the DockPane go.
     [[nodiscard]] RECT DockArea() const;
@@ -283,7 +351,13 @@ private:
 
     bool ReadClipboardContent(bool resetScroll);
     void RefreshFromClipboard(bool resetScroll);
-    void StartFileInspection(ClipboardFiles files);
+    /**
+     * @brief Describes @p files on a worker thread; the result replaces the file section.
+     *
+     * @param files   What to describe.
+     * @param entries For each path an entry of an archive (ExplorerItem) to extract first, or none.
+     */
+    void StartFileInspection(ClipboardFiles files, std::vector<std::wstring> entries = {});
 
     /**
      * @brief Blocks of the text section, the first blocks of the content.
@@ -339,9 +413,11 @@ private:
     ContentWindow*  m_content = nullptr;
     HWND            m_codeWindow = nullptr;
     CodeWindow*     m_code = nullptr;            ///< Scintilla view; @c nullptr if it failed.
+    DockManager     m_docks;                     ///< The panes of the filter and the explorer.
     HWND            m_filterWindow = nullptr;    ///< The XPath filter of this window; @c nullptr if closed.
-    HWND            m_filterPane = nullptr;      ///< The DockPane around it; see DockPane::From.
-    HWND            m_lastFocus = nullptr;       ///< In the docked filter when the window was deactivated.
+    HWND            m_explorerWindow = nullptr;  ///< The explorer of this window; @c nullptr if closed.
+    HWND            m_lastFocus = nullptr;       ///< In a docked tool when the window was deactivated.
+    std::shared_ptr<ExplorerReveal> m_pendingReveal;  ///< Selected once the inspection of the explorer's choice is in.
     bool            m_codeShown = false;         ///< The CodeWindow shows a block.
     HWND            m_previewWindow = nullptr;
     WebPreview*     m_preview = nullptr;         ///< Markdown and HTML as a web page; @c nullptr if it could not be created.
