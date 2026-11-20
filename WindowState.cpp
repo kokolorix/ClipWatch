@@ -242,6 +242,25 @@ ViewSettings LoadViewSettings()
         settings.theme      = Theme::ModeFromName(document.value.GetString("view.theme", Theme::ModeName(settings.theme)),
                                                   settings.theme);
 
+        if (const Json::Value* docks = document.value.FindPath("view.hiddenDocks"))
+        {
+            if (const Json::Value::Array* list = docks->AsArray())
+            {
+                settings.hiddenDocks = 0;
+                for (const Json::Value& item : *list)
+                {
+                    const std::string* name = item.AsString();
+                    for (const auto& [value, sideName] : kDockSideNames)
+                    {
+                        if (name != nullptr && *name == sideName)
+                        {
+                            settings.hiddenDocks |= 1u << static_cast<unsigned>(value);
+                        }
+                    }
+                }
+            }
+        }
+
         // A list of level numbers, readable in the file: [ 2, 3 ].
         if (const Json::Value* levels = document.value.FindPath("view.foldedLevels"))
         {
@@ -321,6 +340,129 @@ bool SaveViewSettings(const ViewSettings& settings)
     }
     view->Set("foldedLevels", std::move(levels));
 
+    Json::Value::Array docks;
+    for (const auto& [value, name] : kDockSideNames)
+    {
+        if ((settings.hiddenDocks & (1u << static_cast<unsigned>(value))) != 0)
+        {
+            docks.emplace_back(name);
+        }
+    }
+    view->Set("hiddenDocks", std::move(docks));
+
+    return Json::SaveFile(path, root);
+}
+
+namespace
+{
+    /// Reads "dock", "dockSize", "floating" and "window" below @p prefix ("xpath", "explorer").
+    void ReadDock(const Json::Value& document, const std::string& prefix, DockState& dock)
+    {
+        ReadGeometry(document, prefix + ".window", dock.window);
+        const std::string side = document.GetString(prefix + ".dock", "");
+        for (const auto& [value, name] : kDockSideNames)
+        {
+            if (side == name)
+            {
+                dock.side = value;
+            }
+        }
+        dock.size = std::clamp(document.GetInt(prefix + ".dockSize", dock.size), 0, 10000);
+        dock.floating = document.GetBoolean(prefix + ".floating", dock.floating);
+    }
+
+    /// Writes what ReadDock reads into the object @p target.
+    void WriteDock(Json::Value& target, const DockState& dock)
+    {
+        for (const auto& [value, name] : kDockSideNames)
+        {
+            if (dock.side == value)
+            {
+                target.Set("dock", name);
+            }
+        }
+        target.Set("dockSize", dock.size);
+        target.Set("floating", dock.floating);
+        if (dock.window.HasGeometry())
+        {
+            WriteGeometry(target.Set("window", Json::Value::Object{}), dock.window);
+        }
+    }
+
+    /// The settings file's root object, with everything in it; an empty object if there is none.
+    Json::Value LoadRoot(const std::filesystem::path& path)
+    {
+        Json::ParseResult document = Json::ParseFile(path);
+        Json::Value root = document ? std::move(document.value) : Json::Value();
+        if (!root.IsObject())
+        {
+            root = Json::Value::Object{};
+        }
+        return root;
+    }
+}
+
+ExplorerSettings LoadExplorerSettings()
+{
+    ExplorerSettings settings;
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return settings;
+    }
+    const Json::ParseResult document = Json::ParseFile(path);
+    if (!document)
+    {
+        return settings;
+    }
+    settings.matchCase = document.value.GetBoolean("explorer.matchCase", settings.matchCase);
+    settings.filterRegex = document.value.GetBoolean("explorer.filterRegex", settings.filterRegex);
+    settings.filterMatchCase = document.value.GetBoolean("explorer.filterMatchCase", settings.filterMatchCase);
+    settings.flat = document.value.GetBoolean("explorer.flat", settings.flat);
+    settings.wholeWord = document.value.GetBoolean("explorer.wholeWord", settings.wholeWord);
+    settings.searchRegex = document.value.GetBoolean("explorer.searchRegex", settings.searchRegex);
+    settings.open = document.value.GetBoolean("explorer.open", settings.open);
+    ReadDock(document.value, "explorer", settings.dock);
+    if (const Json::Value* roots = document.value.FindPath("explorer.roots"))
+    {
+        if (const Json::Value::Array* list = roots->AsArray())
+        {
+            for (const Json::Value& item : *list)
+            {
+                if (const std::string* root = item.AsString(); root != nullptr && !root->empty())
+                {
+                    settings.roots.emplace_back(WideFromUtf8(*root));
+                }
+            }
+        }
+    }
+    return settings;
+}
+
+bool SaveExplorerSettings(const ExplorerSettings& settings)
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return false;
+    }
+    // Keep the window geometry, the view settings and anything else in the file.
+    Json::Value root = LoadRoot(path);
+    Json::Value& explorer = root.Set("explorer", Json::Value::Object{});
+    Json::Value::Array roots;
+    for (const std::filesystem::path& item : settings.roots)
+    {
+        roots.emplace_back(Utf8FromWide(item.wstring()));
+    }
+    explorer.Set("roots", std::move(roots));
+    explorer.Set("matchCase", settings.matchCase);
+    explorer.Set("filterRegex", settings.filterRegex);
+    explorer.Set("filterMatchCase", settings.filterMatchCase);
+    explorer.Set("flat", settings.flat);
+    explorer.Set("wholeWord", settings.wholeWord);
+    explorer.Set("searchRegex", settings.searchRegex);
+    explorer.Set("open", settings.open);
+    WriteDock(explorer, settings.dock);
     return Json::SaveFile(path, root);
 }
 

@@ -148,6 +148,48 @@ installer. You run one EXE.
 - **Save clipboard to file** (Ctrl+S) and **Open folder of clipboard files**
   (Ctrl+E).
 
+### Explorer
+- **View → Explorer** (Ctrl+Shift+E, or the **Explorer** button in the
+  toolbar) opens a tree of folders and ZIP archives, like the explorer of
+  Visual Studio Code. Its roots are the folders and archives copied last
+  (a clipboard change with at least one folder or archive replaces them),
+  folders dropped onto it, or chosen with **Open folder…** in its context
+  menu; they are kept for the next start.
+- Folders and archives open on demand. **ZIP archives** (also docx, xlsx,
+  jar, nupkg, …) open like folders; their entries are read without unpacking
+  the archive.
+- **Filter** for file names and **search** in the files' text, each with
+  the toggles of the find bar: **Aa** match case, **W** whole word (search),
+  **.\*** regular expression (ECMAScript). The filter takes **wildcards** as
+  in Explorer (`*.cpp; *.h`; without wildcards any name containing the
+  text), the search plain text, unless **.\*** is on. Alt+C, Alt+W, Alt+R in
+  the field switch them. The tree then shows only what matches, opened up
+  to it; the search lists the matching lines below each file with the match
+  highlighted. **☰** in the filter's row (Alt+L) lists the files found
+  flat, without their folders, each with its folder in grey. Both
+  run in the background and also look into archives. The status line counts
+  files and lines, or shows the error of an expression.
+- What is selected is shown in the main window **as if it had been copied
+  in Explorer**: a file with its text, picture or properties, a folder with
+  its tree, several with Ctrl or Shift held. Entries of archives are
+  unpacked into a temporary folder for that. A line of the search shows its
+  file with the match selected. The window pauses, as with Copy.
+- **Ctrl+C** puts the selection on the clipboard as files, ready to be
+  pasted in Explorer. The context menu also copies the path, shows the item
+  in File Explorer, removes a root and reads the tree again (F5).
+
+### Docks
+- The explorer and the XPath filter are **tool windows** that dock to an
+  edge of the main window (left, top, right, bottom) or float in a window
+  of their own. Tools docked to the same edge share it as **tabs at the
+  bottom**, as in Visual Studio; dragging a tab out of the strip makes it
+  float, a middle click closes it.
+- **View → Docks** switches the edges off and on, as the side bar and panel
+  toggles of Visual Studio Code: **Left** (Ctrl+B), **Top**, **Right**
+  (Ctrl+Alt+B) and **Bottom** (Ctrl+J), also the three buttons at the end
+  of the toolbar. A switched off edge keeps its tools open; an empty edge
+  opens the tool that was there last.
+
 ### XPath filter
 - **Edit → XPath filter** (Ctrl+Shift+Q, or the **XPath** button in the
   toolbar) opens a pane that filters the window's text with **XPath 3.1**.
@@ -163,7 +205,8 @@ installer. You run one EXE.
   floating window; moving a floating window near an edge of the main window
   shows where it docks when released (hold Ctrl to keep it floating). Also
   in **Edit → XPath filter position**. Edge, size and the floating window's
-  place are kept for the next time.
+  place are kept for the next time. Docked to an edge that already holds the
+  explorer, both share it as tabs (see Docks).
 - Ctrl+Shift+Q opens the filter, puts the focus into it, and closes it
   when it has the focus already. While the focus is in the filter, the
   shortcuts act on its result (Ctrl+C, Ctrl+F, Alt+1..9, Ctrl+W closes
@@ -261,6 +304,8 @@ installer. You run one EXE.
 | Ctrl+G | Copy new GUID |
 | Ctrl+Shift+Q | XPath filter: open, focus, close (in it: Ctrl+Space suggests, Enter keeps the expression, Escape back to the text) |
 | Ctrl+Shift+X | XPath of the XML element or JSON value at the caret into the filter |
+| Ctrl+Shift+E | Explorer: open, focus, close (in it: Ctrl+C copies the selection as files, Ctrl+F searches, F5 reads the tree again) |
+| Ctrl+B / Ctrl+J / Ctrl+Alt+B | Left / bottom / right dock edge on or off |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
 | Alt+L (in the search bar) | Show only the lines with matches |
@@ -319,7 +364,7 @@ need Java, and `PLANTUML_JAR_PATH` must point to
 
 | What | Where |
 |---|---|
-| Settings (window geometry, view options, tray options, hotkey, XPath history and where the filter is docked) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Settings (window geometry, view options, tray options, hotkey, XPath history, the explorer's roots and where the tools are docked) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-separated, the last ten runs) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Every option is saved as soon as you change it. `window.json` is plain JSON and
@@ -349,7 +394,8 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath filter; XPath 3.1 with SaxonC-HE on a worker thread |
-| `DockPane.*` | Pane that docks to an edge of the main window or floats, with splitter and header buttons (holds the XPath filter) |
+| `DockPane.*`, `DockManager.*` | Pane that docks to an edge of the main window or floats, with splitter, header buttons and tabs at the bottom; the manager decides which pane a tool goes to and switches edges on and off |
+| `ExplorerWindow.*`, `ExplorerScan.*`, `ZipArchive.*` | Explorer: tree of folders and archives, file name filter and text search with regular expressions on a worker thread, ZIP reader with its own inflate |
 | `XPathCompletion.*` | Suggestions for the XPath filter (Ctrl+Space): names of the text, axes, functions, operators |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |

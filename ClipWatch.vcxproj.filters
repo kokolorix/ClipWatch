@@ -54,6 +54,18 @@
     <ClInclude Include="FileInspector.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="DockManager.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ExplorerScan.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ExplorerWindow.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ZipArchive.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="DockPane.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -168,6 +180,18 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="FileInspector.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="DockManager.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ExplorerScan.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ExplorerWindow.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ZipArchive.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="DockPane.cpp">

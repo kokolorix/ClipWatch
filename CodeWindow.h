@@ -261,6 +261,17 @@ public:
      */
     void ShowGoToLine();
 
+    /**
+     * @brief Selects a match the explorer's search found (ExplorerReveal) and scrolls to it.
+     *
+     * Where the file had it: @p column (UTF-16 code units) of @p line (from 0),
+     * if @p text is there. Otherwise, for a text shown re-indented, the
+     * @p occurrence-th occurrence of @p text (from 0), or else the start of
+     * the line. Folds around it open.
+     */
+    void Reveal(std::size_t line, std::size_t column, std::size_t length, const std::wstring& text,
+                std::size_t occurrence);
+
     /// Nesting levels that can be folded as a whole, 1 to kFoldLevels.
     static constexpr int kFoldLevels = 9;
 

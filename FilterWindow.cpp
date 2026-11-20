@@ -497,7 +497,7 @@ void FilterWindow::UpdateTitle()
     SetWindowTextW(m_hwnd, title.c_str());
     if (DockPane* pane = DockPane::From(GetParent(m_hwnd)))
     {
-        pane->SetTitle(title);  // of its floating window
+        pane->SetTitle(m_hwnd, title);  // of its floating window
     }
 }
 
