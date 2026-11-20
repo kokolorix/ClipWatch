@@ -381,6 +381,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
 | FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |
+| DockPane.h / .cpp | Klasse `DockPane`: Bereich mit Kopfzeile und Splitter, der an einen Rand des Hauptfensters andockt oder in einem eigenen Fenster schwebt, wie die Panels von VS Code; hält das `FilterWindow`. |
 | XPathCompletion.h / .cpp | Namespace `XPathCompletion`: Vorschläge im XPath-Filter (Ctrl+Space). `Names::Scan` sammelt Element-, Attribut- und JSON-Schlüsselnamen des Textes, `Complete` liest den Ausdruck vor der Schreibmarke und liefert, was dort passt. Ohne Windows und Saxon. |
 | XPathEngine.h / .cpp | Namespace `XPathEngine`: XPath 3.1 mit SaxonC-HE in einem Worker-Thread; pro Fenster nur die neueste Abfrage, Ergebnis per `PostMessage`. SaxonC ist optional und per `/DELAYLOAD` gelinkt. |
 | ThirdParty/ | Scintilla und Lexilla (Quellcode, Lizenzen) mit den Projekten `Scintilla.vcxproj` und `Lexilla.vcxproj` für statische Bibliotheken. |
@@ -659,9 +660,11 @@ Unter `%LOCALAPPDATA%\ClipWatch\window.json` liegen zwei Objekte:
 `hotkeyEnabled`, der Balloon als `trayNotifications`, *Close to tray* als `closeToTray`, *Minimize to tray* als
 `minimizeToTray`). Dazu kommt `xpath` (`XPathSettings`: die letzten
 Ausdrücke des XPath-Filters als `history`, die Eingabeart `input`,
-*Any ns* als `anyNamespace` und `window`, die Geometrie des zuletzt
-geschlossenen Filterfensters wie oben; ohne sie öffnet der Filter rechts
-neben seinem Hauptfenster). Die Schalter
+*Any ns* als `anyNamespace`, der Rand des `DockPane` als `dock`
+(`left`, `top`, `right`, `bottom`), seine Breite oder Höhe bei 96 DPI als
+`dockSize` (0: zwei Fünftel), `floating` und `window`, die Geometrie des
+schwebenden Fensters wie oben; ohne sie öffnet es rechts neben seinem
+Hauptfenster). Die Schalter
 werden beim Umschalten sofort gespeichert und gelten für neue Fenster und den
 nächsten Start; bereits offene Fenster behalten ihren Zustand. Beim Schreiben
 bleibt das jeweils andere Objekt erhalten.
@@ -705,11 +708,62 @@ bleibt das jeweils andere Objekt erhalten.
 
 ## XPath-Filter
 
-*Edit → XPath filter* (Ctrl+Shift+Q) öffnet ein `FilterWindow`, das dem
-Hauptfenster gehört (Owner): es bleibt davor, wird mit ihm minimiert und
-geschlossen, `HideAll`/`ShowAll` nehmen es mit. Das Hauptfenster gibt ihm in
-`UpdateCodePane` den gezeigten Text (`UpdateFilterSource`); ist er neu, wird
-der Ausdruck neu ausgewertet.
+*Edit → XPath filter* (Ctrl+Shift+Q) öffnet ein `FilterWindow` in einem
+`DockPane`. Das Hauptfenster gibt ihm in `UpdateCodePane` den gezeigten
+Text (`UpdateFilterSource`); ist er neu, wird der Ausdruck neu ausgewertet.
+
+### Docksystem
+
+Der `DockPane` ist ein Child-Fenster mit Kopfzeile (Titel, Knöpfe links,
+unten, rechts, schweben, schließen) und Splitter, das genau ein
+Child-Fenster hält, hier das `FilterWindow`. Er kennt zwei Zustände:
+
+- **Angedockt** ist er Child des Hauptfensters. `MainWindow::LayoutChildren`
+  zieht zuerst die Toolbar ab, gibt den Rest (`DockArea`) an
+  `DockPane::Place`, das sich seinen Streifen am Rand nimmt und den Rest
+  zurückgibt; darin liegen Inhalt, Code-Ansicht und Webseite wie bisher.
+  Der Splitter liegt im Pane selbst, an der Innenkante: Ziehen ändert die
+  Größe (bei 96 DPI gespeichert) und meldet `DockNotify::Layout`, das
+  Loslassen `DockNotify::Changed`.
+- **Schwebend** wird der Pane per `SetParent` in ein eigenes Top-Level-Fenster
+  (`CLIPWATCH_DOCK_FRAME`) umgehängt, das dem Hauptfenster gehört (Owner):
+  es bleibt davor, wird mit ihm minimiert und geschlossen, `HideAll`/`ShowAll`
+  nehmen es mit. Beim Andocken kommt der Pane zurück und das Fenster wird
+  zerstört. Weil der Pane und sein Inhalt dabei den Monitor wechseln
+  können, bekommen beide `WM_DPICHANGED_AFTERPARENT`.
+
+Ziehen der Kopfzeile reißt den angedockten Pane heraus: er wird schwebend,
+das Fenster unter die Maus gelegt und mit `WM_SYSCOMMAND`/`SC_MOVE |
+HTCAPTION` in die Verschiebeschleife des Systems geschickt. Dort zeigt
+`WM_MOVING` mit einem halbdurchsichtigen Layered-Fenster, wo der Pane
+andockt, wenn die Maus in einem Drittel nahe einem Rand von `DockArea`
+losgelassen wird; `WM_EXITSIZEMOVE` dockt dann per `PostMessage` an.
+
+```plantuml
+@startuml Docksystem
+!theme spacelab
+participant MainWindow as M
+participant DockPane as P
+participant "Schwebendes\nFenster" as F
+participant FilterWindow as W
+M -> P : Create(DockState), SetContent(W), Show()
+P -> M : WM_DOCK_AREA (Bereich unter der Toolbar)
+P -> M : WM_DOCK_PANE(Layout / Changed / Close)
+M -> P : Place(area) in LayoutChildren
+P -> F : Float(): SetParent(P, F)
+F -> M : WM_COMMAND (Tastenkürzel)
+M -> W : HandleCommand(id), wenn der Fokus im Filter ist
+@enduml
+```
+
+Tastenkürzel übersetzt die Nachrichtenschleife für das Top-Level-Fenster:
+angedockt das Hauptfenster, schwebend das Fenster des Pane, das sie an das
+Hauptfenster weitergibt. `MainWindow` reicht Menübefehle und Kürzel
+(`lParam == 0`) an `FilterWindow::HandleCommand`, solange der Fokus im
+Filter ist; Toolbar-Knöpfe gelten immer dem Hauptfenster. Ctrl+Shift+Q
+öffnet, fokussiert oder schließt (`ToggleFilter`), der Toolbar-Knopf
+öffnet und schließt. Wie angedockt wird, speichert `FilterWindow::SaveDock`
+bei jeder Änderung in `XPathSettings::dock`.
 
 *Edit → XPath of element to filter* (Ctrl+Shift+X, `IDM_XPATH_OF_ELEMENT`)
 holt mit `CodeWindow::XPathAtSelection` den Pfad zum Element am Cursor und

@@ -23,6 +23,7 @@
 #include "Clipboard.h"
 #include "CodeWindow.h"
 #include "ContentWindow.h"
+#include "DockPane.h"
 #include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
@@ -156,7 +157,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     }
 
     if (!ContentWindow::Register(hInstance) || !MainWindow::Register(hInstance) ||
-        !FilterWindow::Register(hInstance))
+        !FilterWindow::Register(hInstance) || !DockPane::Register(hInstance))
     {
         LOG_DETAILED_MESSAGE(Error, L"Window classes could not be registered",
                              L"GetLastError: " + std::to_wstring(GetLastError()));

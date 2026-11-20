@@ -7,6 +7,7 @@
 #include "FilterWindow.h"
 #include "ClipWatch.h"
 #include "CodeWindow.h"
+#include "DockPane.h"
 #include "Log.h"
 #include "MainWindow.h"
 #include "Theme.h"
@@ -64,11 +65,21 @@ namespace
     XPathSettings s_settings;
     bool s_settingsLoaded = false;
 
-    /// Passed through CreateWindowExW to WM_CREATE.
+    /// Passed through CreateWindowExW to WM_NCCREATE and WM_CREATE.
     struct CreateParameters
     {
         FilterViewOptions options;
+        HWND main = nullptr;
     };
+
+    void LoadSettings()
+    {
+        if (!s_settingsLoaded)
+        {
+            s_settings = LoadXPathSettings();
+            s_settingsLoaded = true;
+        }
+    }
 
     [[nodiscard]] int Scale(int value, UINT dpi) noexcept
     {
@@ -113,14 +124,11 @@ bool FilterWindow::Register(HINSTANCE instance)
 {
     WNDCLASSEXW windowClass{};
     windowClass.cbSize        = sizeof(windowClass);
-    windowClass.style         = CS_HREDRAW | CS_VREDRAW;
     windowClass.lpfnWndProc   = WindowProc;
     windowClass.hInstance     = instance;
-    windowClass.hIcon         = LoadIconW(instance, MAKEINTRESOURCEW(IDI_CLIPWATCH));
     windowClass.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     windowClass.lpszClassName = kClassName;
-    windowClass.hIconSm       = LoadIconW(instance, MAKEINTRESOURCEW(IDI_CLIPWATCH));
     if (RegisterClassExW(&windowClass) == 0)
     {
         return false;
@@ -136,54 +144,35 @@ bool FilterWindow::Register(HINSTANCE instance)
     return RegisterClassExW(&completionClass) != 0;
 }
 
-HWND FilterWindow::Create(HWND owner, const FilterViewOptions& options)
+HWND FilterWindow::Create(HWND parent, HWND main, const FilterViewOptions& options)
 {
-    if (!s_settingsLoaded)
-    {
-        s_settings = LoadXPathSettings();
-        s_settingsLoaded = true;
-    }
-
-    // To the right of the owner if that fits on its monitor, else over its right half.
-    RECT ownerRect{};
-    GetWindowRect(owner, &ownerRect);
-    MONITORINFO monitor{};
-    monitor.cbSize = sizeof(monitor);
-    GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &monitor);
-    const RECT& work = monitor.rcWork;
-
-    const UINT dpi = GetDpiForWindow(owner);
-    const int ownerWidth = ownerRect.right - ownerRect.left;
-    const int width = std::max(Scale(520, dpi), ownerWidth * 3 / 5);
-    const int height = std::max(Scale(360, dpi), static_cast<int>(ownerRect.bottom - ownerRect.top));
-    int x = ownerRect.right;
-    if (x + width > work.right)
-    {
-        x = std::max(static_cast<int>(work.left), static_cast<int>(work.right) - width);
-    }
-    const int y = std::clamp(static_cast<int>(ownerRect.top), static_cast<int>(work.top),
-                             std::max(static_cast<int>(work.top), static_cast<int>(work.bottom) - height));
-
-    // Where the last filter window was closed, if that is still on a monitor.
-    WindowState placement{ x, y, width, std::min(height, static_cast<int>(work.bottom - work.top)), false };
-    if (s_settings.window.HasGeometry())
-    {
-        placement = s_settings.window;
-        ClampToVisibleArea(placement);
-    }
-
-    CreateParameters parameters{ options };
-    HWND hwnd = CreateWindowExW(0, kClassName, L"XPath filter", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, placement.x,
-                                placement.y, placement.width, placement.height, owner, nullptr, hInst, &parameters);
+    LoadSettings();
+    CreateParameters parameters{ options, main };
+    HWND hwnd = CreateWindowExW(WS_EX_CONTROLPARENT, kClassName, L"XPath filter", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+                                0, 0, 0, 0, parent, nullptr, hInst, &parameters);
     if (hwnd == nullptr)
     {
         LOG_DETAILED_MESSAGE(Error, L"Filter window could not be created",
                              L"GetLastError: " + std::to_wstring(GetLastError()));
         return nullptr;
     }
-    ShowWindow(hwnd, placement.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
-    UpdateWindow(hwnd);
     return hwnd;
+}
+
+DockState FilterWindow::Dock()
+{
+    LoadSettings();
+    return s_settings.dock;
+}
+
+void FilterWindow::SaveDock(const DockState& state)
+{
+    LoadSettings();
+    s_settings.dock = state;
+    if (!SaveXPathSettings(s_settings))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"XPath filter position could not be saved", GetSettingsFilePath().wstring());
+    }
 }
 
 FilterWindow* FilterWindow::From(HWND hwnd) noexcept
@@ -201,7 +190,9 @@ LRESULT CALLBACK FilterWindow::WindowProc(HWND hwnd, UINT message, WPARAM wParam
 {
     if (message == WM_NCCREATE)
     {
-        auto* window = new FilterWindow(hwnd);
+        const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+        const auto* parameters = static_cast<const CreateParameters*>(create->lpCreateParams);
+        auto* window = new FilterWindow(hwnd, parameters != nullptr ? parameters->main : nullptr);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(window));
     }
 
@@ -281,22 +272,10 @@ void FilterWindow::OnDestroy()
     KillTimer(m_hwnd, kEvaluateTimer);
     KillTimer(m_hwnd, kBusyTimer);
 
-    // The next filter window opens where this one was; saved with the history below.
-    WindowState placement;
-    const bool placed = CaptureWindowState(m_hwnd, placement);
-    if (placed)
-    {
-        s_settings.window = placement;
-    }
-
     // An expression that worked is worth keeping, even without Enter.
     if (!m_lastGood.empty())
     {
         Remember(m_lastGood);
-    }
-    if (placed && !SaveXPathSettings(s_settings))
-    {
-        LOG_DETAILED_MESSAGE(Warning, L"XPath filter position could not be saved", GetSettingsFilePath().wstring());
     }
     if (m_tips != nullptr)
     {
@@ -304,9 +283,9 @@ void FilterWindow::OnDestroy()
         m_tips = nullptr;
     }
     DeleteFont();
-    if (HWND owner = GetWindow(m_hwnd, GW_OWNER))
+    if (m_main != nullptr)
     {
-        SendMessageW(owner, WM_FILTER_CLOSED, reinterpret_cast<WPARAM>(m_hwnd), 0);
+        SendMessageW(m_main, WM_FILTER_CLOSED, reinterpret_cast<WPARAM>(m_hwnd), 0);
     }
     LOG_MESSAGE(Info, L"XPath filter closed");
 }
@@ -516,11 +495,14 @@ void FilterWindow::UpdateTitle()
         title += m_origin;
     }
     SetWindowTextW(m_hwnd, title.c_str());
+    if (DockPane* pane = DockPane::From(GetParent(m_hwnd)))
+    {
+        pane->SetTitle(title);  // of its floating window
+    }
 }
 
 void FilterWindow::ApplyTheme()
 {
-    Theme::ApplyToTopLevel(m_hwnd);
     for (HWND control : { m_label, m_expression, m_input, m_anyNamespace, m_status, m_tips })
     {
         Theme::ApplyToControl(control);
@@ -700,7 +682,7 @@ void FilterWindow::CopySelection()
         MessageBeep(MB_OK);
         return;
     }
-    MainWindow::CopyText(GetWindow(m_hwnd, GW_OWNER), text);
+    MainWindow::CopyText(m_main, text);
 }
 
 void FilterWindow::OnCommand(int id, int code, HWND control)
@@ -754,16 +736,24 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
         }
     }
 
-    // Menu commands: from the accelerators and the CodeWindow's context menu.
+    // Menu commands of the CodeWindow's context menu; the rest is the main window's business.
+    if (!HandleCommand(id) && m_main != nullptr)
+    {
+        SendMessageW(m_main, WM_COMMAND, MAKEWPARAM(id, 0), 0);
+    }
+}
+
+bool FilterWindow::HandleCommand(int id)
+{
     switch (id)
     {
     case IDM_COPY:
         CopySelection();
-        return;
+        return true;
     case IDM_SELECT_ALL:
         m_code->SelectAll();
         m_code->Focus();
-        return;
+        return true;
     case IDM_SELECT_STRING:
     case IDM_COPY_STRING:
         if (m_code->SelectContent(id == IDM_SELECT_STRING))
@@ -782,33 +772,31 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
         {
             MessageBeep(MB_OK);
         }
-        return;
+        return true;
     case IDM_FIND:
         m_code->ShowFind();
-        return;
+        return true;
     case IDM_GOTO_LINE:
         m_code->ShowGoToLine();
-        return;
+        return true;
     case IDM_FIND_NEXT:
     case IDM_FIND_PREVIOUS:
         m_code->FindNext(id == IDM_FIND_NEXT);
-        return;
+        return true;
     case IDM_FOLD_ALL:
     case IDM_UNFOLD_ALL:
         m_foldedLevels = id == IDM_FOLD_ALL ? CodeWindow::kAllFoldLevels : 0u;
         m_code->SetFoldedLevels(m_foldedLevels);
-        return;
+        return true;
     case IDM_ZOOM_IN:
     case IDM_ZOOM_OUT:
     case IDM_ZOOM_RESET:
         m_code->SetZoom(id == IDM_ZOOM_RESET ? 0 : m_code->Zoom() + (id == IDM_ZOOM_IN ? 1 : -1));
-        return;
-    case IDM_XPATH_FILTER:
-        FocusExpression();
-        return;
+        return true;
     case IDM_CLOSE_WINDOW:
-        PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
-        return;
+        // Ctrl+W in the filter closes the filter, not its main window.
+        PostMessageW(m_main, WM_COMMAND, MAKEWPARAM(IDM_XPATH_FILTER_CLOSE, 0), 0);
+        return true;
     default:
         break;
     }
@@ -819,15 +807,10 @@ void FilterWindow::OnCommand(int id, int code, HWND control)
         {
             m_foldedLevels ^= 1u << level;
             m_code->SetFoldedLevels(m_foldedLevels);
-            return;
+            return true;
         }
     }
-
-    // Everything else is the main window's business: Ctrl+M, Ctrl+N, Ctrl+H, ...
-    if (HWND owner = GetWindow(m_hwnd, GW_OWNER))
-    {
-        SendMessageW(owner, WM_COMMAND, MAKEWPARAM(id, 0), 0);
-    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------- suggestions (Ctrl+Space)
@@ -1227,7 +1210,16 @@ LRESULT CALLBACK FilterWindow::ExpressionEditProc(HWND hwnd, UINT message, WPARA
         case VK_ESCAPE:
             if (SendMessageW(window->m_expression, CB_GETDROPPEDSTATE, 0, 0) == FALSE)
             {
-                PostMessageW(window->m_hwnd, WM_CLOSE, 0, 0);
+                // Floating, it closes as a window of its own did; docked, the text gets the keys again.
+                const DockPane* pane = DockPane::From(GetParent(window->m_hwnd));
+                if (pane != nullptr && pane->Floating())
+                {
+                    PostMessageW(window->m_main, WM_COMMAND, MAKEWPARAM(IDM_XPATH_FILTER_CLOSE, 0), 0);
+                }
+                else
+                {
+                    SetFocus(window->m_main);
+                }
                 return 0;
             }
             break;
@@ -1303,35 +1295,24 @@ LRESULT FilterWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_MOVE:
+        // Also sent by MainWindow and DockPane when the window around it moves.
         HideCompletion();
-        break;
-
-    case WM_GETMINMAXINFO:
-    {
-        auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
-        const UINT dpi = GetDpiForWindow(m_hwnd);
-        info->ptMinTrackSize.x = Scale(420, dpi);
-        info->ptMinTrackSize.y = Scale(200, dpi);
-        return 0;
-    }
-
-    case WM_ACTIVATE:
-        // Back to where the focus was when the window was left, as dialogs do.
-        if (LOWORD(wParam) == WA_INACTIVE)
-        {
-            HideCompletion();
-            const HWND focus = GetFocus();
-            m_lastFocus = focus != nullptr && IsChild(m_hwnd, focus) ? focus : nullptr;
-        }
-        else if (HIWORD(wParam) == 0 && m_lastFocus != nullptr && IsWindow(m_lastFocus) && IsChild(m_hwnd, m_lastFocus))
-        {
-            SetFocus(m_lastFocus);
-            return 0;
-        }
         break;
 
     case WM_SETFOCUS:
         SetFocus(m_expression);
+        return 0;
+
+    case WM_DPICHANGED_AFTERPARENT:
+        // Docked or floating on a monitor with another scaling.
+        HideCompletion();
+        DestroyCompletion();
+        CreateControls();
+        if (m_code != nullptr)
+        {
+            m_code->UpdateFonts();
+        }
+        Layout();
         return 0;
 
     case WM_TIMER:

@@ -91,22 +91,46 @@ struct ViewSettings
     bool guidUppercase = true;    ///< Copy new GUID: hex digits A-F instead of a-f.
 };
 
+/// Edge of the main window a DockPane is docked to; see DockPane.h.
+enum class DockSide
+{
+    Left,
+    Top,
+    Right,
+    Bottom,
+};
+
 /**
- * @brief Options of the XPath filter windows (FilterWindow.h).
+ * @brief Where a DockPane is: docked to an edge of its window, or floating in a window of its own.
+ */
+struct DockState
+{
+    DockSide side = DockSide::Right;  ///< The edge it is docked to; also the one it goes back to from floating.
+    int size = 0;                     ///< Width (left, right) or height (top, bottom) at 96 DPI; 0 for the default.
+    bool floating = false;            ///< In a window of its own instead of docked.
+    WindowState window;               ///< Geometry of that window; none until the pane floated once.
+};
+
+/**
+ * @brief Options of the XPath filter (FilterWindow.h).
  *
  * Stored in the settings file in an object of its own:
  * @code
  * "xpath": { "history": [ "//book/title", "?items?*?name" ],
  *            "input": "auto", "anyNamespace": true,
+ *            "dock": "right", "dockSize": 420, "floating": false,
  *            "window": { "x": 900, "y": 120, "width": 640, "height": 480, "maximized": false } }
  * @endcode
+ *
+ * "window" is the floating window; it kept its name from the time the
+ * filter was always a window of its own.
  */
 struct XPathSettings
 {
     std::vector<std::wstring> history;    ///< Last expressions, the newest first.
     XPathInput input = XPathInput::Auto;  ///< Stored as "auto", "xml", "json", "text".
     bool anyNamespace = true;             ///< Unprefixed element names match any namespace.
-    WindowState window;                   ///< Geometry of the last closed filter window; none until one was closed.
+    DockState dock;                       ///< Where the filter pane is; dock.side stored as "left", "top", "right", "bottom".
 };
 
 /**

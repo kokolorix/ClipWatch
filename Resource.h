@@ -174,6 +174,14 @@
 #define IDM_SHOW_INDENT_GUIDE	32875
 #define IDM_SHOW_WRAP_SYMBOL	32876
 
+// View > XPath filter: close it; dock it (consecutive, in the order of DockSide, for CheckMenuRadioItem) or float it
+#define IDM_XPATH_FILTER_CLOSE	32877
+#define IDM_FILTER_DOCK_LEFT	32878
+#define IDM_FILTER_DOCK_TOP		32879
+#define IDM_FILTER_DOCK_RIGHT	32880
+#define IDM_FILTER_DOCK_BOTTOM	32881
+#define IDM_FILTER_FLOAT		32882
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -204,7 +212,7 @@
 
 #define _APS_NO_MFC					130
 #define _APS_NEXT_RESOURCE_VALUE	130
-#define _APS_NEXT_COMMAND_VALUE		32877
+#define _APS_NEXT_COMMAND_VALUE		32883
 #define _APS_NEXT_CONTROL_VALUE		1013
 #define _APS_NEXT_SYMED_VALUE		110
 #endif

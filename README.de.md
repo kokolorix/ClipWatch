@@ -162,12 +162,27 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Dateien öffnen** (Ctrl+E).
 
 ### XPath-Filter
-- **Edit → XPath filter** (Ctrl+Shift+Q) öffnet neben dem aktuellen Fenster
-  eines, das dessen Text mit **XPath 3.1** filtert. Das Ergebnis steht in
-  einer eigenen Code-Ansicht (Highlighting, Falten, Suche) und folgt der
-  Eingabe. Der Filter folgt seinem Fenster: neuer Text in der Zwischenablage
-  wird gleich gefiltert. Er öffnet an der Stelle und in der Größe, in
-  der das letzte Filterfenster geschlossen wurde.
+- **Edit → XPath filter** (Ctrl+Shift+Q oder der Knopf **XPath** in der
+  Toolbar) öffnet einen Bereich, der den Text des Fensters mit **XPath 3.1**
+  filtert. Das Ergebnis steht in einer eigenen Code-Ansicht (Highlighting,
+  Falten, Suche) und folgt der Eingabe. Der Filter folgt seinem Fenster:
+  neuer Text in der Zwischenablage wird gleich gefiltert.
+- **Andocken** wie die Panels von Visual Studio Code: der Bereich sitzt
+  zuerst rechts neben dem Text, unter der Toolbar, mit einem Splitter für
+  die Größe. Die Knöpfe in seiner Kopfzeile docken ihn **links**, **unten**
+  oder **rechts** an, lassen ihn in einem eigenen Fenster **schweben** oder
+  schließen ihn; ein Rechtsklick auf die Kopfzeile bietet auch **oben**, ein
+  Doppelklick wechselt zwischen angedockt und schwebend. Wer die Kopfzeile
+  zieht, holt den Bereich in ein schwebendes Fenster heraus; wird ein
+  schwebendes Fenster nahe an einen Rand des Hauptfensters geschoben, zeigt
+  eine Markierung, wo es beim Loslassen andockt (mit Ctrl bleibt es
+  schwebend). Auch unter **Edit → XPath filter position**. Rand, Größe und
+  Platz des schwebenden Fensters bleiben fürs nächste Mal.
+- Ctrl+Shift+Q öffnet den Filter, setzt den Fokus hinein und schließt ihn,
+  wenn er den Fokus schon hat. Solange der Fokus im Filter ist, wirken die
+  Tastenkürzel auf sein Ergebnis (Ctrl+C, Ctrl+F, Alt+1..9, Ctrl+W schließt
+  den Filter). Escape im Ausdruck gibt den Fokus an den Text zurück; ein
+  schwebender Filter schließt sich.
 - **Eingabe:** *Auto* nimmt XML oder JSON nach dem Inhalt; *XML*, *JSON* und
   *Text* erzwingen es.
 
@@ -261,8 +276,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 | Ctrl+Shift+A / Ctrl+Shift+C | Inhalt von String oder XML-Element auswählen / kopieren |
 | Ctrl+Shift+B | Als Base64 kopieren |
 | Ctrl+G | Neue GUID kopieren |
-| Ctrl+Shift+Q | XPath-Filter (darin: Ctrl+Space schlägt vor, Enter merkt den Ausdruck, Escape schließt) |
-| Ctrl+Shift+Q | XPath-Filter (darin: Enter merkt den Ausdruck, Escape schließt) |
+| Ctrl+Shift+Q | XPath-Filter: öffnen, Fokus, schließen (darin: Ctrl+Space schlägt vor, Enter merkt den Ausdruck, Escape zurück zum Text) |
 | Ctrl+Shift+X | XPath des XML-Elements oder JSON-Werts am Cursor in den Filter |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
@@ -323,7 +337,7 @@ braucht es Java, und `PLANTUML_JAR_PATH` muss auf
 
 | Was | Wo |
 |---|---|
-| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf und Position des Filterfensters) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf und wo der Filter angedockt ist) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-getrennt, die letzten zehn Läufe) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Jede Option wird beim Umschalten sofort gespeichert. `window.json` ist
@@ -353,7 +367,8 @@ zum Beispiel als lesbarer Text:
 | `MainWindow.*` | Hauptfenster: Toolbar, Menüs, Überwachung, Kopier-Ablauf |
 | `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
 | `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
-| `FilterWindow.*`, `XPathEngine.*` | XPath-Filterfenster; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
+| `FilterWindow.*`, `XPathEngine.*` | XPath-Filter; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
+| `DockPane.*` | Bereich, der an einen Rand des Hauptfensters andockt oder schwebt, mit Splitter und Knöpfen in der Kopfzeile (hält den XPath-Filter) |
 | `XPathCompletion.*` | Vorschläge im XPath-Filter (Ctrl+Space): Namen des Textes, Achsen, Funktionen, Operatoren |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |

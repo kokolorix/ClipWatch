@@ -54,6 +54,9 @@
     <ClInclude Include="FileInspector.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="DockPane.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="FilterWindow.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -165,6 +168,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="FileInspector.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="DockPane.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="FilterWindow.cpp">
