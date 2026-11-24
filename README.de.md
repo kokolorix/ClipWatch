@@ -44,6 +44,18 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS und
   Delphi-Formulare (DFM/LFM/FMX, mit eigenem Lexer). Über das Menü
   **Language** lässt sich eine Sprache erzwingen.
+- **Touch wie im Browser:** Ein Finger scrollt den Text (mit Nachlauf), Tippen
+  setzt den Cursor, Doppeltippen markiert das Wort. Bleibt der Finger liegen,
+  wird das Wort darunter markiert (in den Zeilennummern die Zeile); weiter
+  ziehen erweitert die Markierung wortweise. Zwei große Greifer unter den
+  Enden der Markierung passen sie an, am oberen oder unteren Rand scrollt der
+  Text mit. Eine Leiste über der Markierung bietet **Copy** (bei editierbarem
+  Text auch **Cut** und **Paste**), **Select all**, **Line**, **Sentence**,
+  **Paragraph**, den umgebenden **String** bzw. das **Element** und **…** für
+  das ganze Kontextmenü. Tippen auf die Markierung blendet die Leiste ein und
+  aus; Tasten, die Maus oder Tippen daneben beenden sie. Maus und Stift
+  verhalten sich wie bisher. Zeile, Satz und Absatz markieren gibt es auch im
+  Kontextmenü.
 - **Format:** JSON und XML werden eingerückt, CSV/TSV erscheint als Tabelle.
   Kommentare, Reihenfolge der Keys und Zahlenschreibweise bleiben erhalten.
   Nicht wohlgeformter Text wird unverändert gezeigt.
@@ -416,7 +428,7 @@ zum Beispiel als lesbarer Text:
 | `ClipWatch.cpp` | Einstiegspunkt, Nachrichtenschleife, About-Dialog |
 | `MainWindow.*` | Hauptfenster: Toolbar, Menüs, Überwachung, Kopier-Ablauf |
 | `ContentWindow.*`, `ContentView.*` | Eigene Ansicht für Text, Tabellen, Eigenschaften und Bilder, mit Selektion |
-| `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, Stile, DFM-Lexer |
+| `CodeWindow.*`, `CodeTouch.cpp`, `CodeStyles.*`, `DfmLexer.*` | Scintilla-Code-Ansicht, ihre Touch-Bedienung, Stile, DFM-Lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath-Filter; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
 | `DockPane.*`, `DockManager.*` | Bereich, der an einen Rand des Hauptfensters andockt oder schwebt, mit Splitter, Knöpfen in der Kopfzeile und Reitern unten; der Manager entscheidet, in welchen Bereich ein Werkzeug kommt, und schaltet Ränder ein und aus |
 | `ExplorerWindow.*`, `ExplorerScan.*`, `ZipArchive.*` | Explorer: Baum aus Ordnern und Archiven, Dateinamenfilter und Textsuche mit regulären Ausdrücken in einem Worker-Thread, ZIP-Leser mit eigenem Inflate |

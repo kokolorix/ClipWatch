@@ -47,6 +47,9 @@ namespace
     constexpr UINT kIdCut = 0x7001;
     constexpr UINT kIdPaste = 0x7002;
     constexpr UINT kIdDelete = 0x7003;
+    constexpr UINT kIdSelectLine = 0x7004;
+    constexpr UINT kIdSelectSentence = 0x7005;
+    constexpr UINT kIdSelectParagraph = 0x7006;
 
     /// Copies the edited text to the minimap after the typing paused this long.
     constexpr UINT_PTR kMiniMapSyncTimer = 1;
@@ -175,7 +178,9 @@ bool CodeWindow::OnCreate()
 {
     HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(m_hwnd, GWLP_HINSTANCE));
 
-    HWND editor = CreateWindowExW(0, L"Scintilla", nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN,
+    // Clips its siblings: the touch bar lies above it.
+    HWND editor = CreateWindowExW(0, L"Scintilla", nullptr,
+                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                   0, 0, 0, 0, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdEditor)),
                                   instance, nullptr);
     HWND miniMap = CreateWindowExW(0, L"Scintilla", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
@@ -215,6 +220,7 @@ bool CodeWindow::OnCreate()
     m_editor(SCI_SETVSCROLLBAR, m_miniMapVisible ? 0 : 1);  // see SetMiniMap
 
     CreateFindBar();
+    InitTouch();
     UpdateLineNumberWidth();
     UpdateStatusBar();
     return true;
@@ -223,6 +229,8 @@ bool CodeWindow::OnCreate()
 void CodeWindow::OnDestroy()
 {
     KillTimer(m_hwnd, kMiniMapSyncTimer);
+    KillTimer(m_hwnd, kLongPressTimer);
+    KillTimer(m_hwnd, kTouchTimer);
     std::erase(s_codeWindows, this);
     if (m_findTips != nullptr)
     {
@@ -729,6 +737,7 @@ int CodeWindow::TabWidth() const
 
 void CodeWindow::UpdateFonts()
 {
+    HideTouchBar();  // measured in the old font
     const int pointSize = PointSize();
     for (const Sci* sci : { &m_editor, &m_miniMap })
     {
@@ -1660,6 +1669,153 @@ bool CodeWindow::SelectContent(bool expand)
     return false;
 }
 
+namespace
+{
+    /// @brief The line of @p end: a selection ending at a line start belongs to the line before.
+    sptr_t LastSelectedLine(const Sci& sci, sptr_t start, sptr_t end)
+    {
+        sptr_t line = sci(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end));
+        if (end > start && line > 0 && sci(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line)) == end)
+        {
+            --line;
+        }
+        return line;
+    }
+
+    /// @brief @c true if @p line holds nothing but white space.
+    bool IsBlankLine(const Sci& sci, sptr_t line)
+    {
+        const sptr_t from = sci(SCI_POSITIONFROMLINE, static_cast<uptr_t>(line));
+        const sptr_t to = sci(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(line));
+        for (sptr_t position = from; position < to; ++position)
+        {
+            const char c = static_cast<char>(sci(SCI_GETCHARAT, static_cast<uptr_t>(position)));
+            if (c != ' ' && c != '\t' && c != '\f' && c != '\v')
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @brief The paragraph's first and last line around the lines @p first to @p last.
+    std::pair<sptr_t, sptr_t> ParagraphLines(const Sci& sci, sptr_t first, sptr_t last)
+    {
+        // On a blank line the paragraph is that line.
+        if (first == last && IsBlankLine(sci, first))
+        {
+            return { first, last };
+        }
+        const sptr_t lines = sci(SCI_GETLINECOUNT);
+        while (first > 0 && !IsBlankLine(sci, first - 1))
+        {
+            --first;
+        }
+        while (last + 1 < lines && !IsBlankLine(sci, last + 1))
+        {
+            ++last;
+        }
+        return { first, last };
+    }
+
+    bool IsSpace(char c) noexcept
+    {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v';
+    }
+
+    bool EndsSentence(char c) noexcept
+    {
+        return c == '.' || c == '!' || c == '?';
+    }
+
+    /// @brief Closing quotes and brackets may follow the full stop: "So." or (so.)
+    bool ClosesSentence(char c) noexcept
+    {
+        return c == '"' || c == '\'' || c == ')' || c == ']';
+    }
+}
+
+void CodeWindow::SelectLine()
+{
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    const sptr_t first = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+    const sptr_t last = LastSelectedLine(m_editor, start, end);
+    SelectRange(m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(first)),
+                m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(last)));
+}
+
+void CodeWindow::SelectParagraph()
+{
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    const auto [first, last] = ParagraphLines(m_editor, m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start)),
+                                              LastSelectedLine(m_editor, start, end));
+    SelectRange(m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(first)),
+                m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(last)));
+}
+
+void CodeWindow::SelectSentence()
+{
+    // Within the paragraph: a blank line ends every sentence.
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    const auto [first, last] = ParagraphLines(m_editor, m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start)),
+                                              LastSelectedLine(m_editor, start, end));
+    const sptr_t base = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(first));
+    const std::string text = TextRange(m_editor, base, m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(last)));
+    const std::size_t length = text.size();
+    const std::size_t a = static_cast<std::size_t>(std::clamp<sptr_t>(start - base, 0, static_cast<sptr_t>(length)));
+    const std::size_t b = static_cast<std::size_t>(std::clamp<sptr_t>(end - base, 0, static_cast<sptr_t>(length)));
+
+    // Index after the end of the sentence the full stop at @p i ends, or npos.
+    auto sentenceEnd = [&](std::size_t i) -> std::size_t
+    {
+        if (!EndsSentence(text[i]))
+        {
+            return std::string::npos;
+        }
+        std::size_t after = i + 1;
+        while (after < length && (EndsSentence(text[after]) || ClosesSentence(text[after])))
+        {
+            ++after;  // "?!", "..." and closing quotes belong to it
+        }
+        return after == length || IsSpace(text[after]) ? after : std::string::npos;
+    };
+
+    // Back from the selection to the end of the sentence before.
+    std::size_t from = 0;
+    for (std::size_t i = a; i > 0; --i)
+    {
+        const std::size_t after = sentenceEnd(i - 1);
+        if (after != std::string::npos && after <= a)
+        {
+            from = after;
+            break;
+        }
+    }
+    while (from < a && IsSpace(text[from]))
+    {
+        ++from;
+    }
+
+    // On from the selection's end to the end of its sentence.
+    std::size_t to = length;
+    for (std::size_t i = b > from ? b - 1 : from; i < length; ++i)
+    {
+        if (const std::size_t after = sentenceEnd(i); after != std::string::npos && after >= b)
+        {
+            to = after;
+            break;
+        }
+    }
+    while (to > std::max(from, b) && IsSpace(text[to - 1]))
+    {
+        --to;
+    }
+    SelectRange(base + static_cast<sptr_t>(from), base + static_cast<sptr_t>(to));
+}
+
 bool CodeWindow::HasSelection() const
 {
     return m_editor(SCI_GETSELECTIONEMPTY) == 0;
@@ -2131,6 +2287,8 @@ void CodeWindow::OnNotify(const SCNotification& notification)
             NotifySelection();
             UpdateStatusBar();
         }
+        // The grippers follow the selection and the scrolling.
+        UpdateTouchHandles();
         // Scrolling, but also folding, which hides lines.
         UpdateMiniMapView();
         break;
@@ -2248,6 +2406,9 @@ void CodeWindow::OnContextMenu(POINT screen)
         AppendMenuW(menu, MF_STRING | (selected ? MF_ENABLED : MF_GRAYED), kIdDelete, L"&Delete\tDel");
     }
     AppendMenuW(menu, MF_STRING, IDM_SELECT_ALL, L"Select &all\tCtrl+A");
+    AppendMenuW(menu, MF_STRING, kIdSelectLine, L"Select &line");
+    AppendMenuW(menu, MF_STRING, kIdSelectSentence, L"Select &sentence");
+    AppendMenuW(menu, MF_STRING, kIdSelectParagraph, L"Select pa&ragraph");
     const ContentKind content = ContentAtSelection();
     const UINT inContent = content != ContentKind::None ? MF_ENABLED : MF_GRAYED;
     const bool element = content == ContentKind::Element;
@@ -2296,6 +2457,9 @@ void CodeWindow::OnContextMenu(POINT screen)
     case kIdCut:    m_editor(SCI_CUT); break;
     case kIdPaste:  m_editor(SCI_PASTE); break;
     case kIdDelete: m_editor(SCI_CLEAR); break;
+    case kIdSelectLine:      SelectLine(); break;
+    case kIdSelectSentence:  SelectSentence(); break;
+    case kIdSelectParagraph: SelectParagraph(); break;
     default:
         SendMessageW(GetAncestor(m_hwnd, GA_ROOT), WM_COMMAND, MAKEWPARAM(command, 0), 0);
         break;
@@ -2954,12 +3118,48 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     switch (message)
     {
     case WM_KEYDOWN:
+        // Typing ends the touch selection; Ctrl+C and the like keep it.
+        if (wParam != VK_SHIFT && wParam != VK_CONTROL && wParam != VK_MENU && GetKeyState(VK_CONTROL) >= 0)
+        {
+            window->ExitTouchSelection();
+        }
         if (wParam == VK_ESCAPE && window->m_findVisible)
         {
             window->HideFind();
             return 0;
         }
         break;
+
+    // Touch: scrolling, long press, grippers (CodeTouch.cpp); mouse and pen go on.
+    case WM_POINTERDOWN:
+    case WM_POINTERUPDATE:
+    case WM_POINTERUP:
+    case WM_POINTERCAPTURECHANGED:
+        if (window->OnPointer(message, wParam, lParam))
+        {
+            return 0;
+        }
+        break;
+
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+        // The mouse, or the click a tap makes.
+        window->StopInertia();
+        window->ExitTouchSelection();
+        break;
+
+    case WM_KILLFOCUS:
+        window->ExitTouchSelection();
+        break;
+
+    case WM_PAINT:
+    {
+        // The grippers over the text.
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+        window->PaintTouchHandles();
+        return result;
+    }
 
     case WM_NCDESTROY:
         RemoveWindowSubclass(hwnd, EditorProc, 0);
@@ -3073,6 +3273,16 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if (wParam == kMiniMapSyncTimer)
         {
             SyncMiniMap();
+            return 0;
+        }
+        if (wParam == kLongPressTimer)
+        {
+            OnLongPress();
+            return 0;
+        }
+        if (wParam == kTouchTimer)
+        {
+            OnTouchTimer();
             return 0;
         }
         break;

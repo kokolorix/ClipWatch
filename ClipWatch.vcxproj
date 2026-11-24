@@ -412,6 +412,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="GlobalHotkey.cpp" />
     <ClCompile Include="SingleInstance.cpp" />
     <ClCompile Include="TrayIcon.cpp" />
+    <ClCompile Include="CodeTouch.cpp" />
     <ClCompile Include="CodeWindow.cpp" />
     <ClCompile Include="ContentView.cpp" />
     <ClCompile Include="ContentWindow.cpp" />

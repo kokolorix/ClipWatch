@@ -43,6 +43,17 @@ installer. You run one EXE.
   Python, INI, CSV/TSV, Batch, Markdown, YAML, Pascal/Delphi, CSS and Delphi
   forms (DFM/LFM/FMX, with a lexer of its own). The **Language** menu lets you
   override the detected language.
+- **Touch, as in a browser:** a finger scrolls the text (with inertia), a tap
+  sets the caret, a double tap selects the word. Holding the finger still
+  selects the word under it (in the line numbers: the line); moving on extends
+  the selection word by word. Two large grippers below the ends of the
+  selection adjust it, near the top or bottom edge the text scrolls along. A
+  bar above the selection offers **Copy** (plus **Cut** and **Paste** while
+  editable), **Select all**, **Line**, **Sentence**, **Paragraph**, the
+  **String** or **Element** around it and **…** for the whole context menu.
+  A tap on the selection shows or hides the bar; keys, the mouse or a tap
+  elsewhere end it. Mouse and pen work as before. Select line, sentence and
+  paragraph are in the context menu too.
 - **Format:** JSON and XML are re-indented and CSV/TSV is shown as a table.
   Comments, key order and number formatting stay as they were. Text that is not
   well-formed is shown unchanged.
@@ -392,7 +403,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `ClipWatch.cpp` | Entry point, message loop, About dialog |
 | `MainWindow.*` | Top-level window: toolbar, menus, clipboard monitoring, copy workflow |
 | `ContentWindow.*`, `ContentView.*` | Own view for text, tables, properties and images, with selection |
-| `CodeWindow.*`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, styles, DFM lexer |
+| `CodeWindow.*`, `CodeTouch.cpp`, `CodeStyles.*`, `DfmLexer.*` | Scintilla code view, its touch handling, styles, DFM lexer |
 | `FilterWindow.*`, `XPathEngine.*` | XPath filter; XPath 3.1 with SaxonC-HE on a worker thread |
 | `DockPane.*`, `DockManager.*` | Pane that docks to an edge of the main window or floats, with splitter, header buttons and tabs at the bottom; the manager decides which pane a tool goes to and switches edges on and off |
 | `ExplorerWindow.*`, `ExplorerScan.*`, `ZipArchive.*` | Explorer: tree of folders and archives, file name filter and text search with regular expressions on a worker thread, ZIP reader with its own inflate |
