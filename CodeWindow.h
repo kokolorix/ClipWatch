@@ -72,6 +72,11 @@ constexpr UINT WM_CODE_TAB_WIDTH_CHANGED = WM_APP + 23;
 /// code windows already show it.
 constexpr UINT WM_CODE_MINIMAP_WIDTH_CHANGED = WM_APP + 25;
 
+/// Sent to the parent when the text scrolled up or down, by the user or by
+/// the program; see CodeWindow::TopLine. The translation (TranslationWindow.h)
+/// and its source follow each other with it.
+constexpr UINT WM_CODE_SCROLLED = WM_APP + 26;
+
 /**
  * @brief The code child window; one instance per window handle.
  */
@@ -185,6 +190,22 @@ public:
     ///        switch between light and dark.
     void ApplyTheme();
 
+    /**
+     * @brief Where the view is: the line (of the text, counted from 0) at the
+     *        top, plus the part of it scrolled out, from 0 to below 1, for
+     *        lines that wrap.
+     */
+    [[nodiscard]] double TopLine() const;
+
+    /// @brief Scrolls so that TopLine is @p line, as far as the text allows.
+    void ScrollTopTo(double line);
+
+    /// @brief Lines of the text, at least 1.
+    [[nodiscard]] std::size_t LineCount() const;
+
+    /// @brief The line (from 0) the selection starts in, or the caret's.
+    [[nodiscard]] std::size_t SelectionStartLine() const;
+
     [[nodiscard]] bool HasSelection() const;
     [[nodiscard]] std::wstring SelectedText() const;
     void SelectAll();
@@ -266,6 +287,9 @@ public:
 
     /// @brief Offers "XPath of element to filter" (IDM_XPATH_OF_ELEMENT) in the context menu.
     void SetXPathCommand(bool enabled) noexcept { m_xpathCommand = enabled; }
+
+    /// @brief Offers Translate with Claude (IDM_TRANSLATE) in the context menu; MainWindow does for its text.
+    void SetTranslateCommand(bool enabled) noexcept { m_translateCommand = enabled; }
 
     /// @brief Opens the search bar, with the selected word as the search text.
     void ShowFind();
@@ -582,6 +606,7 @@ private:
     bool  m_edited = false;        ///< See Edited.
     bool  m_loading = false;       ///< SetContent is replacing the text; not an edit.
     bool  m_xpathCommand = false;  ///< See SetXPathCommand.
+    bool  m_translateCommand = false;  ///< See SetTranslateCommand.
 
     int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
     std::wstring m_statusPosition;     ///< Left: caret or selection.

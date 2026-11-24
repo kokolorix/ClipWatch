@@ -190,7 +190,7 @@ installer. You run one EXE.
   in File Explorer, removes a root and reads the tree again (F5).
 
 ### Docks
-- The explorer and the XPath filter are **tool windows** that dock to an
+- The explorer, the XPath filter and the translation are **tool windows** that dock to an
   edge of the main window (left, top, right, bottom) or float in a window
   of their own. Tools docked to the same edge share it as **tabs at the
   bottom**, as in Visual Studio; dragging a tab out of the strip makes it
@@ -260,6 +260,35 @@ installer. You run one EXE.
   first query; without it ClipWatch runs as before and the filter window
   says what is missing.
 
+### Translation with Claude
+- **Edit → Translate with Claude** (Ctrl+Shift+T, also in the context menu
+  of the text) sends the **selection**, or the **whole text** if nothing is
+  selected, to Claude (Anthropic's Messages API) and shows the translation
+  in a pane docked **beside the text**, on the right at first; like the
+  other tools it docks to any edge or floats.
+- **Scrolls with the original**: Claude is asked to keep the lines, so
+  line *n* of the translation is line *n* of the text. Scrolling either
+  side scrolls the other to the same line, also within wrapped lines. Should
+  the line counts differ, the lines are mapped proportionally. Once the
+  window shows another text, the translation stops following and says so.
+- **Target language** at the top of the pane: a list of common languages,
+  or type any other (*Swiss German*, *Plain English*, ...). The choice is
+  kept and used for every translation **until you change it**; changing it
+  translates the same text again. **Translate** translates what is selected
+  now, **Stop** ends a running translation.
+- The translation **streams in** while Claude writes; the window stays
+  usable. Ctrl+C copies the selected translation, or all of it.
+- **API key:** needs a key from the
+  [Anthropic Console](https://console.anthropic.com/settings/keys), billed
+  by use, separately from a claude.ai subscription. **Edit → Claude
+  settings** (or the button in the pane) takes it and stores it in the
+  **Windows Credential Manager** of your account (*ClipWatch/Anthropic API
+  key*), never in the settings file; without a stored key the environment
+  variable `ANTHROPIC_API_KEY` is used. The same dialog sets the model
+  (default `claude-opus-5-5`, any model id can be typed).
+- The text goes to `api.anthropic.com` only when you ask for a
+  translation.
+
 ### Windows
 - **Any number of windows.** Every window can pause monitoring and keep its
   content. Copying a selection switches the source window to paused and shows
@@ -315,6 +344,7 @@ installer. You run one EXE.
 | Ctrl+G | Copy new GUID |
 | Ctrl+Shift+Q | XPath filter: open, focus, close (in it: Ctrl+Space suggests, Enter keeps the expression, Escape back to the text) |
 | Ctrl+Shift+X | XPath of the XML element or JSON value at the caret into the filter |
+| Ctrl+Shift+T | Translate the selection, or the whole text, with Claude |
 | Ctrl+Shift+E | Explorer: open, focus, close (in it: Ctrl+C copies the selection as files, Ctrl+F searches, F5 reads the tree again) |
 | Ctrl+B / Ctrl+J / Ctrl+Alt+B | Left / bottom / right dock edge on or off |
 | Alt+Z | Word wrap |
@@ -375,7 +405,7 @@ need Java, and `PLANTUML_JAR_PATH` must point to
 
 | What | Where |
 |---|---|
-| Settings (window geometry, view options, tray options, hotkey, XPath history, the explorer's roots and where the tools are docked) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Settings (window geometry, view options, tray options, hotkey, XPath history, the explorer's roots, the translation's language and model, and where the tools are docked) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-separated, the last ten runs) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 
 Every option is saved as soon as you change it. `window.json` is plain JSON and
@@ -407,6 +437,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `FilterWindow.*`, `XPathEngine.*` | XPath filter; XPath 3.1 with SaxonC-HE on a worker thread |
 | `DockPane.*`, `DockManager.*` | Pane that docks to an edge of the main window or floats, with splitter, header buttons and tabs at the bottom; the manager decides which pane a tool goes to and switches edges on and off |
 | `ExplorerWindow.*`, `ExplorerScan.*`, `ZipArchive.*` | Explorer: tree of folders and archives, file name filter and text search with regular expressions on a worker thread, ZIP reader with its own inflate |
+| `TranslationWindow.*`, `ClaudeApi.*` | Translation pane with synchronized scrolling; the API key in the Credential Manager and the streamed Messages API request over WinHTTP on a worker thread |
 | `XPathCompletion.*` | Suggestions for the XPath filter (Ctrl+Space): names of the text, axes, functions, operators |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |

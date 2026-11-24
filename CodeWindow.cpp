@@ -2291,6 +2291,10 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         UpdateTouchHandles();
         // Scrolling, but also folding, which hides lines.
         UpdateMiniMapView();
+        if ((notification.updated & SC_UPDATE_V_SCROLL) != 0)
+        {
+            SendMessageW(GetParent(m_hwnd), WM_CODE_SCROLLED, 0, 0);
+        }
         break;
 
     case SCN_MODIFIED:
@@ -2316,6 +2320,41 @@ void CodeWindow::OnNotify(const SCNotification& notification)
     default:
         break;
     }
+}
+
+double CodeWindow::TopLine() const
+{
+    const sptr_t display = m_editor(SCI_GETFIRSTVISIBLELINE);
+    const sptr_t line = m_editor(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(display));
+    const sptr_t start = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
+    const sptr_t wraps = std::max<sptr_t>(1, m_editor(SCI_WRAPCOUNT, static_cast<uptr_t>(line)));
+    const double part = std::clamp(static_cast<double>(display - start) / static_cast<double>(wraps), 0.0, 0.999);
+    return static_cast<double>(line) + part;
+}
+
+void CodeWindow::ScrollTopTo(double line)
+{
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    const double target = std::clamp(line, 0.0, static_cast<double>(std::max<sptr_t>(0, lines - 1)));
+    const auto whole = static_cast<sptr_t>(target);
+    const sptr_t wraps = std::max<sptr_t>(1, m_editor(SCI_WRAPCOUNT, static_cast<uptr_t>(whole)));
+    const auto into = static_cast<sptr_t>((target - static_cast<double>(whole)) * static_cast<double>(wraps));
+    const sptr_t display = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(whole)) + std::min(into, wraps - 1);
+    if (display != m_editor(SCI_GETFIRSTVISIBLELINE))
+    {
+        m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(display));
+    }
+}
+
+std::size_t CodeWindow::LineCount() const
+{
+    return static_cast<std::size_t>(std::max<sptr_t>(1, m_editor(SCI_GETLINECOUNT)));
+}
+
+std::size_t CodeWindow::SelectionStartLine() const
+{
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    return static_cast<std::size_t>(std::max<sptr_t>(0, m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start))));
 }
 
 void CodeWindow::SetZoom(int points)
@@ -2436,6 +2475,12 @@ void CodeWindow::OnContextMenu(POINT screen)
             AppendMenuW(menu, MF_POPUP | coding, reinterpret_cast<UINT_PTR>(sub),
                         encode ? L"Copy &encoded" : L"Copy &decoded");
         }
+    }
+    if (m_translateCommand)
+    {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, IDM_TRANSLATE,
+                    selected ? L"&Translate selection with Claude\tCtrl+Shift+T" : L"&Translate with Claude\tCtrl+Shift+T");
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_FIND, L"&Find...\tCtrl+F");

@@ -1,0 +1,185 @@
+/**
+ * @file TranslationWindow.h
+ * @brief Tool window that shows a translation by Claude beside the text it translates.
+ *
+ * Opened from a MainWindow with Edit > Translate with Claude (Ctrl+Shift+T,
+ * also in the context menu of the text) in a DockPane (DockPane.h), docked
+ * on the right at first, so original and translation are side by side;
+ * like the XPath filter it can be docked to any edge or float. Each
+ * MainWindow has at most one.
+ *
+ * - At the top the target language, a combo box with common languages that
+ *   takes any other as typed ("Deutsch", "English", "Swiss German", ...).
+ *   The choice is kept (TranslationSettings::language) and used for every
+ *   translation until it is changed; changing it translates the same text
+ *   again. Then "Translate" (again, with what is selected now) or "Stop"
+ *   while a translation runs, and "Claude settings" for the API key and the
+ *   model (ClaudeApi::ShowSettingsDialog).
+ * - Below a status line: what was translated, the progress, or the error.
+ * - The rest is a read-only CodeWindow with the translation; it fills while
+ *   Claude writes (streamed, see ClaudeApi.h). The main window stays usable.
+ *
+ * What is translated: the selection of the main window's text, or the whole
+ * text if nothing is selected.
+ *
+ * Scrolling is synchronized both ways: Claude is asked to keep the lines,
+ * so line n of the translation translates line n of the original (of the
+ * selection, from the line it starts in). Scrolling either one scrolls the
+ * other to the same line, also inside wrapped lines. If the line counts
+ * differ after all, the lines are mapped proportionally. Once the main
+ * window shows another text, the translation stops following it, and the
+ * status line says so.
+ *
+ * Copying (Ctrl+C) copies the selected translation, or all of it, as the
+ * filter does. Ctrl+W closes the translation.
+ */
+
+#pragma once
+
+#include "FilterWindow.h"
+#include "WindowState.h"
+#include <windows.h>
+#include <cstddef>
+#include <stop_token>
+#include <string>
+
+class CodeWindow;
+struct ClaudeTranslationEvent;
+
+/// Sent to the MainWindow when its translation closes; @c wParam is the translation's handle.
+constexpr UINT WM_TRANSLATION_CLOSED = WM_APP + 61;
+
+/// Sent to the MainWindow when the user scrolled the translation; it scrolls its text to TranslationWindow::SourceTopLine.
+constexpr UINT WM_TRANSLATION_SCROLLED = WM_APP + 62;
+
+/**
+ * @brief The translation window; owned by its window handle.
+ */
+class TranslationWindow
+{
+public:
+    /// @brief Registers the window class; call once at startup.
+    static bool Register(HINSTANCE instance);
+
+    /**
+     * @brief Creates the translation as a child of @p parent, its DockPane.
+     *
+     * @param parent  The pane it is shown in.
+     * @param main    The MainWindow whose text is translated; gets WM_TRANSLATION_CLOSED and WM_TRANSLATION_SCROLLED.
+     * @param options Word wrap, minimap and zoom of the view, as in the main window.
+     * @return The window, or @c nullptr on failure.
+     */
+    static HWND Create(HWND parent, HWND main, const FilterViewOptions& options);
+
+    /// @brief Where the last translation pane was; read from the settings the first time.
+    [[nodiscard]] static DockState Dock();
+
+    /// @brief Keeps @p state for the next translation pane and saves it.
+    static void SaveDock(const DockState& state);
+
+    /**
+     * @brief The settings dialog (API key, model); a changed model is kept.
+     * @return @c true if OK was pressed.
+     */
+    static bool ShowSettings(HWND owner);
+
+    /// @brief After ShowSettings: the hint in the status line follows the key.
+    void OnSettingsChanged();
+
+    /// @brief The object behind a translation window handle, or @c nullptr.
+    [[nodiscard]] static TranslationWindow* From(HWND hwnd) noexcept;
+
+    /**
+     * @brief Translates @p text into the chosen language; a translation still running is stopped.
+     *
+     * @param text      What to translate.
+     * @param firstLine The line of the main window's text @p text starts in, for the scrolling.
+     * @param source    The main window's whole text; while it shows this, the two scroll together.
+     *                  Empty: they do not.
+     * @param what      Says what is translated, e.g. "the selection (12 lines)".
+     */
+    void Translate(const std::wstring& text, std::size_t firstLine, const std::wstring& source, const std::wstring& what);
+
+    /// @brief The main window shows @p text now: the scrolling follows it only if it is still the source.
+    void SetMainText(const std::wstring& text);
+
+    /// @brief The main window's text scrolled to @p topLine (CodeWindow::TopLine): the translation follows.
+    void FollowSource(double topLine);
+
+    /// @brief Where the main window's text should be for the translation's position; negative if it should not follow.
+    [[nodiscard]] double SourceTopLine() const;
+
+    /// @brief Carries out a menu command or shortcut meant for the translation; @c false if it is the main window's.
+    bool HandleCommand(int id);
+
+    void ApplyTheme();
+
+    /// @brief Puts the keyboard focus into the translation.
+    void Focus() const;
+
+private:
+    TranslationWindow(HWND hwnd, HWND main) noexcept : m_hwnd(hwnd), m_main(main) {}
+
+    static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+    LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK LanguageEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                             UINT_PTR id, DWORD_PTR data);
+
+    bool OnCreate(const FilterViewOptions& options);
+    void OnDestroy();
+    void OnCommand(int id, int code, HWND control);
+    void CreateControls();
+    void Layout();
+    void UpdateTitle();
+    void UpdateButtons();
+    void SetStatus(std::wstring text, bool error);
+
+    /// @brief Starts the request for m_text in the chosen language.
+    void Start();
+    void Stop();
+    void OnEvent(unsigned generation, const ClaudeTranslationEvent& event);
+
+    /// @brief Shows m_translation and puts it where the source is.
+    void Refresh();
+
+    /// @brief The language in the combo box; if it differs from the kept one, keeps it and translates again.
+    void TakeLanguage();
+    [[nodiscard]] std::wstring LanguageText() const;
+    void CopySelection();
+
+    /// @brief @c true if the two scroll together: the source is known and still shown.
+    [[nodiscard]] bool Synchronized() const noexcept;
+
+    /// @brief The translation's line for a line of the source text, and back.
+    [[nodiscard]] double TranslationLine(double sourceLine) const;
+    [[nodiscard]] double SourceLine(double translationLine) const;
+
+    HWND        m_hwnd = nullptr;
+    HWND        m_main = nullptr;
+    HWND        m_label = nullptr;
+    HWND        m_language = nullptr;   ///< Combo box with edit field.
+    HWND        m_translate = nullptr;  ///< "Translate", "Stop" while running.
+    HWND        m_settings = nullptr;   ///< "Claude settings".
+    HWND        m_status = nullptr;
+    HWND        m_codeWindow = nullptr;
+    CodeWindow* m_code = nullptr;
+    HFONT       m_font = nullptr;
+
+    std::wstring m_text;            ///< What was translated last.
+    std::wstring m_what;            ///< Its description for the status line.
+    std::wstring m_source;          ///< The main window's whole text it was taken from; empty: no scrolling together.
+    bool         m_sourceShown = false;  ///< The main window still shows m_source.
+    std::size_t  m_firstLine = 0;   ///< Line of m_source m_text starts in.
+    std::size_t  m_textLines = 1;   ///< Lines of m_text.
+    std::wstring m_translation;     ///< As far as it came.
+    std::wstring m_targetLanguage;  ///< The language of m_translation.
+    bool         m_running = false;
+    bool         m_dirty = false;   ///< m_translation has text the view does not show yet.
+    bool         m_statusError = false;
+    unsigned     m_generation = 0;
+    std::stop_source m_stop;
+    ULONGLONG    m_started = 0;     ///< GetTickCount64 at the start.
+
+    double       m_sourceTop = 0;   ///< The source's TopLine, as last reported.
+    double       m_setTop = -1;     ///< TopLine of the view as set by FollowSource; its scroll notice is not the user's.
+};

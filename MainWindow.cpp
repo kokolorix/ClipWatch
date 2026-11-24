@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "MainWindow.h"
 #include "Base64.h"
+#include "ClaudeApi.h"
 #include "ClipWatch.h"
 #include "Clipboard.h"
 #include "CodeWindow.h"
@@ -18,6 +19,7 @@
 #include "SyntaxHighlighter.h"
 #include "Theme.h"
 #include "TrayIcon.h"
+#include "TranslationWindow.h"
 #include "WebPreview.h"
 #include "ZipArchive.h"
 #include <objbase.h>
@@ -27,6 +29,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cwchar>
 #include <filesystem>
@@ -1283,6 +1286,7 @@ bool MainWindow::OnCreate()
         m_code->SetFoldedLevels(m_foldedLevels);
         m_code->SetZoom(m_zoom);
         m_code->SetXPathCommand(true);
+        m_code->SetTranslateCommand(true);
         m_content->SetCodeHosting(true);
     }
     else
@@ -1533,6 +1537,10 @@ void MainWindow::ApplyTheme(bool switched)
     if (ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow))
     {
         explorer->ApplyTheme();
+    }
+    if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+    {
+        translation->ApplyTheme();
     }
     RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 
@@ -1862,6 +1870,114 @@ void MainWindow::ToggleExplorer()
     OpenExplorer(true);
 }
 
+void MainWindow::OpenTranslation()
+{
+    if (m_translationWindow != nullptr)
+    {
+        m_docks.Activate(kToolTranslation);
+        return;
+    }
+    FilterViewOptions options;
+    options.wordWrap = m_wordWrap;
+    options.miniMap = m_miniMap;
+    options.statusBar = m_statusBar;
+    options.symbols = m_symbols;
+    options.tabWidth = m_tabWidth;
+    options.zoom = m_zoom;
+    const HWND window = m_docks.Open(kToolTranslation, L"Translation", TranslationWindow::Dock(),
+                                     [this, &options](HWND pane) { return TranslationWindow::Create(pane, m_hwnd, options); });
+    if (window == nullptr)
+    {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    m_translationWindow = window;
+    SaveDocks();
+    SyncCommandState();
+}
+
+void MainWindow::CloseTranslation()
+{
+    if (!m_docks.IsOpen(kToolTranslation))
+    {
+        return;
+    }
+    m_docks.Close(kToolTranslation);  // saves where it was, see WM_DOCK_PANE; it sends WM_TRANSLATION_CLOSED
+    m_translationWindow = nullptr;
+    m_lastFocus = nullptr;
+    LayoutChildren();
+    SyncCommandState();
+}
+
+void MainWindow::TranslateText()
+{
+    // The selection of the text pane, or all of it; otherwise what Copy would take, or the clipboard text.
+    std::wstring text;
+    std::wstring source;
+    std::size_t firstLine = 0;
+    std::wstring what;
+    if (CodePaneShown())
+    {
+        source = m_code->Text();
+        if (m_code->HasSelection())
+        {
+            text = m_code->SelectedText();
+            firstLine = m_code->SelectionStartLine();
+            what = L"the selection";
+        }
+        else
+        {
+            text = source;
+            what = L"the text";
+        }
+    }
+    else
+    {
+        text = SelectedTextOfPanes();
+        what = L"the selection";
+        if (text.empty())
+        {
+            text = m_clipboardText;
+            what = L"the clipboard text";
+        }
+    }
+    if (text.find_first_not_of(L" \t\r\n") == std::wstring::npos)
+    {
+        MessageBeep(MB_OK);
+        return;
+    }
+    if (ClaudeApi::ApiKey().empty() && !TranslationWindow::ShowSettings(m_hwnd))
+    {
+        return;  // no key, and none entered
+    }
+
+    OpenTranslation();
+    TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+    if (translation == nullptr)
+    {
+        return;
+    }
+    std::size_t lines = 1;
+    for (const wchar_t c : text)
+    {
+        lines += c == L'\n' ? 1 : 0;
+    }
+    what += L" (" + std::to_wstring(lines) + (lines == 1 ? L" line)" : L" lines)");
+    translation->Translate(text, firstLine, source, what);
+    if (CodePaneShown())
+    {
+        translation->FollowSource(m_code->TopLine());
+    }
+}
+
+void MainWindow::UpdateTranslationSource()
+{
+    if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+    {
+        translation->SetMainText(CodePaneShown() ? m_code->Text() : std::wstring());
+    }
+}
+
 void MainWindow::PlaceTool(int tool, DockSide side, bool floating)
 {
     if (!m_docks.IsOpen(tool))
@@ -1941,7 +2057,7 @@ bool MainWindow::FocusIn(int tool) const noexcept
 bool MainWindow::RouteToTool(int id)
 {
     // Opening and closing them is this window's business.
-    if (id == IDM_XPATH_FILTER || id == IDM_EXPLORER)
+    if (id == IDM_XPATH_FILTER || id == IDM_EXPLORER || id == IDM_TRANSLATE || id == IDM_CLAUDE_SETTINGS)
     {
         return false;
     }
@@ -1955,6 +2071,11 @@ bool MainWindow::RouteToTool(int id)
         ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow);
         return explorer != nullptr && explorer->HandleCommand(id);
     }
+    if (FocusIn(kToolTranslation))
+    {
+        TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+        return translation != nullptr && translation->HandleCommand(id);
+    }
     return false;
 }
 
@@ -1967,6 +2088,10 @@ void MainWindow::SaveDocks()
     if (m_docks.IsOpen(kToolExplorer))
     {
         ExplorerWindow::SaveDock(m_docks.State(kToolExplorer), true);
+    }
+    if (m_docks.IsOpen(kToolTranslation))
+    {
+        TranslationWindow::SaveDock(m_docks.State(kToolTranslation));
     }
     if (s_settings.hiddenDocks != m_docks.HiddenSides())
     {
@@ -2078,6 +2203,7 @@ void MainWindow::UpdateExplorerRoots(const ClipboardFiles& files)
 
 void MainWindow::UpdateFilterSource()
 {
+    UpdateTranslationSource();
     FilterWindow* filter = FilterWindow::From(m_filterWindow);
     if (filter == nullptr || m_content == nullptr)
     {
@@ -3687,6 +3813,21 @@ void MainWindow::OnCommand(int id)
     case IDM_EXPLORER_CLOSE:
         CloseExplorer();
         break;
+    case IDM_TRANSLATE:
+        TranslateText();
+        break;
+    case IDM_TRANSLATION_CLOSE:
+        CloseTranslation();
+        break;
+    case IDM_CLAUDE_SETTINGS:
+        if (TranslationWindow::ShowSettings(m_hwnd))
+        {
+            if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+            {
+                translation->OnSettingsChanged();
+            }
+        }
+        break;
     case IDM_EXPLORER_DOCK_LEFT:
     case IDM_EXPLORER_DOCK_TOP:
     case IDM_EXPLORER_DOCK_RIGHT:
@@ -4152,6 +4293,10 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             {
                 ExplorerWindow::SaveDock(m_docks.State(kToolExplorer), false);
             }
+            else if (lParam == kToolTranslation)
+            {
+                TranslationWindow::SaveDock(m_docks.State(kToolTranslation));
+            }
             break;
         }
         return 0;
@@ -4165,7 +4310,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if (LOWORD(wParam) == WA_INACTIVE)
         {
             const HWND focus = GetFocus();
-            m_lastFocus = (FocusIn(kToolFilter) || FocusIn(kToolExplorer)) && IsChild(m_hwnd, focus) ? focus : nullptr;
+            m_lastFocus = (FocusIn(kToolFilter) || FocusIn(kToolExplorer) || FocusIn(kToolTranslation)) && IsChild(m_hwnd, focus) ? focus : nullptr;
         }
         else if (HIWORD(wParam) == 0 && m_lastFocus != nullptr && IsWindow(m_lastFocus) &&
                  m_docks.ToolAt(m_lastFocus) != 0 && IsChild(m_hwnd, m_lastFocus))
@@ -4287,6 +4432,43 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             if (std::find(s_windows.begin(), s_windows.end(), this) != s_windows.end())
             {
                 SyncCommandState();
+            }
+        }
+        return 0;
+
+    case WM_TRANSLATION_CLOSED:
+        if (reinterpret_cast<HWND>(wParam) == m_translationWindow)
+        {
+            m_translationWindow = nullptr;
+            m_lastFocus = nullptr;
+            if (std::find(s_windows.begin(), s_windows.end(), this) != s_windows.end())
+            {
+                SyncCommandState();
+            }
+        }
+        return 0;
+
+    case WM_CODE_SCROLLED:
+        // The user scrolled the text (not the translation, through WM_TRANSLATION_SCROLLED): the translation follows.
+        if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            if (const double top = m_code->TopLine(); std::abs(top - m_syncedTop) > 1e-6)
+            {
+                m_syncedTop = -1;
+                translation->FollowSource(top);
+            }
+        }
+        return 0;
+
+    case WM_TRANSLATION_SCROLLED:
+        if (const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            if (const double line = translation->SourceTopLine(); line >= 0)
+            {
+                m_code->ScrollTopTo(line);
+                m_syncedTop = m_code->TopLine();
             }
         }
         return 0;
