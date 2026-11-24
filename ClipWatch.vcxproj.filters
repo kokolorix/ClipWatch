@@ -158,6 +158,9 @@
     <ClCompile Include="GlobalHotkey.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CodeTouch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CodeWindow.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

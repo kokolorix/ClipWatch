@@ -268,6 +268,40 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   aus, Anzeige im anderen Fenster); Scintillas eigenes Kontextmenü ist durch
   ein eigenes ersetzt, dessen Befehle an das Hauptfenster gehen. Ctrl+C
   kopiert aus der Ansicht mit dem Fokus.
+- **Touch wie im Browser** (`CodeTouch.cpp`): Scintilla kennt nur die Maus,
+  Windows macht aus einem Finger Mausmeldungen, solange niemand die
+  `WM_POINTER`-Meldungen behandelt. Der Subclass des Editors
+  (`CodeWindow::OnPointer`) verbraucht sie für `PT_TOUCH`; Maus und Stift
+  gehen unverändert an Scintilla. Windows' eigener Press-and-hold-Kreis ist
+  mit `SetWindowFeedbackSetting` abgeschaltet.
+  - Ein Finger, der sich mehr als 10 px (96 DPI) bewegt, scrollt; beginnt die
+    Bewegung deutlich entlang einer Achse, bleibt die andere fest. Vertikal
+    scrollt Scintilla zeilenweise (`SCI_SETFIRSTVISIBLELINE`, mit Umbruch in
+    Bildschirmzeilen), der Bruchteil wird mitgeführt; seitlich pixelgenau
+    (`SCI_SETXOFFSET`, begrenzt auf die Scrollbreite). Beim Loslassen gleitet
+    der Text mit der geglätteten Geschwindigkeit weiter und bremst
+    exponentiell (Zeitkonstante 325 ms), ein neuer Touch hält ihn an.
+  - Tippen wird als Klick an Scintilla geschickt (Cursor, Faltungsrand); ein
+    zweites Tippen in der Nähe klickt an dieselbe Stelle, damit Scintilla
+    einen Doppelklick erkennt (Wort, Umschalten des Zeilenfilters).
+  - 500 ms Liegenbleiben markiert den Lauf gleicher Zeichenklasse unter dem
+    Finger (Wort, Satzzeichen oder Leerraum; `SCI_WORDSTARTPOSITION`), in den
+    Rändern die Zeile; Weiterziehen erweitert wortweise.
+  - Die Greifer (Linie von der Zeile zu einem Kreis darunter, in der
+    Akzentfarbe) zeichnet der Subclass nach Scintillas `WM_PAINT` über den
+    Text, geglättet per `AlphaBlend`; ihre Lage folgt `SCN_UPDATEUI`. Ziehen
+    an einem Greifer setzt dessen Ende (der Abstand des Fingers zur Zeile
+    bleibt), über das andere Ende hinaus tauschen sie; am Rand scrollt ein
+    Timer zeilenweise mit.
+  - Die Touch-Leiste ist ein Geschwister-Fenster über dem Editor (der dafür
+    `WS_CLIPSIBLINGS` hat), über der Markierung, sonst darunter; was nicht
+    passt, fällt weg und bleibt über **…** (das Kontextmenü) erreichbar. Sie
+    nimmt keinen Fokus (`MA_NOACTIVATE`) und verschwindet beim Scrollen.
+  - **Line**, **Sentence** und **Paragraph** (`CodeWindow::SelectLine`,
+    `SelectSentence`, `SelectParagraph`, auch im Kontextmenü): die berührten
+    Zeilen; der Satz bis zu „.“, „!“ oder „?“ vor Leerraum (also nicht in
+    `3.14` oder `a.b`) innerhalb des Absatzes; der Absatz zwischen
+    Leerzeilen (nur Leerraum). Jeweils ohne das letzte Zeilenende.
 - **Wrap** und **Format** wirken auch hier; die Schrift ist Consolas in der
   Größe der Systemschrift, gezeichnet mit DirectWrite.
 - Scintilla 5.5.2 und Lexilla 5.5.4 liegen als Quellcode unter `ThirdParty/`
@@ -378,6 +412,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
 | ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
 | CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt, bei pausierter Überwachung editierbar) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
+| CodeTouch.cpp | Touch-Bedienung von `CodeWindow`: Scrollen mit Nachlauf, Markieren per Liegenbleiben, Greifer, Touch-Leiste. |
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
 | FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |

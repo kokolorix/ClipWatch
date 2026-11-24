@@ -25,7 +25,12 @@
  * - a status bar below the text (SetStatusBar): the caret position, or where
  *   the selection starts and ends with the number of characters and lines it
  *   spans; on the right the tab width and the language. A click on the tab
- *   width offers the others (SetTabWidth).
+ *   width offers the others (SetTabWidth);
+ * - touch as in a browser (CodeTouch.cpp): a finger scrolls the text, with
+ *   inertia; a tap sets the caret; holding the finger still selects the word
+ *   under it, with two large grippers to adjust the selection and a bar above
+ *   it to copy, select all, the line, the sentence or the paragraph. Mouse
+ *   and pen work as before.
  *
  * The text is read only, unless the parent makes it editable (SetEditable;
  * MainWindow does while its monitoring is paused). Edits stay in the editor:
@@ -218,6 +223,22 @@ public:
      */
     bool SelectContent(bool expand);
 
+    /// @brief Selects the lines the selection touches, without the last line end.
+    void SelectLine();
+
+    /**
+     * @brief Selects the sentence(s) around the selection.
+     *
+     * A sentence ends with '.', '!' or '?' followed by white space (so
+     * @c 3.14 or @c a.b do not end one), or with its paragraph; the white
+     * space before it is left out.
+     */
+    void SelectSentence();
+
+    /// @brief Selects the paragraph(s) around the selection: the lines
+    ///        between blank lines (only white space), without the last line end.
+    void SelectParagraph();
+
     /// An XPath to the element or value at the caret, see XPathAtSelection.
     struct ElementPath
     {
@@ -357,6 +378,82 @@ private:
     void EndSplitterDrag();
     void HighlightBraces();
     void HighlightSelectedWord();
+
+    // --- Touch (CodeTouch.cpp) -------------------------------------------------
+
+    /// What the finger followed (m_touchPointer) is doing.
+    enum class TouchState : std::uint8_t
+    {
+        None,
+        Pending,         ///< Down, not moved yet: a tap, a pan or a long press.
+        Panning,         ///< Moved: scrolls the text.
+        Selecting,       ///< Held still, the word selected: moving extends by words.
+        DraggingHandle,  ///< On a gripper: moves that end of the selection.
+    };
+
+    /**
+     * @brief Handles a WM_POINTER message of the editor.
+     * @return @c true if consumed: touch, which Windows then does not turn
+     *         into mouse messages. Mouse and pen are left to Scintilla.
+     */
+    bool OnPointer(UINT message, WPARAM wParam, LPARAM lParam);
+    void OnLongPress();
+    void OnTouchTimer();
+    void OnTouchTap(POINT point);
+
+    /// @brief Scrolls by pixels, @p dx to the right, @p dy down.
+    /// @return Bit 0: the sideways scroll hit an end, bit 1: the vertical one.
+    unsigned PanBy(double dx, double dy);
+    void StopInertia();
+
+    /// @brief Long press drag: the selection by words from the pressed word to @p point.
+    void ExtendSelectionTo(POINT point);
+
+    /// @brief Gripper drag: the dragged end of the selection to @p point (the finger).
+    void DragHandleTo(POINT point);
+
+    /// @brief -1 if @p point is near the top edge, 1 near the bottom edge, else 0.
+    [[nodiscard]] int EdgeDirection(POINT point) const;
+
+    /// @brief Selecting near an edge: scrolls a line and moves the selection along;
+    ///        @return @c false once the finger left the edge.
+    bool AutoScroll();
+
+    /// @brief Width of the margins left of the text, in pixels.
+    [[nodiscard]] int TextLeft() const;
+
+    /// Timers of the code window for touch; 1 is the minimap's.
+    static constexpr UINT_PTR kLongPressTimer = 2;
+    static constexpr UINT_PTR kTouchTimer = 3;  ///< Inertia, or scrolling at the edge.
+
+    /// @brief Shows the grippers and the touch bar for the selection.
+    void EnterTouchSelection();
+
+    /// @brief Hides the grippers and the touch bar.
+    void ExitTouchSelection();
+
+    /// @brief After a selection change or scrolling: moves the grippers and the bar.
+    void UpdateTouchHandles();
+
+    /// @brief Where the gripper of @p position is, in editor client coordinates.
+    /// @return An empty rectangle if the position is not on screen.
+    [[nodiscard]] RECT HandleRect(sptr_t position) const;
+
+    /// @brief The gripper (0 start, 1 end) at @p point, or -1.
+    [[nodiscard]] int HandleAt(POINT point) const;
+
+    /// @brief Draws the grippers over what Scintilla painted.
+    void PaintTouchHandles() const;
+
+    /// @brief Turns Windows' own press-and-hold feedback off and creates the touch bar.
+    void InitTouch();
+    void ShowTouchBar();
+    void HideTouchBar();
+    void PlaceTouchBar();
+    void PaintTouchBar(HDC hdc) const;
+    [[nodiscard]] int TouchBarItemAt(POINT client) const;
+    void OnTouchBarCommand(UINT id);
+    static LRESULT CALLBACK TouchBarProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 
     void HideFind();
     void Search(bool selectMatch);
@@ -503,4 +600,31 @@ private:
     unsigned     m_foldableLevels = 0;   ///< See FoldableLevels.
     sptr_t       m_viewFirst = -1; ///< Editor lines shaded on the minimap.
     sptr_t       m_viewLast = -1;
+
+    // Touch, see CodeTouch.cpp; positions in editor client coordinates.
+    TouchState m_touch = TouchState::None;
+    UINT32     m_touchPointer = 0;     ///< The finger followed; others are ignored.
+    POINT      m_touchStart{};         ///< Where it came down.
+    POINT      m_touchLast{};          ///< Where it was at the last update.
+    double     m_touchTime = 0;        ///< Milliseconds (performance counter) of the last update or inertia step.
+    double     m_panLine = 0;          ///< First visible (display) line, with the fraction a pan moved.
+    double     m_panX = 0;             ///< Horizontal scroll position while panning.
+    int        m_panAxis = 0;          ///< 0 both, 1 sideways only, 2 vertical only.
+    double     m_velocityX = 0;        ///< Pixels per millisecond, for the inertia.
+    double     m_velocityY = 0;
+    bool       m_inertia = false;      ///< The text glides on after the finger left.
+    bool       m_autoScrolling = false;///< Selecting near the edge scrolls on a timer.
+    bool       m_touchSelection = false; ///< The grippers are shown.
+    sptr_t     m_touchFixed = 0;       ///< The end of the selection that stays while dragging.
+    sptr_t     m_wordStart = 0;        ///< The word the long press selected.
+    sptr_t     m_wordEnd = 0;
+    POINT      m_handleGrab{};         ///< Finger minus the gripped position's point.
+    POINT      m_lastTap{};            ///< Where the last tap clicked, for double taps.
+    double     m_lastTapTime = -1e9;   ///< When (see m_touchTime).
+    RECT       m_handleRects[2]{};     ///< The grippers as painted last.
+    HWND       m_touchBar = nullptr;   ///< Copy, select all, line, sentence, paragraph ...
+    std::vector<std::pair<UINT, std::wstring>> m_touchBarItems;  ///< Command and label, as shown.
+    std::vector<RECT> m_touchBarRects; ///< Their places, bar client coordinates.
+    int        m_touchBarPressed = -1; ///< Item under the pressed finger or button.
+    bool       m_touchBarArmed = false;///< Pressed and still over it.
 };
