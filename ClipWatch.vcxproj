@@ -293,6 +293,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="Base64.h">
       <DependentUpon>Base64.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="ClaudeApi.h">
+      <DependentUpon>ClaudeApi.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="Clipboard.h">
       <DependentUpon>Clipboard.cpp</DependentUpon>
     </ClInclude>
@@ -391,6 +394,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
       <DependentUpon>SyntaxHighlighter.cpp</DependentUpon>
     </ClInclude>
     <ClInclude Include="targetver.h" />
+    <ClInclude Include="TranslationWindow.h">
+      <DependentUpon>TranslationWindow.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="Version.h" />
     <ClInclude Include="WindowState.h">
       <DependentUpon>WindowState.cpp</DependentUpon>
@@ -404,6 +410,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Base64.cpp" />
+    <ClCompile Include="ClaudeApi.cpp" />
     <ClCompile Include="Clipboard.cpp" />
     <ClCompile Include="ClipboardImage.cpp" />
     <ClCompile Include="CodeStyles.cpp" />
@@ -434,6 +441,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="RtfPreview.cpp" />
     <ClCompile Include="Markdown.cpp" />
     <ClCompile Include="WebPreview.cpp" />
+    <ClCompile Include="TranslationWindow.cpp" />
     <ClCompile Include="WindowState.cpp" />
     <ClCompile Include="SyntaxHighlighter.cpp" />
     <ClCompile Include="XPathCompletion.cpp" />

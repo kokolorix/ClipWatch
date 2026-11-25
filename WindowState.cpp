@@ -466,6 +466,47 @@ bool SaveExplorerSettings(const ExplorerSettings& settings)
     return Json::SaveFile(path, root);
 }
 
+TranslationSettings LoadTranslationSettings()
+{
+    TranslationSettings settings;
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return settings;
+    }
+    const Json::ParseResult document = Json::ParseFile(path);
+    if (!document)
+    {
+        return settings;
+    }
+    if (const std::string language = document.value.GetString("translation.language", ""); !language.empty())
+    {
+        settings.language = WideFromUtf8(language);
+    }
+    if (const std::string model = document.value.GetString("translation.model", ""); !model.empty())
+    {
+        settings.model = WideFromUtf8(model);
+    }
+    ReadDock(document.value, "translation", settings.dock);
+    return settings;
+}
+
+bool SaveTranslationSettings(const TranslationSettings& settings)
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return false;
+    }
+    // Keep the window geometry, the view settings and anything else in the file.
+    Json::Value root = LoadRoot(path);
+    Json::Value& translation = root.Set("translation", Json::Value::Object{});
+    translation.Set("language", Utf8FromWide(settings.language));
+    translation.Set("model", Utf8FromWide(settings.model));
+    WriteDock(translation, settings.dock);
+    return Json::SaveFile(path, root);
+}
+
 XPathSettings LoadXPathSettings()
 {
     XPathSettings settings;

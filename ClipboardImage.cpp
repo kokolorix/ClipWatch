@@ -899,6 +899,53 @@ ClipboardImage ClipboardImage::Crop(const RECT& area) const
     return part;
 }
 
+ClipboardImage ClipboardImage::ScaledToFit(int maxEdge) const
+{
+    ClipboardImage scaled;
+    if (Empty() || maxEdge <= 0)
+    {
+        return scaled;
+    }
+    const int longer = std::max(m_size.cx, m_size.cy);
+    if (longer <= maxEdge)
+    {
+        return Crop(RECT{ 0, 0, m_size.cx, m_size.cy });
+    }
+    const int width = std::max(1, MulDiv(m_size.cx, maxEdge, longer));
+    const int height = std::max(1, MulDiv(m_size.cy, maxEdge, longer));
+
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateTopDownDib(width, height, bits);
+    if (bitmap == nullptr)
+    {
+        return scaled;
+    }
+    HDC sourceDc = CreateCompatibleDC(nullptr);
+    HDC targetDc = CreateCompatibleDC(nullptr);
+    if (sourceDc != nullptr && targetDc != nullptr)
+    {
+        HGDIOBJ previousSource = SelectObject(sourceDc, m_bitmap);
+        HGDIOBJ previousTarget = SelectObject(targetDc, bitmap);
+        // HALFTONE averages the pixels, so small print stays readable.
+        SetStretchBltMode(targetDc, HALFTONE);
+        SetBrushOrgEx(targetDc, 0, 0, nullptr);
+        StretchBlt(targetDc, 0, 0, width, height, sourceDc, 0, 0, m_size.cx, m_size.cy, SRCCOPY);
+        SelectObject(targetDc, previousTarget);
+        SelectObject(sourceDc, previousSource);
+    }
+    if (sourceDc != nullptr)
+    {
+        DeleteDC(sourceDc);
+    }
+    if (targetDc != nullptr)
+    {
+        DeleteDC(targetDc);
+    }
+    scaled.m_bitmap = bitmap;
+    scaled.m_size = { width, height };
+    return scaled;
+}
+
 ClipboardImage ClipboardImage::Rotated(int quarterTurns) const
 {
     ClipboardImage turned;

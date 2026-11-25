@@ -98,6 +98,12 @@
  * (ShowExplorerSelection), which pauses the window; entries of archives are
  * extracted first. View > Explorer placement moves it.
  *
+ * Edit > Translate with Claude (Ctrl+Shift+T, also in the context menu of
+ * the text) sends the selection, or the whole text, to the Claude API and
+ * shows the translation in a TranslationWindow, docked on the right at
+ * first; the two scroll together line by line. Edit > Claude settings
+ * takes the API key (kept in the Windows Credential Manager) and the model.
+ *
  * View > Docks switches the edges off and on (Ctrl+B left, Ctrl+J bottom,
  * Ctrl+Alt+B right; also the last buttons of the toolbar), as the side bar
  * and panel of Visual Studio Code; their tools stay open. Which edges are
@@ -118,11 +124,13 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 class CodeWindow;
@@ -215,6 +223,7 @@ private:
     {
         kToolFilter = 1,    ///< The XPath filter.
         kToolExplorer = 2,  ///< The explorer.
+        kToolTranslation = 3,  ///< The translation with Claude.
     };
 
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -290,6 +299,39 @@ private:
 
     /// @brief Ctrl+Shift+E: opens the explorer, focuses it, or closes it if it has the focus.
     void ToggleExplorer();
+
+    /// @brief Opens the translation in its DockPane, or activates it.
+    void OpenTranslation();
+
+    /// @brief Closes the translation, keeping where it was.
+    void CloseTranslation();
+
+    /**
+     * @brief Edit > Translate with Claude (Ctrl+Shift+T): the selection, or else the whole text, into the
+     *        kept language, shown in the translation pane, which opens if needed.
+     */
+    void TranslateText();
+
+    /**
+     * @brief New clipboard text or a new copied image while monitoring and the translation is open:
+     *        it is translated anew, at once if this window is in the foreground, otherwise when it is activated.
+     *
+     * Only the latest text or image is translated, and only once, so a window
+     * in the background or in the tray costs nothing.
+     */
+    void QueueAutoTranslation();
+
+    /// @brief @c true if the text pane or the copied image is not the one translated last.
+    [[nodiscard]] bool AutoTranslationDue() const;
+
+    /// @brief Translates the text QueueAutoTranslation left for later, if this window is in the foreground now.
+    void TryAutoTranslation();
+
+    /// @brief Tells the translation, if open, what the text pane shows now, see TranslationWindow::SetMainText.
+    void UpdateTranslationSource();
+
+    /// @brief The text pane is on the screen: the CodeWindow, not the web page.
+    [[nodiscard]] bool CodePaneShown() const noexcept { return m_code != nullptr && m_codeShown && !m_previewShown; }
 
     /**
      * @brief View > Docks: switches an edge with its tools off or on, as the side bar toggles of Visual Studio Code do.
@@ -416,6 +458,11 @@ private:
     DockManager     m_docks;                     ///< The panes of the filter and the explorer.
     HWND            m_filterWindow = nullptr;    ///< The XPath filter of this window; @c nullptr if closed.
     HWND            m_explorerWindow = nullptr;  ///< The explorer of this window; @c nullptr if closed.
+    HWND            m_translationWindow = nullptr;  ///< The translation of this window; @c nullptr if closed.
+    bool            m_translationPending = false;  ///< New clipboard text waits for the window to come to the foreground.
+    DWORD           m_imageSequence = 0;         ///< GetClipboardSequenceNumber when the shown clipboard image was read; 0: none.
+    DWORD           m_translatedImageSequence = 0;  ///< m_imageSequence of the image translated last.
+    double          m_syncedTop = -1;            ///< TopLine of the code view as the translation set it; its scroll notice is ignored.
     HWND            m_lastFocus = nullptr;       ///< In a docked tool when the window was deactivated.
     std::shared_ptr<ExplorerReveal> m_pendingReveal;  ///< Selected once the inspection of the explorer's choice is in.
     bool            m_codeShown = false;         ///< The CodeWindow shows a block.
