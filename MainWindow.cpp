@@ -1944,7 +1944,7 @@ void MainWindow::TranslateText()
     ClipboardImage imagePart = m_content != nullptr ? m_content->SelectedImage() : ClipboardImage();
     const ClipboardImage* image = nullptr;
     // A selection the translation made (the lines matching its own) is not one to translate.
-    if (CodePaneShown() && m_code->HasSelection() && m_code->SelectionPositions() != m_syncedSelection)
+    if (CodePaneShown() && m_code->HasSelection() && !m_code->SelectionPlaced())
     {
         text = m_code->SelectedText();
         firstLine = m_code->SelectionStartLine();
@@ -4594,12 +4594,8 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             translation != nullptr && CodePaneShown())
         {
             UpdateTranslationSource();
-            if (const auto positions = m_code->SelectionPositions(); positions != m_syncedSelection)
-            {
-                m_syncedSelection = { -1, -1 };
-                const auto [first, last] = m_code->SelectedLines();
-                translation->FollowSourceSelection(first, last, !m_code->HasSelection());
-            }
+            const auto [first, last] = m_code->SelectedLines();
+            translation->FollowSourceSelection(first, last, !m_code->HasSelection());
         }
         return 0;
 
@@ -4613,8 +4609,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             bool caretOnly = true;
             if (translation->SourceSelection(first, last, caretOnly))
             {
-                m_code->SelectLines(first, last, caretOnly);
-                m_syncedSelection = m_code->SelectionPositions();
+                m_code->SelectLines(first, last, caretOnly);  // CodeWindow does not report it back
             }
         }
         return 0;

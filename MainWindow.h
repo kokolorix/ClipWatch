@@ -463,7 +463,6 @@ private:
     DWORD           m_imageSequence = 0;         ///< GetClipboardSequenceNumber when the shown clipboard image was read; 0: none.
     DWORD           m_translatedImageSequence = 0;  ///< m_imageSequence of the image translated last.
     double          m_syncedTop = -1;            ///< TopLine of the code view as the translation set it; its scroll notice is ignored.
-    std::pair<std::intptr_t, std::intptr_t> m_syncedSelection{ -1, -1 };  ///< Selection the translation set; its notice is ignored.
     HWND            m_lastFocus = nullptr;       ///< In a docked tool when the window was deactivated.
     std::shared_ptr<ExplorerReveal> m_pendingReveal;  ///< Selected once the inspection of the explorer's choice is in.
     bool            m_codeShown = false;         ///< The CodeWindow shows a block.

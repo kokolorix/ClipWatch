@@ -589,6 +589,10 @@ void TranslationWindow::OnEvent(unsigned generation, const ClaudeTranslationEven
         {
             status += L" " + event.text;
         }
+        else if (m_sourceVersion != 0 && !m_sourceShown)
+        {
+            status += L" The window shows another text now; Translate translates it.";
+        }
         else if (Synchronized() && m_code->LineCount() != m_textLines)
         {
             status += L" The lines do not match exactly; scrolling follows proportionally.";
@@ -626,7 +630,6 @@ void TranslationWindow::Refresh()
     }
     m_dirty = false;
     m_code->SetContent(m_translation, Language::None, {});
-    m_setSelection = m_code->SelectionPositions();  // the caret SetContent placed is not the user's
     if (Synchronized())
     {
         FollowSource(m_sourceTop);
@@ -648,6 +651,8 @@ void TranslationWindow::SetMainVersion(unsigned version)
         return;
     }
     m_sourceShown = shown;
+    LOG_DETAILED_MESSAGE(Debug, shown ? L"Translation follows the text again" : L"Translation no longer follows the text",
+                         L"text version " + std::to_wstring(version) + L", translated " + std::to_wstring(m_sourceVersion));
     if (m_running || !HasSource())
     {
         return;
@@ -680,8 +685,7 @@ void TranslationWindow::FollowSourceSelection(std::size_t first, std::size_t las
     {
         return;
     }
-    m_code->SelectLines(from, to, caretOnly);
-    m_setSelection = m_code->SelectionPositions();
+    m_code->SelectLines(from, to, caretOnly);  // CodeWindow does not report it back
 }
 
 bool TranslationWindow::SourceSelection(std::size_t& first, std::size_t& last, bool& caretOnly) const
@@ -968,9 +972,8 @@ LRESULT TranslationWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_CODE_SELECTION_MOVED:
         // Selected by the user (not by FollowSourceSelection): the main window selects the matching lines.
-        if (m_code != nullptr && Synchronized() && !m_running && m_code->SelectionPositions() != m_setSelection)
+        if (m_code != nullptr && Synchronized() && !m_running)
         {
-            m_setSelection = { -1, -1 };
             SendMessageW(m_main, WM_TRANSLATION_SELECTED, 0, 0);
         }
         return 0;

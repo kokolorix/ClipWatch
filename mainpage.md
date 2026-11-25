@@ -977,15 +977,20 @@ T -> T : alle 120 ms SetContent + FollowSource
   dem Ende um mehr als eine ab, wird anteilig umgerechnet.
   Ob das Hauptfenster noch denselben Text zeigt, sagt
   `CodeWindow::ContentVersion` (zählt bei jedem neuen Text und jeder
-  Bearbeitung hoch); `SetMainVersion` wird vor jedem Abgleich aufgerufen.
+  Bearbeitung hoch, nicht aber, wenn derselbe Text nur eine andere Sprache
+  oder Einfärbung bekommt); `SetMainVersion` wird vor jedem Abgleich aufgerufen.
   Die Übersetzung übernimmt *Word wrap* des Hauptfensters.
 - **Synchrone Auswahl:** `CodeWindow` meldet jede Bewegung von Auswahl
-  oder Schreibmarke mit `WM_CODE_SELECTION_MOVED`. `SelectedLines` liefert
+  oder Schreibmarke mit `WM_CODE_SELECTION_MOVED`, außer an die Stelle, an
+  die `SelectLines` oder `SetContent` sie gesetzt hat
+  (`SelectionPlaced`). Ein Klick oder eine Taste in der Ansicht hebt das
+  auf, die Auswahl des Benutzers zählt also immer. `SelectedLines` liefert
   die Zeilen, `SelectLines` markiert ganze Zeilen per `SCI_SETSELECTION`
   (ohne zu scrollen). Hauptfenster → `FollowSourceSelection`, Übersetzung →
-  `WM_TRANSLATION_SELECTED` und `SourceSelection`; wie beim Scrollen merkt
-  sich jede Seite die selbst gesetzte Auswahl (`m_setSelection`,
-  `m_syncedSelection`). Eine so gesetzte Auswahl im Hauptfenster zählt für
+  `WM_TRANSLATION_SELECTED` und `SourceSelection`. Scintilla meldet die
+  Auswahl erst beim Zeichnen; ein gemerkter Vergleichswert auf jeder Seite
+  veraltete dabei und schluckte später Klicks, deshalb entscheidet das nun
+  `CodeWindow` selbst. Eine so gesetzte Auswahl im Hauptfenster zählt für
   *Translate* nicht als Auswahl.
 - **Automatisch neu übersetzen:** `RefreshFromClipboard` ruft
   `QueueAutoTranslation`: bei aktiver Überwachung, offener Übersetzung und

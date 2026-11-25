@@ -216,7 +216,6 @@ private:
     unsigned     m_sourceVersion = 0;  ///< ContentVersion of the main window's text it was taken from; 0: not together.
     bool         m_sourceShown = false;  ///< The main window still shows that text.
     std::wstring m_doneStatus;      ///< The status line of the finished translation, shown again when the text is back.
-    std::pair<sptr_t, sptr_t> m_setSelection{ -1, -1 };  ///< Selection as FollowSourceSelection set it; its notice is not the user's.
     std::size_t  m_firstLine = 0;   ///< Line of the main window's text m_text starts in.
     std::size_t  m_textLines = 1;   ///< Lines of m_text.
     std::wstring m_translation;     ///< As far as it came.

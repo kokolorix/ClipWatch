@@ -472,7 +472,11 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
         return;
     }
     const bool resetScroll = text != m_text;
-    ++m_contentVersion;
+    // Another text, or the edits replaced: the same text with another language is still the same lines.
+    if (text != m_text || m_edited)
+    {
+        ++m_contentVersion;
+    }
 
     const sptr_t firstLine = m_editor(SCI_GETFIRSTVISIBLELINE);
     const std::string utf8 = ToUtf8(text);
@@ -535,6 +539,7 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
     {
         UpdateGoToStatus();  // the number of lines changed
     }
+    m_placedSelection = SelectionPositions();  // the caret at the start is not the user's
     NotifySelection();
     UpdateStatusBar();
 }
@@ -2297,7 +2302,8 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         {
             SendMessageW(GetParent(m_hwnd), WM_CODE_SCROLLED, 0, 0);
         }
-        if ((notification.updated & SC_UPDATE_SELECTION) != 0)
+        // Scintilla reports it when it paints, maybe long after SelectLines; the place it put is not news.
+        if ((notification.updated & SC_UPDATE_SELECTION) != 0 && !SelectionPlaced())
         {
             SendMessageW(GetParent(m_hwnd), WM_CODE_SELECTION_MOVED, 0, 0);
         }
@@ -2379,6 +2385,12 @@ void CodeWindow::SelectLines(std::size_t first, std::size_t last, bool caretOnly
     const sptr_t end = caretOnly ? start : m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(to));
     // SETSELECTION does not scroll the caret into view: the scrolling follows the other view on its own.
     m_editor(SCI_SETSELECTION, static_cast<uptr_t>(end), start);
+    m_placedSelection = SelectionPositions();
+}
+
+bool CodeWindow::SelectionPlaced() const
+{
+    return SelectionPositions() == m_placedSelection;
 }
 
 std::size_t CodeWindow::LineCount() const
@@ -3198,6 +3210,7 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     switch (message)
     {
     case WM_KEYDOWN:
+        window->m_placedSelection = { -1, -1 };  // what the keys select is the user's
         // Typing ends the touch selection; Ctrl+C and the like keep it.
         if (wParam != VK_SHIFT && wParam != VK_CONTROL && wParam != VK_MENU && GetKeyState(VK_CONTROL) >= 0)
         {
@@ -3215,6 +3228,10 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     case WM_POINTERUPDATE:
     case WM_POINTERUP:
     case WM_POINTERCAPTURECHANGED:
+        if (message == WM_POINTERDOWN)
+        {
+            window->m_placedSelection = { -1, -1 };  // a tap or the grippers: the user's
+        }
         if (window->OnPointer(message, wParam, lParam))
         {
             return 0;
@@ -3224,7 +3241,8 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
-        // The mouse, or the click a tap makes.
+        // The mouse, or the click a tap makes; what it selects is the user's.
+        window->m_placedSelection = { -1, -1 };
         window->StopInertia();
         window->ExitTouchSelection();
         break;

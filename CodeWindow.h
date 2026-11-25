@@ -78,8 +78,9 @@ constexpr UINT WM_CODE_MINIMAP_WIDTH_CHANGED = WM_APP + 25;
 constexpr UINT WM_CODE_SCROLLED = WM_APP + 26;
 
 /// Sent to the parent when the selection or the caret moved, by the user or
-/// by the program; see CodeWindow::SelectedLines. The translation and its
-/// source select the matching lines with it.
+/// by the program, but not to the place SelectLines or SetContent put it
+/// (CodeWindow::SelectionPlaced); see CodeWindow::SelectedLines. The
+/// translation and its source select the matching lines with it.
 constexpr UINT WM_CODE_SELECTION_MOVED = WM_APP + 27;
 
 /**
@@ -223,7 +224,16 @@ public:
      */
     void SelectLines(std::size_t first, std::size_t last, bool caretOnly);
 
-    /// @brief Changes with each new text and each edit: whether the text is still the one it was.
+    /**
+     * @brief @c true while the selection is still where SelectLines or SetContent put it.
+     *
+     * A click or a key in the view ends that, even if it leaves the selection
+     * where it was, so the user's selection always counts as the user's.
+     */
+    [[nodiscard]] bool SelectionPlaced() const;
+
+    /// @brief Changes with each new text and each edit, not with a new language or styling of the same
+    ///        text: whether the text is still the one it was.
     [[nodiscard]] unsigned ContentVersion() const noexcept { return m_contentVersion; }
 
     [[nodiscard]] bool HasSelection() const;
@@ -628,6 +638,7 @@ private:
     bool  m_xpathCommand = false;  ///< See SetXPathCommand.
     bool  m_translateCommand = false;  ///< See SetTranslateCommand.
     unsigned m_contentVersion = 1; ///< See ContentVersion.
+    std::pair<sptr_t, sptr_t> m_placedSelection{ -1, -1 };  ///< Anchor and caret as SelectLines or SetContent put them.
 
     int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
     std::wstring m_statusPosition;     ///< Left: caret or selection.
