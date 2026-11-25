@@ -511,6 +511,7 @@ private:
     bool            m_touch = false;             ///< This window shows the touch layout.
     std::vector<int> m_overflow;                 ///< Toolbar commands FitToolbar hid; they are in "More".
     bool            m_docksFolded = false;       ///< FitToolbar showed Panels instead of the three edge buttons.
+    int             m_fittedWidth = -1;          ///< Client width FitToolbar fitted the toolbar to; -1: fit anew.
     HWND            m_settingsPage = nullptr;    ///< The SettingsPage, if open.
     HWND            m_toolbar = nullptr;
     HWND            m_contentWindow = nullptr;

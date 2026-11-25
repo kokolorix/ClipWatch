@@ -1594,6 +1594,7 @@ void MainWindow::CreateToolbar()
         SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
         m_overflow.clear();
         m_docksFolded = false;
+        m_fittedWidth = -1;
         ApplyToolbarLabels();
         return;
     }
@@ -1883,6 +1884,12 @@ void MainWindow::FitToolbar()
     RECT client{};
     GetClientRect(m_hwnd, &client);
     const int room = client.right - client.left;
+    // Only when the width changed: a splitter calls this on every step.
+    if (room == m_fittedWidth)
+    {
+        return;
+    }
+    m_fittedWidth = room;
     static constexpr int kDockCommands[] = { IDM_DOCK_SHOW_LEFT, IDM_DOCK_SHOW_BOTTOM, IDM_DOCK_SHOW_RIGHT };
 
     auto hide = [this](int command, bool hidden)
@@ -2854,7 +2861,12 @@ void MainWindow::SyncCommandState()
             if (hidden == m_previewShown)
             {
                 SendMessageW(m_toolbar, TB_HIDEBUTTON, command, MAKELPARAM(m_previewShown ? FALSE : TRUE, 0));
+                m_fittedWidth = -1;  // the touch toolbar needs another fit
             }
+        }
+        if (m_touch && m_fittedWidth < 0)
+        {
+            FitToolbar();
         }
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_WEB_BACK, MAKELPARAM(canGoBack ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_WEB_FORWARD, MAKELPARAM(canGoForward ? TRUE : FALSE, 0));
