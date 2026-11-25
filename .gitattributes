@@ -61,3 +61,10 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+###############################################################################
+# Resource scripts are UTF-16LE with BOM and CRLF (Visual Studio resource
+# editor). Git keeps them as UTF-8 in the repository so diffs and merges work
+# as text; the working tree gets UTF-16LE with BOM again.
+###############################################################################
+*.rc     text working-tree-encoding=UTF-16LE-BOM eol=crlf
