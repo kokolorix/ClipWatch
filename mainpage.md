@@ -953,7 +953,10 @@ T -> T : alle 120 ms SetContent + FollowSource
   `claude-opus-5-5`), `output_config.effort` `low`, `max_tokens` 64 000,
   gestreamt; bei Modellen, die es kennen, `fallbacks: "default"` mit der
   Beta `server-side-fallback-2026-07-01`. Der System-Prompt verlangt nur
-  die Übersetzung und **dieselbe Zeilenstruktur**; der Text steht zwischen
+  zuerst eine Zeile `@@source: <Sprache>@@` mit der erkannten Ausgangssprache
+  (englisch), die `TakeText` abtrennt und als
+  `ClaudeTranslationEvent::Source` meldet, danach nur die Übersetzung mit
+  **derselben Zeilenstruktur**; der Text steht zwischen
   `<text>`-Tags und gilt als Daten, nicht als Anweisung.
 - **Streaming:** `WinHttpReadData` liefert Stücke; Events enden mit einer
   Leerzeile, ihre `data:`-Zeilen sind JSON (`Json::Parse`). `text_delta`

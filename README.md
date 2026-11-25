@@ -281,7 +281,9 @@ installer. You run one EXE.
   translates the same text again. **Translate** translates what is selected
   now, **Stop** ends a running translation.
 - The translation **streams in** while Claude writes; the window stays
-  usable. Ctrl+C copies the selected translation, or all of it.
+  usable. The status line names the language Claude found the text to be
+  in ("from Ukrainian into Deutsch"). Ctrl+C copies the selected
+  translation, or all of it.
 - **API key:** needs a key from the
   [Anthropic Console](https://console.anthropic.com/settings/keys), billed
   by use, separately from a claude.ai subscription. **Edit → Claude

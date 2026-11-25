@@ -481,6 +481,7 @@ void TranslationWindow::Start()
     m_dirty = false;
     m_translation.clear();
     m_targetLanguage = s_settings.language;
+    m_sourceLanguage.clear();
     m_started = GetTickCount64();
     m_setTop = -1;
     m_code->Clear();
@@ -514,6 +515,11 @@ void TranslationWindow::OnEvent(unsigned generation, const ClaudeTranslationEven
     }
     switch (event.kind)
     {
+    case ClaudeTranslationEvent::Kind::Source:
+        m_sourceLanguage = event.text;
+        SetStatus(L"Translating " + m_what + L" from " + m_sourceLanguage + L" into " + m_targetLanguage + L"...", false);
+        break;
+
     case ClaudeTranslationEvent::Kind::Text:
         // The prompt puts the text on a line of its own after <text>; a first line break is not the text's.
         if (m_translation.empty() && !event.text.empty() && (event.text.front() == L'\n') &&
@@ -547,7 +553,9 @@ void TranslationWindow::OnEvent(unsigned generation, const ClaudeTranslationEven
         const double seconds = static_cast<double>(GetTickCount64() - m_started) / 1000.0;
         wchar_t time[32]{};
         swprintf_s(time, L"%.1f s", seconds);
-        std::wstring status = L"Translated " + m_what + L" into " + m_targetLanguage + L" in " + time + L".";
+        std::wstring status = L"Translated " + m_what +
+                              (m_sourceLanguage.empty() ? std::wstring() : L" from " + m_sourceLanguage) + L" into " +
+                              m_targetLanguage + L" in " + time + L".";
         if (!event.text.empty())
         {
             status += L" " + event.text;

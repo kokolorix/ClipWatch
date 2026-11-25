@@ -304,7 +304,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   eine Änderung übersetzt denselben Text neu. **Translate** übersetzt, was
   jetzt ausgewählt ist, **Stop** bricht eine laufende Übersetzung ab.
 - Die Übersetzung **erscheint laufend**, während Claude schreibt; das
-  Fenster bleibt bedienbar. Ctrl+C kopiert die markierte Übersetzung, ohne
+  Fenster bleibt bedienbar. Die Statuszeile nennt die Sprache, die Claude
+  im Text erkannt hat („from Ukrainian into Deutsch“). Ctrl+C kopiert die markierte Übersetzung, ohne
   Auswahl die ganze.
 - **API-Key:** nötig ist ein Key aus der
   [Anthropic Console](https://console.anthropic.com/settings/keys), nach

@@ -84,7 +84,9 @@ namespace
     {
         return "You are a translator built into a clipboard viewer. The user's message holds a text between "
                "<text> and </text>. Translate it into " + ToUtf8(language) + ".\n\n"
-               "Reply with the translation only: no preface, no notes, no tags, no quotes around it.\n\n"
+               "Start your reply with one line naming the language the text is written in, in English, exactly "
+               "in this form: \"@@source: Ukrainian@@\" (several languages: \"@@source: Russian, English@@\"). "
+               "After that line comes the translation only: no preface, no notes, no tags, no quotes around it.\n\n"
                "The translation is shown beside the original and scrolls with it line by line, so keep the "
                "line structure: exactly as many lines as the text has, each line translating the line at the "
                "same position, empty lines staying empty, indentation, list markers and table separators kept. "
@@ -216,6 +218,10 @@ namespace
                     Post(ClaudeTranslationEvent::Kind::Error, error);
                 }
                 return;
+            }
+            if (!m_headerDone && !m_header.empty())
+            {
+                Post(ClaudeTranslationEvent::Kind::Text, FromUtf8(m_header));  // a one-line answer without header
             }
             Post(ClaudeTranslationEvent::Kind::Done, m_note);
         }
@@ -411,7 +417,7 @@ namespace
                 {
                     if (const std::string text = value.GetString("delta.text", ""); !text.empty())
                     {
-                        Post(ClaudeTranslationEvent::Kind::Text, FromUtf8(text));
+                        TakeText(text);
                     }
                 }
             }
@@ -449,6 +455,49 @@ namespace
             return true;
         }
 
+        /// @brief A piece of the answer: the first line names the source language, the rest is the translation.
+        void TakeText(const std::string& text)
+        {
+            if (m_headerDone)
+            {
+                Post(ClaudeTranslationEvent::Kind::Text, FromUtf8(text));
+                return;
+            }
+            m_header += text;
+            const std::size_t end = m_header.find('\n');
+            if (end == std::string::npos && m_header.size() < 200)
+            {
+                return;  // the line is not complete yet
+            }
+            m_headerDone = true;
+            std::string_view line(m_header.data(), end == std::string::npos ? m_header.size() : end);
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+            {
+                line.remove_suffix(1);
+            }
+            constexpr std::string_view open = "@@source:";
+            constexpr std::string_view close = "@@";
+            if (line.starts_with(open) && line.size() > open.size() + close.size() && line.ends_with(close))
+            {
+                std::string_view language = line.substr(open.size(), line.size() - open.size() - close.size());
+                while (!language.empty() && language.front() == ' ')
+                {
+                    language.remove_prefix(1);
+                }
+                Post(ClaudeTranslationEvent::Kind::Source, FromUtf8(language));
+                if (end != std::string::npos && end + 1 < m_header.size())
+                {
+                    Post(ClaudeTranslationEvent::Kind::Text, FromUtf8(m_header.substr(end + 1)));
+                }
+            }
+            else
+            {
+                // No header after all: all of it is translation.
+                Post(ClaudeTranslationEvent::Kind::Text, FromUtf8(m_header));
+            }
+            m_header.clear();
+        }
+
         void Post(ClaudeTranslationEvent::Kind kind, std::wstring text)
         {
             if (m_stop.stop_requested())
@@ -466,6 +515,8 @@ namespace
         unsigned m_generation = 0;
         std::stop_token m_stop;
         std::wstring m_note;     ///< Said with Done.
+        std::string m_header;    ///< The first line of the answer while it comes in.
+        bool m_headerDone = false;  ///< The first line was taken.
         bool m_stopped = false;  ///< message_stop arrived: the answer is complete.
     };
 

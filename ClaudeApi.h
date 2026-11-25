@@ -34,6 +34,7 @@ struct ClaudeTranslationEvent
         Text,   ///< The next piece of the translation, in @c text.
         Done,   ///< Finished; @c text is empty, or says why the text is incomplete (length limit).
         Error,  ///< Failed; @c text says why. Nothing follows.
+        Source, ///< The language Claude found the text to be in, in English, e.g. "Ukrainian"; comes before the text.
     };
     Kind kind = Kind::Text;
     std::wstring text;

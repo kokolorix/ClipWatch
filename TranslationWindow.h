@@ -201,6 +201,7 @@ private:
     std::size_t  m_textLines = 1;   ///< Lines of m_text.
     std::wstring m_translation;     ///< As far as it came.
     std::wstring m_targetLanguage;  ///< The language of m_translation.
+    std::wstring m_sourceLanguage;  ///< The language Claude found the text to be in; empty until it said.
     bool         m_running = false;
     bool         m_dirty = false;   ///< m_translation has text the view does not show yet.
     bool         m_statusError = false;
