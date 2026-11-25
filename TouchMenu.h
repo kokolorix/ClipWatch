@@ -9,7 +9,8 @@
  *
  * - the panel (ShowPanel) slides in from the left over the window, as the
  *   navigation pane of the Windows calculator: the menus of the menu bar as
- *   rows with an icon, a fixed item (Settings) at the bottom. A row with a
+ *   rows with an icon, fixed items (Settings, Exit) at the bottom, always in
+ *   reach however long a menu is. A row with a
  *   submenu opens it in place, its header leads back; a tap on the header's
  *   menu button closes the panel;
  * - a flyout (ShowFlyout, TrackPopup) opens below or above a button or at
@@ -47,9 +48,14 @@ namespace TouchMenu
     {
         std::wstring          title;          ///< Beside the menu button in the header, e.g. "ClipWatch".
         std::vector<wchar_t>  glyphs;         ///< Icon of each menu of the menu bar, in their order; 0 for none.
-        UINT                  footerCommand = 0;  ///< Command of the fixed row at the bottom; 0 for none.
-        std::wstring          footerText;     ///< Its text, e.g. "Settings".
-        wchar_t               footerGlyph = 0;  ///< Its icon.
+        /// @brief A row fixed at the bottom, below the menus, e.g. Settings or Exit.
+        struct FixedRow
+        {
+            UINT         command = 0;
+            std::wstring text;
+            wchar_t      glyph = 0;
+        };
+        std::vector<FixedRow> footer;         ///< The fixed rows, top to bottom; they never scroll away.
         RECT                  anchor{};       ///< The button that opened the panel, screen coordinates; see ClosedOnAnchor.
     };
 

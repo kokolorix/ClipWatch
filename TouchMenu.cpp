@@ -94,7 +94,12 @@ namespace
         [[nodiscard]] int Px(int value) const noexcept { return TouchUi::Scale(value, m_dpi); }
         [[nodiscard]] int RowHeight() const noexcept { return Px(m_panel ? kPanelRowHeight : kFlyoutRowHeight); }
         [[nodiscard]] bool HasHeader() const noexcept { return m_panel || m_levels.size() > 1; }
-        [[nodiscard]] bool HasFooter() const noexcept { return m_panel && m_options.footerCommand != 0; }
+        [[nodiscard]] bool HasFooter() const noexcept { return m_panel && !m_options.footer.empty(); }
+        /// @brief Height of the fixed rows with the line above them; 0 without.
+        [[nodiscard]] int FooterHeight() const noexcept
+        {
+            return HasFooter() ? static_cast<int>(m_options.footer.size()) * RowHeight() + Px(kSeparatorHeight) : 0;
+        }
         [[nodiscard]] RECT ScrollArea() const noexcept;
         [[nodiscard]] RECT RowRect(int index) const noexcept;  ///< Client coordinates.
         [[nodiscard]] int RowAt(POINT client) const noexcept;
@@ -338,12 +343,15 @@ namespace
 
         if (HasFooter())
         {
-            Row footer;
-            footer.kind = Row::Kind::Footer;
-            footer.id = m_options.footerCommand;
-            footer.label = m_options.footerText;
-            footer.glyph = m_options.footerGlyph;
-            m_rows.push_back(std::move(footer));
+            for (const TouchMenu::PanelOptions::FixedRow& fixed : m_options.footer)
+            {
+                Row footer;
+                footer.kind = Row::Kind::Footer;
+                footer.id = fixed.command;
+                footer.label = fixed.text;
+                footer.glyph = fixed.glyph;
+                m_rows.push_back(std::move(footer));
+            }
         }
 
         m_leftColumn = std::any_of(m_rows.begin(), m_rows.end(), [](const Row& r)
@@ -367,7 +375,7 @@ namespace
     void Popup::Place()
     {
         const int header = HasHeader() ? Px(kHeaderHeight) : 0;
-        const int footer = HasFooter() ? RowHeight() + Px(kSeparatorHeight) : 0;
+        const int footer = FooterHeight();
         RECT bounds{};
 
         if (m_panel)
@@ -421,6 +429,7 @@ namespace
         // Header and footer stay; the rows between them scroll.
         RECT client{};
         GetClientRect(m_hwnd, &client);
+        int footerTop = client.bottom - Px(kPadding) - (HasFooter() ? static_cast<int>(m_options.footer.size()) * RowHeight() : 0);
         for (Row& row : m_rows)
         {
             if (row.kind == Row::Kind::Header)
@@ -429,7 +438,8 @@ namespace
             }
             else if (row.kind == Row::Kind::Footer)
             {
-                row.rect = RECT{ 0, client.bottom - RowHeight() - Px(kPadding), client.right, client.bottom - Px(kPadding) };
+                row.rect = RECT{ 0, footerTop, client.right, footerTop + RowHeight() };
+                footerTop += RowHeight();
             }
         }
         SetScroll(Scroll());
@@ -442,7 +452,7 @@ namespace
         GetClientRect(m_hwnd, &client);
         RECT area = client;
         area.top = (HasHeader() ? Px(kHeaderHeight) : 0) + (m_panel ? 0 : Px(kPadding));
-        area.bottom = client.bottom - (HasFooter() ? RowHeight() + Px(kSeparatorHeight) + Px(kPadding) : Px(kPadding));
+        area.bottom = client.bottom - FooterHeight() - Px(kPadding);
         area.bottom = std::max(area.top, area.bottom);
         return area;
     }
@@ -639,6 +649,7 @@ namespace
 
         HPEN line = CreatePen(PS_SOLID, 1, colours.shadow);
         HGDIOBJ previousPen = SelectObject(memory, line);
+        bool firstFooter = true;
         for (int i = 0; i < static_cast<int>(m_rows.size()); ++i)
         {
             const Row& row = m_rows[static_cast<std::size_t>(i)];
@@ -646,9 +657,9 @@ namespace
             {
                 PaintRow(memory, row, RowRect(i), i);
             }
-            if (row.kind == Row::Kind::Footer)
+            if (row.kind == Row::Kind::Footer && std::exchange(firstFooter, false))
             {
-                // A line above the fixed row, as in the calculator's pane.
+                // A line above the fixed rows, as in the calculator's pane.
                 const int y = row.rect.top - Px(kSeparatorHeight) / 2;
                 MoveToEx(memory, 0, y, nullptr);
                 LineTo(memory, client.right, y);

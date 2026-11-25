@@ -1979,9 +1979,8 @@ void MainWindow::ShowMenuPanel()
     TouchMenu::PanelOptions options;
     options.title = L"ClipWatch";
     options.glyphs = { Document, Edit, View, Code, Help };  // File, Edit, View, Language, Help
-    options.footerCommand = IDM_SETTINGS;
-    options.footerText = L"Settings";
-    options.footerGlyph = Settings;
+    // Fixed at the bottom: within reach however long the File menu is, which ends with Exit.
+    options.footer = { { IDM_SETTINGS, L"Settings", Settings }, { IDM_EXIT, L"Exit", PowerButton } };
     options.anchor = anchor;
 
     const HWND hwnd = m_hwnd;

@@ -43,6 +43,7 @@ namespace TouchUi
         constexpr wchar_t Help         = L'\xE897';
         constexpr wchar_t Document     = L'\xE8A5';
         constexpr wchar_t Copy         = L'\xE8C8';
+        constexpr wchar_t PowerButton  = L'\xE7E8';
         constexpr wchar_t BulletedList = L'\xE8FD';
         constexpr wchar_t Code         = L'\xE943';
         constexpr wchar_t Info         = L'\xE946';

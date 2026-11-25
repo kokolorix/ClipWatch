@@ -348,7 +348,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   mode**: Automatisch, Ein, Aus). Statt der Menüleiste öffnet ein
   **Menu**-Button ein Panel am linken Rand, wie beim Windows-Rechner: die
   Menüs als große Zeilen, Untermenüs öffnen sich an Ort und Stelle,
-  **Settings** ganz unten. Die Toolbar zeigt große Buttons mit Beschriftung
+  **Settings** und **Exit** fest
+  ganz unten. Die Toolbar zeigt große Buttons mit Beschriftung
   darunter, wie Xodo; die Faltebenen sind ein Button mit Flyout. Die Docks
   (Left, Bottom, Right) haben eigene Buttons, solange Platz ist, sonst einen
   **Panels**-Button mit Flyout; was dann noch nicht passt, landet unter

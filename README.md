@@ -321,7 +321,8 @@ installer. You run one EXE.
 - **Touch mode** for tablets and a Surface without keyboard (**View → Touch
   mode**: Automatic, On, Off). The menu bar gives way to a **Menu** button
   that opens a panel on the left, as in the Windows calculator: the menus as
-  large rows, submenus open in place, **Settings** at the bottom. The toolbar
+  large rows, submenus open in place, **Settings** and **Exit** fixed at
+  the bottom. The toolbar
   shows large buttons with their names below, as in Xodo; the fold levels
   are one button with a flyout. The docks (Left, Bottom, Right) are buttons
   of their own while there is room, else one **Panels** button with a
