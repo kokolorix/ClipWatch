@@ -10,6 +10,7 @@
 #include "Log.h"
 #include "Theme.h"
 #include "TouchMenu.h"
+#include "TouchUi.h"
 #include <commctrl.h>
 #include <algorithm>
 #include <cstdlib>
@@ -26,6 +27,12 @@ namespace
 
     /// Smallest width or height of a docked pane, at 96 DPI.
     constexpr int kMinPaneSize = 160;
+
+    /// Width of the splitter at 96 DPI; in touch mode wide enough for a finger, with a grip in the middle.
+    constexpr int kSplitterSize = 5;
+    constexpr int kTouchSplitterSize = 14;
+    constexpr int kGripLength = 40;
+    constexpr int kGripThickness = 4;
 
     /// Room a docked pane leaves to the rest of the host, at 96 DPI.
     constexpr int kMinRestSize = 120;
@@ -250,7 +257,7 @@ int DockPane::TabHeight() const noexcept
 
 int DockPane::SplitterSize() const noexcept
 {
-    return m_floating ? 0 : Scale(5);
+    return m_floating ? 0 : Scale(TouchMenu::TouchMode() ? kTouchSplitterSize : kSplitterSize);
 }
 
 bool DockPane::Horizontal() const noexcept
@@ -718,6 +725,22 @@ void DockPane::Paint(HDC target) const
             case DockSide::Bottom: line.bottom = line.top + 1; break;
             }
             FillRect(hdc, &line, Theme::Brush(colours.shadow));
+        }
+
+        // Touch mode: a grip in the middle shows where the finger can take hold.
+        if (TouchMenu::TouchMode() && !IsRectEmpty(&splitter))
+        {
+            const int length = Scale(kGripLength);
+            const int thickness = Scale(kGripThickness);
+            const int centreX = (splitter.left + splitter.right) / 2;
+            const int centreY = (splitter.top + splitter.bottom) / 2;
+            const RECT grip = Horizontal()
+                                  ? RECT{ centreX - thickness / 2, centreY - length / 2, centreX - thickness / 2 + thickness,
+                                          centreY - length / 2 + length }
+                                  : RECT{ centreX - length / 2, centreY - thickness / 2, centreX - length / 2 + length,
+                                          centreY - thickness / 2 + thickness };
+            TouchUi::FillRounded(hdc, grip, thickness / 2,
+                                 m_sizing || m_splitterHot ? colours.selectionText : colours.grayText);
         }
     }
 
@@ -1348,6 +1371,33 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             {
                 SetCursor(LoadCursorW(nullptr, Horizontal() ? IDC_SIZEWE : IDC_SIZENS));
                 return TRUE;
+            }
+        }
+        break;
+
+    case WM_POINTERDOWN:
+    case WM_POINTERUPDATE:
+    case WM_POINTERUP:
+        // A finger on the splitter drags it as the mouse does. Left alone, Windows could take
+        // the move for a pan gesture rather than a drag; everything else goes on as mouse messages.
+        if (TouchUi::IsTouchPointer(wParam))
+        {
+            const POINT point = TouchUi::PointerClientPoint(m_hwnd, lParam);
+            const LPARAM position = MAKELPARAM(point.x, point.y);
+            if (message == WM_POINTERDOWN && !m_floating && Inside(SplitterRect(), point))
+            {
+                SendMessageW(m_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, position);
+                return 0;
+            }
+            if (m_sizing && message == WM_POINTERUPDATE)
+            {
+                SendMessageW(m_hwnd, WM_MOUSEMOVE, MK_LBUTTON, position);
+                return 0;
+            }
+            if (m_sizing && message == WM_POINTERUP)
+            {
+                SendMessageW(m_hwnd, WM_LBUTTONUP, 0, position);
+                return 0;
             }
         }
         break;

@@ -352,7 +352,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   darunter, wie Xodo; die Faltebenen sind ein Button mit Flyout. Die Docks
   (Left, Bottom, Right) haben eigene Buttons, solange Platz ist, sonst einen
   **Panels**-Button mit Flyout; was dann noch nicht passt, landet unter
-  **More**. Kontextmenüs öffnen sich als Flyouts
+  **More**. Die Splitter der Docks sind breiter, haben in der Mitte einen
+  Griff und folgen dem Finger. Kontextmenüs öffnen sich als Flyouts
   mit großen Zeilen. *Automatisch* schaltet mit dem Tablet-Modus von Windows
   um, etwa wenn die Tastatur des Surface abgenommen wird. Alt und F10 öffnen
   das Panel.

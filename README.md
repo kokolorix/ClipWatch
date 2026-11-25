@@ -325,7 +325,8 @@ installer. You run one EXE.
   shows large buttons with their names below, as in Xodo; the fold levels
   are one button with a flyout. The docks (Left, Bottom, Right) are buttons
   of their own while there is room, else one **Panels** button with a
-  flyout; what still does not fit goes into **More**. Context menus open as flyouts with large rows.
+  flyout; what still does not fit goes into **More**. The splitters of the
+  docks are wider, with a grip in the middle, and follow the finger. Context menus open as flyouts with large rows.
   *Automatic* switches with the tablet posture of Windows, e.g. when the
   keyboard of a Surface is detached. Alt and F10 open the panel.
 - **Settings page** (**File → Settings**, Ctrl+,): all options in the style

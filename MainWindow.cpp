@@ -1863,6 +1863,8 @@ void MainWindow::ApplyTouchMode()
     {
         Theme::ApplyToControl(reinterpret_cast<HWND>(SendMessageW(m_toolbar, TB_GETTOOLTIPS, 0, 0)));
     }
+    // The splitters of the docked panes are wider in touch mode; their content moves.
+    m_docks.UpdateFonts();
     if (focused)
     {
         SetFocus(m_hwnd);  // on to the text, see WM_SETFOCUS
