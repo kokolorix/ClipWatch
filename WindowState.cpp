@@ -241,6 +241,11 @@ ViewSettings LoadViewSettings()
                             settings.hotkey);
         settings.theme      = Theme::ModeFromName(document.value.GetString("view.theme", Theme::ModeName(settings.theme)),
                                                   settings.theme);
+        {
+            // Anything else (edited by hand) keeps the default.
+            const std::string touch = document.value.GetString("view.touchMode", "auto");
+            settings.touchMode = touch == "on" ? TouchMode::On : touch == "off" ? TouchMode::Off : TouchMode::Automatic;
+        }
 
         if (const Json::Value* docks = document.value.FindPath("view.hiddenDocks"))
         {
@@ -319,6 +324,9 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("toolbarLabels", settings.toolbarLabels);
     view->Set("zoom", settings.zoom);
     view->Set("theme", Theme::ModeName(settings.theme));
+    view->Set("touchMode", settings.touchMode == TouchMode::On    ? "on"
+                           : settings.touchMode == TouchMode::Off ? "off"
+                                                                  : "auto");
     view->Set("singleInstance", settings.singleInstance);
     view->Set("startInTray", settings.startInTray);
     view->Set("trayNotifications", settings.trayNotifications);

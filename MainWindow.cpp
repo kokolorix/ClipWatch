@@ -16,8 +16,11 @@
 #include "FilterWindow.h"
 #include "GlobalHotkey.h"
 #include "Log.h"
+#include "SettingsPage.h"
 #include "SyntaxHighlighter.h"
 #include "Theme.h"
+#include "TouchMenu.h"
+#include "TouchUi.h"
 #include "TrayIcon.h"
 #include "Updater.h"
 #include "TranslationWindow.h"
@@ -53,6 +56,7 @@ std::vector<MainWindow*> MainWindow::s_windows;
 HWND MainWindow::s_topBeforeHiding = nullptr;
 int MainWindow::s_nextNumber = 1;
 ViewSettings MainWindow::s_settings;
+bool MainWindow::s_touch = false;
 
 namespace
 {
@@ -86,6 +90,48 @@ namespace
 
     /// Command id of the separator after the web navigation buttons, so it can be hidden with them.
     constexpr int kWebSeparator = 0x7F00;
+
+    /// Size of the toolbar glyphs at 96 DPI; in touch mode, see MainWindow::CreateToolbar.
+    constexpr int kGlyphSize = 16;
+    constexpr int kTouchGlyphSize = 24;
+
+    /// Width of a button of the touch toolbar at 96 DPI.
+    constexpr int kTouchButtonMinWidth = 64;
+    constexpr int kTouchButtonMaxWidth = 96;
+
+    /// Touch toolbar: the buttons that go into "More" when the window is too narrow, the first first.
+    /// Menu, Monitor, Copy, Translate and the web navigation always stay.
+    constexpr int kOverflowOrder[] = {
+        IDM_ROTATE_RIGHT, IDM_NEW_WINDOW, IDM_SETTINGS, IDM_TOOLBAR_DOCKS_MENU, IDM_XPATH_FILTER, IDM_EXPLORER,
+        IDM_FIND, IDM_TOOLBAR_FOLD_MENU, IDM_WORD_WRAP, IDM_FORMAT,
+    };
+
+    /**
+     * @brief Appends copies of the commands of @p from (text, state, id; no submenus) to @p to.
+     *
+     * For the flyouts of the touch toolbar, which show parts of the window's
+     * menu; the copies can be destroyed without touching the menu.
+     */
+    void AppendMenuCopy(HMENU to, HMENU from)
+    {
+        const int count = from != nullptr ? GetMenuItemCount(from) : 0;
+        for (int position = 0; position < count; ++position)
+        {
+            wchar_t text[256]{};
+            MENUITEMINFOW item{};
+            item.cbSize = sizeof(item);
+            item.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_STRING | MIIM_SUBMENU;
+            item.dwTypeData = text;
+            item.cch = ARRAYSIZE(text);
+            if (!GetMenuItemInfoW(from, static_cast<UINT>(position), TRUE, &item) || item.hSubMenu != nullptr)
+            {
+                continue;
+            }
+            item.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_STRING;
+            item.dwTypeData = text;
+            InsertMenuItemW(to, static_cast<UINT>(GetMenuItemCount(to)), TRUE, &item);
+        }
+    }
 
     /**
      * @brief The web address the text consists of: http or https, one line,
@@ -517,6 +563,14 @@ namespace
     /// Posted on minimizing with "Minimize to tray": hidden once WM_SIZE is through.
     constexpr UINT WM_APP_MINIMIZED_TO_TRAY = WM_APP + 2;
 
+    /**
+     * @brief Posted by the menu button and the flyout buttons of the touch toolbar; @c wParam is the command.
+     *
+     * The panel and the flyouts are modal; they open once the toolbar has
+     * finished with the click, not inside its notification.
+     */
+    constexpr UINT WM_APP_SHOW_FLYOUT = WM_APP + 3;
+
     /// Commands of the Language menu, in the order of the Language enumeration.
     constexpr UINT kLanguageCommands[] = {
         IDM_LANGUAGE_PLAIN, IDM_LANGUAGE_JSON, IDM_LANGUAGE_XML, IDM_LANGUAGE_HTML, IDM_LANGUAGE_CPP,
@@ -840,7 +894,13 @@ namespace
         kImageDockLeft = 12,
         kImageDockBottom = 13,
         kImageDockRight = 14,
-        kImageFoldLevel1 = 15  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageMenu = 15,      ///< Touch toolbar: the menu panel.
+        kImageSettings = 16,  ///< Touch toolbar: the settings page.
+        kImageMore = 17,      ///< Touch toolbar: buttons that do not fit.
+        kImageFold = 18,      ///< Touch toolbar: the fold levels.
+        kImagePanels = 19,    ///< Touch toolbar: the edges.
+        kImageTranslate = 20,
+        kImageFoldLevel1 = 21  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -865,9 +925,10 @@ namespace
      *
      * @param dpi    DPI of the window.
      * @param colour Colour of the glyphs.
+     * @param size96 Size of the glyphs at 96 DPI: 16, or 24 for the touch toolbar.
      * @return The image list, or @c nullptr if neither font is installed.
      */
-    HIMAGELIST CreateGlyphImages(UINT dpi, COLORREF colour)
+    HIMAGELIST CreateGlyphImages(UINT dpi, COLORREF colour, int size96)
     {
         static constexpr const wchar_t* kFaces[] = { L"Segoe Fluent Icons", L"Segoe MDL2 Assets" };
         static constexpr wchar_t kGlyphs[] = {
@@ -886,9 +947,15 @@ namespace
             L'\xE90C',  // DockLeft: left edge on or off
             L'\xE90E',  // DockBottom: bottom edge
             L'\xE90D',  // DockRight: right edge
+            L'\xE700',  // GlobalNavigationButton: menu panel
+            L'\xE713',  // Setting
+            L'\xE712',  // More
+            L'\xE8FD',  // BulletedList: fold levels
+            L'\xE8A0',  // OpenPane: the edges
+            L'\xE8C1',  // Characters: translate with Claude
         };
 
-        const int size = MulDiv(16, static_cast<int>(dpi), 96);
+        const int size = MulDiv(size96, static_cast<int>(dpi), 96);
 
         HDC dc = CreateCompatibleDC(nullptr);
         if (dc == nullptr)
@@ -1029,6 +1096,12 @@ namespace
         case IDM_FOLD_LEVEL_7: return L"Fold the blocks at depth 7 (Alt+7); pressed: folded";
         case IDM_FOLD_LEVEL_8: return L"Fold the blocks at depth 8 (Alt+8); pressed: folded";
         case IDM_FOLD_LEVEL_9: return L"Fold the blocks at depth 9 (Alt+9); pressed: folded";
+        case IDM_TRANSLATE:    return L"Translate the selection, or the whole text, with Claude (Ctrl+Shift+T)";
+        case IDM_MENU_PANEL:   return L"All menus";
+        case IDM_SETTINGS:     return L"Settings (Ctrl+,)";
+        case IDM_TOOLBAR_FOLD_MENU:  return L"Fold all, unfold all, fold levels (Alt+0, Alt+1 ...)";
+        case IDM_TOOLBAR_DOCKS_MENU: return L"Show or hide the tools docked at the edges";
+        case IDM_TOOLBAR_MORE: return L"The buttons that do not fit";
         default:             return L"";
         }
     }
@@ -1286,6 +1359,19 @@ bool MainWindow::OnCreate()
     m_foldedLevels = s_settings.foldedLevels & CodeWindow::kAllFoldLevels;
     m_zoom = std::clamp(s_settings.zoom, CodeWindow::kMinZoom, CodeWindow::kMaxZoom);
 
+    // The menu stays this window's, attached or not; touch mode shows the menu button instead.
+    m_menu = GetMenu(m_hwnd);
+    if (s_windows.size() == 1)
+    {
+        s_touch = TouchModeWanted();
+        TouchMenu::SetTouchMode(s_touch);
+    }
+    m_touch = s_touch;
+    if (m_touch && m_menu != nullptr)
+    {
+        SetMenu(m_hwnd, nullptr);
+    }
+
     CreateToolbar();
 
     m_contentWindow = ContentWindow::Create(m_hwnd, IDC_CONTENT, hInst);
@@ -1390,6 +1476,13 @@ void MainWindow::OnDestroy()
         m_disabledImages = nullptr;
     }
 
+    // Windows destroys only the attached menu.
+    if (m_menu != nullptr && GetMenu(m_hwnd) != m_menu)
+    {
+        DestroyMenu(m_menu);
+    }
+    m_menu = nullptr;
+
     std::erase(s_windows, this);
     LOG_DETAILED_MESSAGE(Info, L"Window closed", L"#" + std::to_wstring(m_number));
 
@@ -1401,8 +1494,10 @@ void MainWindow::OnDestroy()
 
 void MainWindow::CreateToolbar()
 {
+    // Touch mode: names below large glyphs, as in Xodo; otherwise beside them (TBSTYLE_LIST).
+    const bool touch = m_touch;
     m_toolbar = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr,
-                                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TBSTYLE_FLAT | TBSTYLE_LIST |
+                                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TBSTYLE_FLAT | (touch ? 0 : TBSTYLE_LIST) |
                                 TBSTYLE_TOOLTIPS | CCS_TOP | CCS_NODIVIDER,
                                 0, 0, 0, 0, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_TOOLBAR)),
                                 hInst, nullptr);
@@ -1417,8 +1512,9 @@ void MainWindow::CreateToolbar()
     SendMessageW(m_toolbar, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_DOUBLEBUFFER);
 
     const UINT dpi = GetDpiForWindow(m_hwnd);
-    m_images = CreateGlyphImages(dpi, Theme::Colors().faceText);
-    m_disabledImages = CreateGlyphImages(dpi, Theme::Colors().grayText);
+    const int glyphSize = touch ? kTouchGlyphSize : kGlyphSize;
+    m_images = CreateGlyphImages(dpi, Theme::Colors().faceText, glyphSize);
+    m_disabledImages = CreateGlyphImages(dpi, Theme::Colors().grayText, glyphSize);
     if (m_images != nullptr)
     {
         SendMessageW(m_toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(m_images));
@@ -1426,14 +1522,27 @@ void MainWindow::CreateToolbar()
 
         // Mixed buttons: a button shows its text only with BTNS_SHOWTEXT,
         // which ApplyToolbarLabels sets or clears. Only with images: without
-        // them, mixed buttons would have no height for the text.
-        SendMessageW(m_toolbar, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_DOUBLEBUFFER | TBSTYLE_EX_MIXEDBUTTONS);
+        // them, mixed buttons would have no height for the text. Below the
+        // glyphs (touch mode) every button shows its text.
+        if (!touch)
+        {
+            SendMessageW(m_toolbar, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_DOUBLEBUFFER | TBSTYLE_EX_MIXEDBUTTONS);
+        }
     }
     else
     {
         // No space reserved for images that do not exist.
         SendMessageW(m_toolbar, TB_SETBITMAPSIZE, 0, MAKELPARAM(0, 0));
         LOG_MESSAGE(Info, L"No icon font found, toolbar shows text only");
+    }
+
+    if (touch)
+    {
+        // Large targets for the finger; one line of text, cut if too long.
+        SendMessageW(m_toolbar, TB_SETPADDING, 0, MAKELPARAM(TouchUi::Scale(12, dpi), TouchUi::Scale(12, dpi)));
+        SendMessageW(m_toolbar, TB_SETBUTTONWIDTH, 0,
+                     MAKELPARAM(TouchUi::Scale(kTouchButtonMinWidth, dpi), TouchUi::Scale(kTouchButtonMaxWidth, dpi)));
+        SendMessageW(m_toolbar, TB_SETMAXTEXTROWS, 1, 0);
     }
 
     auto image = [&](int index) { return m_images != nullptr ? index : I_IMAGENONE; };
@@ -1447,6 +1556,48 @@ void MainWindow::CreateToolbar()
         result.iString   = reinterpret_cast<INT_PTR>(text);
         return result;
     };
+
+    if (touch)
+    {
+        // No separators: the wide buttons keep their distance. Short names, as in Xodo.
+        const TBBUTTON buttons[] = {
+            button(image(kImageMenu), IDM_MENU_PANEL, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Menu"),
+            button(image(kImageMonitor), IDM_MONITOR, TBSTATE_ENABLED | TBSTATE_CHECKED,
+                   BTNS_CHECK | BTNS_AUTOSIZE, L"Monitor"),
+            // Shown only with the web page view (SyncCommandState).
+            button(image(kImageBack), IDM_WEB_BACK, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Back"),
+            button(image(kImageForward), IDM_WEB_FORWARD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Forward"),
+            button(image(kImageReload), IDM_WEB_RELOAD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Reload"),
+            button(image(kImageCopy), IDM_COPY, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Copy"),
+            button(image(kImageTranslate), IDM_TRANSLATE, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Translate"),
+            button(image(kImageNewWindow), IDM_NEW_WINDOW, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"New"),
+            button(image(kImageFormat), IDM_FORMAT, TBSTATE_ENABLED | TBSTATE_CHECKED,
+                   BTNS_CHECK | BTNS_AUTOSIZE, L"Format"),
+            button(image(kImageWrap), IDM_WORD_WRAP, TBSTATE_ENABLED | TBSTATE_CHECKED,
+                   BTNS_CHECK | BTNS_AUTOSIZE, L"Wrap"),
+            button(image(kImageFind), IDM_FIND, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Find"),
+            button(image(kImageFold), IDM_TOOLBAR_FOLD_MENU, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Fold"),
+            button(image(kImageRotate), IDM_ROTATE_RIGHT, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Rotate"),
+            button(image(kImageExplorer), IDM_EXPLORER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Explorer"),
+            button(image(kImageFilter), IDM_XPATH_FILTER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"XPath"),
+            // The edges as buttons of their own; FitToolbar folds them into Panels when they do not fit.
+            button(image(kImageDockLeft), IDM_DOCK_SHOW_LEFT, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Left"),
+            button(image(kImageDockBottom), IDM_DOCK_SHOW_BOTTOM, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Bottom"),
+            button(image(kImageDockRight), IDM_DOCK_SHOW_RIGHT, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Right"),
+            button(image(kImagePanels), IDM_TOOLBAR_DOCKS_MENU, TBSTATE_ENABLED | TBSTATE_HIDDEN,
+                   BTNS_BUTTON | BTNS_AUTOSIZE, L"Panels"),
+            button(image(kImageSettings), IDM_SETTINGS, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Settings"),
+            // Shown by FitToolbar when buttons do not fit.
+            button(image(kImageMore), IDM_TOOLBAR_MORE, TBSTATE_ENABLED | TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE,
+                   L"More"),
+        };
+        SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
+        m_overflow.clear();
+        m_docksFolded = false;
+        m_fittedWidth = -1;
+        ApplyToolbarLabels();
+        return;
+    }
 
     const TBBUTTON buttons[] = {
         button(image(kImageMonitor), IDM_MONITOR, TBSTATE_ENABLED | TBSTATE_CHECKED,
@@ -1471,6 +1622,7 @@ void MainWindow::CreateToolbar()
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         button(image(kImageExplorer), IDM_EXPLORER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Explorer"),
         button(image(kImageFilter), IDM_XPATH_FILTER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"XPath"),
+        button(image(kImageTranslate), IDM_TRANSLATE, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Translate"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
     };
     SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
@@ -1507,8 +1659,9 @@ void MainWindow::UpdateToolbarImages()
 {
     // New glyphs in the new colours; the old lists go only once replaced.
     const UINT dpi = GetDpiForWindow(m_hwnd);
-    HIMAGELIST images = CreateGlyphImages(dpi, Theme::Colors().faceText);
-    HIMAGELIST disabledImages = CreateGlyphImages(dpi, Theme::Colors().grayText);
+    const int glyphSize = m_touch ? kTouchGlyphSize : kGlyphSize;
+    HIMAGELIST images = CreateGlyphImages(dpi, Theme::Colors().faceText, glyphSize);
+    HIMAGELIST disabledImages = CreateGlyphImages(dpi, Theme::Colors().grayText, glyphSize);
     if (images == nullptr || disabledImages == nullptr)
     {
         if (images != nullptr)
@@ -1568,6 +1721,7 @@ void MainWindow::ApplyTheme(bool switched)
     {
         translation->ApplyTheme();
     }
+    SettingsPage::Refresh(OpenSettingsPage());
     RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 
     // Transparent image areas were blended with the old background. A window
@@ -1594,9 +1748,11 @@ void MainWindow::ApplyToolbarLabels()
     {
         return;
     }
-    // Without images the labels are all there is, and nothing to switch.
-    if (m_images == nullptr)
+    // Without images the labels are all there is, and nothing to switch;
+    // below the glyphs of the touch toolbar they are always shown.
+    if (m_images == nullptr || m_touch)
     {
+        SendMessageW(m_toolbar, TB_AUTOSIZE, 0, 0);
         return;
     }
     const bool labels = m_toolbarLabels;
@@ -1615,6 +1771,320 @@ void MainWindow::ApplyToolbarLabels()
         SendMessageW(m_toolbar, TB_SETBUTTONINFOW, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&info));
     }
     SendMessageW(m_toolbar, TB_AUTOSIZE, 0, 0);
+}
+
+HMENU MainWindow::MenuOf(HWND window) noexcept
+{
+    for (const MainWindow* candidate : s_windows)
+    {
+        if (candidate->m_hwnd == window)
+        {
+            return candidate->m_menu;
+        }
+    }
+    return window != nullptr ? GetMenu(window) : nullptr;
+}
+
+HWND MainWindow::OpenSettingsPage() const noexcept
+{
+    // The handle stays after the page closed itself; it must still be this window's page.
+    return m_settingsPage != nullptr && IsWindow(m_settingsPage) && GetWindow(m_settingsPage, GW_OWNER) == m_hwnd
+               ? m_settingsPage
+               : nullptr;
+}
+
+bool MainWindow::TouchModeWanted() noexcept
+{
+    switch (s_settings.touchMode)
+    {
+    case TouchMode::On:
+        return true;
+    case TouchMode::Off:
+        return false;
+    case TouchMode::Automatic:
+    default:
+        break;
+    }
+    // The tablet posture (0: slate mode), but only with a touch screen: some PCs without one report it too.
+    const int digitizer = GetSystemMetrics(SM_DIGITIZER);
+    const bool touchScreen = (digitizer & NID_READY) != 0 &&
+                             (digitizer & (NID_INTEGRATED_TOUCH | NID_EXTERNAL_TOUCH)) != 0;
+    return touchScreen && GetSystemMetrics(SM_CONVERTIBLESLATEMODE) == 0;
+}
+
+void MainWindow::UpdateTouchMode(bool force)
+{
+    const bool touch = TouchModeWanted();
+    if (touch == s_touch && !force)
+    {
+        return;
+    }
+    s_touch = touch;
+    TouchMenu::SetTouchMode(touch);
+    LOG_MESSAGE(Info, touch ? L"Touch mode on" : L"Touch mode off");
+    for (MainWindow* window : s_windows)
+    {
+        window->ApplyTouchMode();
+    }
+}
+
+void MainWindow::ApplyTouchMode()
+{
+    if (m_touch == s_touch)
+    {
+        return;
+    }
+    m_touch = s_touch;
+
+    // The menu: attached in the classic layout, kept aside in touch mode.
+    if (m_menu != nullptr)
+    {
+        SetMenu(m_hwnd, m_touch ? nullptr : m_menu);
+    }
+
+    // A new toolbar: whether the text is below or beside the glyphs is fixed at creation.
+    const bool focused = m_toolbar != nullptr && GetFocus() == m_toolbar;
+    if (m_toolbar != nullptr)
+    {
+        SendMessageW(m_toolbar, TB_SETIMAGELIST, 0, 0);
+        SendMessageW(m_toolbar, TB_SETDISABLEDIMAGELIST, 0, 0);
+        DestroyWindow(m_toolbar);
+        m_toolbar = nullptr;
+    }
+    for (HIMAGELIST* list : { &m_images, &m_disabledImages })
+    {
+        if (*list != nullptr)
+        {
+            ImageList_Destroy(*list);
+            *list = nullptr;
+        }
+    }
+    CreateToolbar();
+    if (m_toolbar != nullptr)
+    {
+        Theme::ApplyToControl(reinterpret_cast<HWND>(SendMessageW(m_toolbar, TB_GETTOOLTIPS, 0, 0)));
+    }
+    // The splitters of the docked panes are wider in touch mode; their content moves.
+    m_docks.UpdateFonts();
+    if (focused)
+    {
+        SetFocus(m_hwnd);  // on to the text, see WM_SETFOCUS
+    }
+    LayoutChildren();
+    SyncCommandState();
+    RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+}
+
+void MainWindow::FitToolbar()
+{
+    if (!m_touch || m_toolbar == nullptr)
+    {
+        return;
+    }
+    RECT client{};
+    GetClientRect(m_hwnd, &client);
+    const int room = client.right - client.left;
+    // Only when the width changed: a splitter calls this on every step.
+    if (room == m_fittedWidth)
+    {
+        return;
+    }
+    m_fittedWidth = room;
+    static constexpr int kDockCommands[] = { IDM_DOCK_SHOW_LEFT, IDM_DOCK_SHOW_BOTTOM, IDM_DOCK_SHOW_RIGHT };
+
+    auto hide = [this](int command, bool hidden)
+    {
+        SendMessageW(m_toolbar, TB_HIDEBUTTON, static_cast<WPARAM>(command), MAKELPARAM(hidden ? TRUE : FALSE, 0));
+    };
+    auto width = [this]
+    {
+        SIZE size{};
+        SendMessageW(m_toolbar, TB_GETMAXSIZE, 0, reinterpret_cast<LPARAM>(&size));
+        return static_cast<int>(size.cx);
+    };
+
+    // Everything shown first: the edges as three buttons, no Panels, no More.
+    const std::vector<int> before = m_overflow;
+    const bool foldedBefore = m_docksFolded;
+    SendMessageW(m_toolbar, WM_SETREDRAW, FALSE, 0);
+    for (const int command : m_overflow)
+    {
+        hide(command, false);
+    }
+    m_overflow.clear();
+    for (const int command : kDockCommands)
+    {
+        hide(command, false);
+    }
+    hide(IDM_TOOLBAR_DOCKS_MENU, true);
+    hide(IDM_TOOLBAR_MORE, true);
+    m_docksFolded = false;
+
+    // Too narrow: first the edges become one button with a flyout.
+    if (width() > room)
+    {
+        for (const int command : kDockCommands)
+        {
+            hide(command, true);
+        }
+        hide(IDM_TOOLBAR_DOCKS_MENU, false);
+        m_docksFolded = true;
+    }
+
+    // Still too narrow: as in Xodo, what does not fit is behind "More", the least used first.
+    if (width() > room)
+    {
+        hide(IDM_TOOLBAR_MORE, false);
+        for (const int command : kOverflowOrder)
+        {
+            if (width() <= room)
+            {
+                break;
+            }
+            if (SendMessageW(m_toolbar, TB_ISBUTTONHIDDEN, static_cast<WPARAM>(command), 0) != 0)
+            {
+                continue;
+            }
+            hide(command, true);
+            m_overflow.push_back(command);
+        }
+    }
+    SendMessageW(m_toolbar, WM_SETREDRAW, TRUE, 0);
+    if (m_overflow != before || m_docksFolded != foldedBefore)
+    {
+        InvalidateRect(m_toolbar, nullptr, TRUE);
+    }
+}
+
+RECT MainWindow::ToolbarButtonRect(int command) const
+{
+    RECT rect{};
+    if (m_toolbar != nullptr &&
+        SendMessageW(m_toolbar, TB_GETRECT, static_cast<WPARAM>(command), reinterpret_cast<LPARAM>(&rect)) != 0)
+    {
+        MapWindowPoints(m_toolbar, nullptr, reinterpret_cast<POINT*>(&rect), 2);
+    }
+    return rect;
+}
+
+void MainWindow::ShowMenuPanel()
+{
+    if (m_menu == nullptr)
+    {
+        return;
+    }
+    const RECT anchor = ToolbarButtonRect(IDM_MENU_PANEL);
+    if (TouchMenu::ClosedOnAnchor(anchor))
+    {
+        return;  // the tap that closed the panel
+    }
+
+    // The menu as the menu bar would show it now.
+    SendMessageW(m_hwnd, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(m_menu), 0);
+
+    using namespace TouchUi::Glyph;
+    TouchMenu::PanelOptions options;
+    options.title = L"ClipWatch";
+    options.glyphs = { Document, Edit, View, Code, Help };  // File, Edit, View, Language, Help
+    // Fixed at the bottom: within reach however long the File menu is, which ends with Exit.
+    options.footer = { { IDM_SETTINGS, L"Settings", Settings }, { IDM_EXIT, L"Exit", PowerButton } };
+    options.anchor = anchor;
+
+    const HWND hwnd = m_hwnd;
+    const UINT command = TouchMenu::ShowPanel(m_menu, hwnd, options);
+    if (command != 0 && IsWindow(hwnd))
+    {
+        SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(command, 0), 0);
+    }
+}
+
+void MainWindow::ShowToolbarFlyout(int command)
+{
+    const RECT anchor = ToolbarButtonRect(command);
+    if (m_menu == nullptr || TouchMenu::ClosedOnAnchor(anchor))
+    {
+        return;
+    }
+    SendMessageW(m_hwnd, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(m_menu), 0);
+
+    // Copies of the menu's items: the flyout menus can go without touching the window's menu.
+    auto appendFold = [this](HMENU to)
+    {
+        AppendMenuW(to, MF_STRING | (TouchUi::IsEnabled(m_menu, IDM_FOLD_ALL) ? MF_ENABLED : MF_GRAYED), IDM_FOLD_ALL,
+                    L"Fold all");
+        AppendMenuW(to, MF_STRING | (TouchUi::IsEnabled(m_menu, IDM_UNFOLD_ALL) ? MF_ENABLED : MF_GRAYED),
+                    IDM_UNFOLD_ALL, L"Unfold all");
+        AppendMenuW(to, MF_SEPARATOR, 0, nullptr);
+        AppendMenuCopy(to, TouchUi::FindSubMenuWith(m_menu, IDM_FOLD_LEVEL_1));
+    };
+    auto appendDocks = [this](HMENU to) { AppendMenuCopy(to, TouchUi::FindSubMenuWith(m_menu, IDM_DOCK_SHOW_LEFT)); };
+
+    HMENU menu = CreatePopupMenu();
+    if (menu == nullptr)
+    {
+        return;
+    }
+    std::vector<int> toolbarCommands;  // chosen from "More": carried out as by their button
+    if (command == IDM_TOOLBAR_FOLD_MENU)
+    {
+        appendFold(menu);
+    }
+    else if (command == IDM_TOOLBAR_DOCKS_MENU)
+    {
+        appendDocks(menu);
+    }
+    else
+    {
+        // The hidden buttons, in the order of the toolbar.
+        const int count = static_cast<int>(SendMessageW(m_toolbar, TB_BUTTONCOUNT, 0, 0));
+        for (int index = 0; index < count; ++index)
+        {
+            TBBUTTON info{};
+            if (SendMessageW(m_toolbar, TB_GETBUTTON, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&info)) == 0 ||
+                std::find(m_overflow.begin(), m_overflow.end(), info.idCommand) == m_overflow.end())
+            {
+                continue;
+            }
+            wchar_t text[64]{};
+            SendMessageW(m_toolbar, TB_GETBUTTONTEXTW, static_cast<WPARAM>(info.idCommand), reinterpret_cast<LPARAM>(text));
+            if (info.idCommand == IDM_TOOLBAR_FOLD_MENU || info.idCommand == IDM_TOOLBAR_DOCKS_MENU)
+            {
+                if (HMENU sub = CreatePopupMenu())
+                {
+                    info.idCommand == IDM_TOOLBAR_FOLD_MENU ? appendFold(sub) : appendDocks(sub);
+                    const bool enabled = (info.fsState & TBSTATE_ENABLED) != 0;
+                    AppendMenuW(menu, MF_POPUP | (enabled ? MF_ENABLED : MF_GRAYED), reinterpret_cast<UINT_PTR>(sub), text);
+                }
+                continue;
+            }
+            UINT flags = MF_STRING;
+            flags |= (info.fsState & TBSTATE_ENABLED) != 0 ? MF_ENABLED : MF_GRAYED;
+            flags |= (info.fsState & TBSTATE_CHECKED) != 0 ? MF_CHECKED : MF_UNCHECKED;
+            AppendMenuW(menu, flags, static_cast<UINT_PTR>(info.idCommand), text);
+            toolbarCommands.push_back(info.idCommand);
+        }
+    }
+
+    const HWND hwnd = m_hwnd;
+    const HWND toolbar = m_toolbar;
+    const UINT chosen = TouchMenu::ShowFlyout(menu, hwnd, anchor);
+    DestroyMenu(menu);  // with the submenus, copies all
+    if (chosen == 0 || !IsWindow(hwnd))
+    {
+        return;
+    }
+    const bool fromToolbar =
+        std::find(toolbarCommands.begin(), toolbarCommands.end(), static_cast<int>(chosen)) != toolbarCommands.end();
+    SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(chosen, 0), fromToolbar ? reinterpret_cast<LPARAM>(toolbar) : 0);
+}
+
+void MainWindow::ShowSettings()
+{
+    if (m_menu == nullptr)
+    {
+        return;
+    }
+    m_settingsPage = SettingsPage::Show(m_hwnd, OpenSettingsPage(), m_menu);
 }
 
 void MainWindow::SetFoldedLevels(unsigned levels)
@@ -1646,6 +2116,7 @@ void MainWindow::LayoutChildren()
     if (m_toolbar != nullptr)
     {
         SendMessageW(m_toolbar, TB_AUTOSIZE, 0, 0);
+        FitToolbar();
     }
 
     // The docked tools take their strips first, as panels do in Visual Studio Code.
@@ -2390,7 +2861,12 @@ void MainWindow::SyncCommandState()
             if (hidden == m_previewShown)
             {
                 SendMessageW(m_toolbar, TB_HIDEBUTTON, command, MAKELPARAM(m_previewShown ? FALSE : TRUE, 0));
+                m_fittedWidth = -1;  // the touch toolbar needs another fit
             }
+        }
+        if (m_touch && m_fittedWidth < 0)
+        {
+            FitToolbar();
         }
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_WEB_BACK, MAKELPARAM(canGoBack ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_WEB_FORWARD, MAKELPARAM(canGoForward ? TRUE : FALSE, 0));
@@ -2403,6 +2879,10 @@ void MainWindow::SyncCommandState()
             SendMessageW(m_toolbar, TB_ENABLEBUTTON, kFoldLevelCommands[level],
                          MAKELPARAM((foldable & bit) != 0 ? TRUE : FALSE, 0));
         }
+        // Touch toolbar: Fold is pressed while levels are folded, and greyed without anything to fold.
+        SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_TOOLBAR_FOLD_MENU, MAKELPARAM(m_codeShown ? TRUE : FALSE, 0));
+        SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_TOOLBAR_FOLD_MENU,
+                     MAKELPARAM((m_foldedLevels & foldable) != 0 ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_FORMAT, MAKELPARAM(m_formatting ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_WORD_WRAP, MAKELPARAM(m_wordWrap ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_XPATH_FILTER, MAKELPARAM(m_filterWindow != nullptr ? TRUE : FALSE, 0));
@@ -2415,7 +2895,7 @@ void MainWindow::SyncCommandState()
         }
     }
 
-    if (HMENU menu = GetMenu(m_hwnd))
+    if (HMENU menu = m_menu)
     {
         CheckMenuItem(menu, IDM_MONITOR, MF_BYCOMMAND | (m_monitoring ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuItem(menu, IDM_FORMAT, MF_BYCOMMAND | (m_formatting ? MF_CHECKED : MF_UNCHECKED));
@@ -2537,12 +3017,18 @@ void MainWindow::SyncCommandState()
         SetMenuItemInfoW(menu, IDM_ZOOM_RESET, FALSE, &resetItem);
         CheckMenuItem(menu, IDM_TOOLBAR_LABELS, MF_BYCOMMAND | (m_toolbarLabels || m_images == nullptr ? MF_CHECKED : MF_UNCHECKED));
         UpdateApplicationMenuItems(menu);
-        EnableMenuItem(menu, IDM_TOOLBAR_LABELS, MF_BYCOMMAND | (m_images != nullptr ? MF_ENABLED : MF_GRAYED));
+        // The labels are a choice of the compact toolbar only.
+        EnableMenuItem(menu, IDM_TOOLBAR_LABELS, MF_BYCOMMAND | (m_images != nullptr && !m_touch ? MF_ENABLED : MF_GRAYED));
         const ThemeMode theme = Theme::Mode();
         CheckMenuRadioItem(menu, IDM_THEME_SYSTEM, IDM_THEME_DARK,
                            theme == ThemeMode::Light ? IDM_THEME_LIGHT
                            : theme == ThemeMode::Dark ? IDM_THEME_DARK
                                                       : IDM_THEME_SYSTEM,
+                           MF_BYCOMMAND);
+        CheckMenuRadioItem(menu, IDM_TOUCH_AUTO, IDM_TOUCH_OFF,
+                           s_settings.touchMode == TouchMode::On    ? IDM_TOUCH_ON
+                           : s_settings.touchMode == TouchMode::Off ? IDM_TOUCH_OFF
+                                                                    : IDM_TOUCH_AUTO,
                            MF_BYCOMMAND);
         for (int level = 0; level < CodeWindow::kFoldLevels; ++level)
         {
@@ -4166,6 +4652,28 @@ void MainWindow::OnCommand(int id)
         RememberViewSettings();
         SyncCommandState();
         break;
+    case IDM_TOUCH_AUTO:
+    case IDM_TOUCH_ON:
+    case IDM_TOUCH_OFF:
+        s_settings.touchMode = id == IDM_TOUCH_ON ? TouchMode::On : id == IDM_TOUCH_OFF ? TouchMode::Off : TouchMode::Automatic;
+        LOG_DETAILED_MESSAGE(Debug, L"Touch mode chosen",
+                             id == IDM_TOUCH_ON ? L"on" : id == IDM_TOUCH_OFF ? L"off" : L"automatic");
+        RememberViewSettings();
+        UpdateTouchMode(false);
+        for (MainWindow* window : s_windows)
+        {
+            window->SyncCommandState();
+        }
+        break;
+    case IDM_SETTINGS:
+        ShowSettings();
+        break;
+    case IDM_MENU_PANEL:
+    case IDM_TOOLBAR_FOLD_MENU:
+    case IDM_TOOLBAR_DOCKS_MENU:
+    case IDM_TOOLBAR_MORE:
+        PostMessageW(m_hwnd, WM_APP_SHOW_FLYOUT, static_cast<WPARAM>(id), 0);
+        break;
     case IDM_ZOOM_IN:
     case IDM_ZOOM_OUT:
     case IDM_ZOOM_RESET:
@@ -4279,6 +4787,12 @@ void MainWindow::OnCommand(int id)
 
 LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    // A touch flyout or the menu panel is open: the title bar stays active, as with a menu.
+    if (message == WM_NCACTIVATE && wParam == FALSE && TouchMenu::IsOpenFor(m_hwnd))
+    {
+        wParam = TRUE;
+    }
+
     // The menu bar in dark mode; Windows itself only draws it light.
     if (LRESULT result = 0; Theme::HandleMenuBar(m_hwnd, message, wParam, lParam, result))
     {
@@ -4320,7 +4834,40 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             PostMessageW(m_hwnd, WM_APP_MINIMIZED_TO_TRAY, 0, 0);
         }
         LayoutChildren();
+        if (wParam != SIZE_MINIMIZED)
+        {
+            SettingsPage::Place(OpenSettingsPage());
+        }
         return 0;
+
+    case WM_SYSCOMMAND:
+        // Touch mode has no menu bar: Alt and F10 open the menu panel instead. Alt+Space stays the system menu.
+        if (m_touch && (wParam & 0xFFF0) == SC_KEYMENU && lParam != L' ')
+        {
+            PostMessageW(m_hwnd, WM_APP_SHOW_FLYOUT, IDM_MENU_PANEL, 0);
+            return 0;
+        }
+        break;
+
+    case WM_APP_SHOW_FLYOUT:
+        if (wParam == IDM_MENU_PANEL)
+        {
+            ShowMenuPanel();
+        }
+        else
+        {
+            ShowToolbarFlyout(static_cast<int>(wParam));
+        }
+        return 0;
+
+    case WM_SHOWWINDOW:
+        // Hidden (to the tray): the page, a window of its own, would stay on the screen.
+        if (wParam == FALSE)
+        {
+            SettingsPage::Close(OpenSettingsPage());
+            m_settingsPage = nullptr;
+        }
+        break;
 
     case WM_APP_MINIMIZED_TO_TRAY:
         // Still minimized (not restored meanwhile): hide it. Stays iconic, so
@@ -4461,6 +5008,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_MOVE:
+        SettingsPage::Place(OpenSettingsPage());
         // The suggestions of the filter stay where they were otherwise.
         if (m_filterWindow != nullptr)
         {
@@ -4471,7 +5019,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_NOTIFY:
     {
         const auto* header = reinterpret_cast<const NMHDR*>(lParam);
-        if (header->hwndFrom == m_toolbar && header->code == NM_RCLICK && m_images != nullptr)
+        if (header->hwndFrom == m_toolbar && header->code == NM_RCLICK && m_images != nullptr && !m_touch)
         {
             // The labels can be switched where they are.
             POINT point{};
@@ -4695,7 +5243,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         // current state; checking the format does not open the clipboard.
     {
         const bool files = ClipboardHasFiles();
-        HMENU menu = GetMenu(m_hwnd);
+        HMENU menu = m_menu;
 
         // The tray icon and the hotkey come after the first window: as they are now.
         UpdateApplicationMenuItems(menu);
@@ -4802,6 +5350,12 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_SETTINGCHANGE:
+        // The keyboard of a Surface detached or attached: touch mode Automatic follows.
+        // Every window gets the message; the first one switches all.
+        if (lParam != 0 && std::wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ConvertibleSlateMode") == 0)
+        {
+            UpdateTouchMode(false);
+        }
         // "Choose your app mode" or high contrast changed. Every window gets
         // the message; the first one re-themes all, the others find no change.
         if ((Theme::IsColorSetChange(lParam) || wParam == SPI_SETHIGHCONTRAST) && Theme::Update())

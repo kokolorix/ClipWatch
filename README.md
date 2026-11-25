@@ -316,6 +316,25 @@ installer. You run one EXE.
   paused.
 - **Light and dark theme:** follows the Windows setting, or can be chosen in
   **View → Theme**.
+- **Translate** is also a toolbar button (Ctrl+Shift+T): the selection, or
+  the whole text, with Claude.
+- **Touch mode** for tablets and a Surface without keyboard (**View → Touch
+  mode**: Automatic, On, Off). The menu bar gives way to a **Menu** button
+  that opens a panel on the left, as in the Windows calculator: the menus as
+  large rows, submenus open in place, **Settings** and **Exit** fixed at
+  the bottom. The toolbar
+  shows large buttons with their names below, as in Xodo; the fold levels
+  are one button with a flyout. The docks (Left, Bottom, Right) are buttons
+  of their own while there is room, else one **Panels** button with a
+  flyout; what still does not fit goes into **More**. The splitters of the
+  docks are wider, with a grip in the middle, and follow the finger. Context menus open as flyouts with large rows.
+  *Automatic* switches with the tablet posture of Windows, e.g. when the
+  keyboard of a Surface is detached. Alt and F10 open the panel.
+- **Settings page** (**File → Settings**, Ctrl+,): all options in the style
+  of the Windows 11 settings, as cards with switches; choices such as the
+  theme, the touch mode or the tab size unfold. Works with mouse, keyboard
+  and finger; Esc, Backspace or the back button close it. It shows and
+  changes the same options as the menus.
 - Window geometry and all view options are remembered between sessions.
 
 ### Tray, hotkey and single instance
@@ -372,6 +391,7 @@ ClipWatch notices a newer build and offers to switch to it.
 |---|---|
 | Win+Shift+V *(configurable)* | Show / hide ClipWatch from anywhere |
 | Ctrl+M | Monitor clipboard on/off (this window) |
+| Ctrl+, | Settings page |
 | Ctrl+N / Ctrl+W | New window / close window |
 | Ctrl+Q | Exit ClipWatch (all windows) |
 | Ctrl+H | Hide to tray |
@@ -489,6 +509,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `XPathCompletion.*` | Suggestions for the XPath filter (Ctrl+Space): names of the text, axes, functions, operators |
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |
+| `TouchMenu.*`, `SettingsPage.*`, `TouchUi.*` | Touch mode: menu panel and flyouts, the settings page, their shared drawing and scrolling |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
 | `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1` | Update check, update dialog and restart; values in the Credential Manager; the version marker of the post-build step |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |

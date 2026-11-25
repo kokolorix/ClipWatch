@@ -40,6 +40,8 @@
  * Rotate image right and left (Ctrl+R, Ctrl+Shift+R, toolbar button Rotate)
  * turn the image in the middle of the content by 90 degrees.
  *
+ * The toolbar has a Translate button too (Edit > Translate with Claude).
+ *
  * The toolbar also folds whole nesting levels of the CodeWindow (buttons 1
  * to 5, Alt+1 to Alt+5; pressed means folded), and its text labels can be
  * hidden for a compact toolbar (View menu or right-click on the toolbar).
@@ -114,6 +116,22 @@
  * status bar), the folded levels, the toolbar labels, the theme and the
  * zoom (also when changed with Ctrl+wheel) are remembered: each change is saved to the settings file at once, and new
  * windows start with the last choice.
+ *
+ * Touch mode (View > Touch mode; Automatic, On, Off) makes the windows
+ * easy to use with the finger, in the manner of Xodo or the Windows
+ * calculator: the menu bar gives way to a menu button that opens the menu
+ * panel (TouchMenu::ShowPanel), the toolbar has large buttons with their
+ * names below, the fold levels are one button with a flyout, the edges are
+ * three buttons that fold into one (Panels, a flyout) when the window is too
+ * narrow, and buttons that still do not fit go into "More". Context menus become
+ * flyouts with large rows (TouchMenu::TrackPopup). Automatic switches with
+ * the tablet posture of Windows, e.g. when the keyboard of a Surface is
+ * detached (WM_SETTINGCHANGE "ConvertibleSlateMode"). The menu stays the
+ * same: detached from the window (m_menu), it is still kept up to date
+ * and is what the panel, the flyouts and the settings page show.
+ *
+ * File > Settings (Ctrl+,) opens the SettingsPage over the window: the
+ * options of the menus as cards with switches, in the style of Windows 11.
  */
 
 #pragma once
@@ -201,6 +219,13 @@ public:
      */
     static bool CopyNewGuid(HWND owner);
 
+    /**
+     * @brief The menu of a window, also while touch mode has taken it from the window.
+     *
+     * @param window A MainWindow; for any other window its GetMenu.
+     */
+    [[nodiscard]] static HMENU MenuOf(HWND window) noexcept;
+
     /// @brief View settings new windows start with, e.g. as loaded at startup.
     static void SetViewSettings(const ViewSettings& settings) noexcept { s_settings = settings; }
 
@@ -236,6 +261,38 @@ private:
     void CreateToolbar();
     void ApplyToolbarLabels();
     void UpdateToolbarImages();
+
+    /// @brief @c true if touch mode should be on now: as chosen, or for Automatic the tablet posture on a touch screen.
+    [[nodiscard]] static bool TouchModeWanted() noexcept;
+
+    /// @brief Switches all windows to or from touch mode if TouchModeWanted changed; @p force: in any case.
+    static void UpdateTouchMode(bool force);
+
+    /// @brief Shows this window as s_touch says: menu bar or not, which toolbar.
+    void ApplyTouchMode();
+
+    /**
+     * @brief Touch mode: makes the toolbar fit the window.
+     *
+     * First the three edge buttons give way to Panels, one button with a
+     * flyout; then buttons go into "More", by priority (kOverflowOrder).
+     */
+    void FitToolbar();
+
+    /// @brief The button of @p command in screen coordinates; empty if it is not shown.
+    [[nodiscard]] RECT ToolbarButtonRect(int command) const;
+
+    /// @brief The menu button: shows the menu panel and carries out what is chosen.
+    void ShowMenuPanel();
+
+    /// @brief Fold, Panels and More of the touch toolbar: shows their flyout and carries out what is chosen.
+    void ShowToolbarFlyout(int command);
+
+    /// @brief File > Settings: shows the SettingsPage over this window.
+    void ShowSettings();
+
+    /// @brief The SettingsPage of this window if it is open, else @c nullptr.
+    [[nodiscard]] HWND OpenSettingsPage() const noexcept;
 
     /**
      * @brief Applies the current Theme to this window.
@@ -450,6 +507,12 @@ private:
     [[nodiscard]] std::wstring SelectedTextOfPanes() const;
 
     HWND            m_hwnd = nullptr;
+    HMENU           m_menu = nullptr;            ///< The menu bar; kept, not attached, in touch mode.
+    bool            m_touch = false;             ///< This window shows the touch layout.
+    std::vector<int> m_overflow;                 ///< Toolbar commands FitToolbar hid; they are in "More".
+    bool            m_docksFolded = false;       ///< FitToolbar showed Panels instead of the three edge buttons.
+    int             m_fittedWidth = -1;          ///< Client width FitToolbar fitted the toolbar to; -1: fit anew.
+    HWND            m_settingsPage = nullptr;    ///< The SettingsPage, if open.
     HWND            m_toolbar = nullptr;
     HWND            m_contentWindow = nullptr;
     ContentWindow*  m_content = nullptr;
@@ -502,4 +565,5 @@ private:
     static HWND s_topBeforeHiding;               ///< Activated again by ShowAll.
     static int s_nextNumber;                     ///< Number of the next window.
     static ViewSettings s_settings;              ///< Settings of the next window.
+    static bool s_touch;                         ///< Touch mode is on, see TouchModeWanted.
 };

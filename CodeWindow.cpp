@@ -7,6 +7,7 @@
 #include "CodeWindow.h"
 #include "Resource.h"
 #include "Theme.h"
+#include "TouchMenu.h"
 #include <commctrl.h>
 #include <algorithm>
 #include <cwchar>
@@ -2448,9 +2449,9 @@ void CodeWindow::OnStatusBarClick(POINT client)
     // Above the field, like the menus of VS Code's status bar.
     POINT screen{ m_tabWidthField.left, m_tabWidthField.top };
     ClientToScreen(m_hwnd, &screen);
-    const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN |
-                                                                 TPM_BOTTOMALIGN | TPM_LEFTBUTTON,
-                                                        screen.x, screen.y, 0, m_hwnd, nullptr));
+    const int chosen = static_cast<int>(TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN |
+                                                                        TPM_BOTTOMALIGN | TPM_LEFTBUTTON,
+                                                              screen.x, screen.y, m_hwnd));
     DestroyMenu(menu);
     if (chosen != 0 && chosen != current)
     {
@@ -2538,8 +2539,8 @@ void CodeWindow::OnContextMenu(POINT screen)
     AppendMenuW(menu, MF_STRING | folding, IDM_UNFOLD_ALL, L"&Unfold all\tAlt+Shift+0");
 
     // The commands are the top level window's, like those of the menu bar.
-    const UINT command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-                                                          screen.x, screen.y, 0, m_hwnd, nullptr));
+    const UINT command = TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+                                               screen.x, screen.y, m_hwnd);
     DestroyMenu(menu);
     switch (command)
     {

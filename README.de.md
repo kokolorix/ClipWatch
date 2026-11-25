@@ -342,6 +342,27 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Überwachung pausiert bleibt.
 - **Helles und dunkles Design:** folgt der Windows-Einstellung oder lässt sich
   unter **View → Theme** wählen.
+- **Translate** gibt es auch als Button in der Toolbar (Ctrl+Shift+T): die
+  Auswahl oder der ganze Text, mit Claude.
+- **Touch-Modus** für Tablets und das Surface ohne Tastatur (**View → Touch
+  mode**: Automatisch, Ein, Aus). Statt der Menüleiste öffnet ein
+  **Menu**-Button ein Panel am linken Rand, wie beim Windows-Rechner: die
+  Menüs als große Zeilen, Untermenüs öffnen sich an Ort und Stelle,
+  **Settings** und **Exit** fest
+  ganz unten. Die Toolbar zeigt große Buttons mit Beschriftung
+  darunter, wie Xodo; die Faltebenen sind ein Button mit Flyout. Die Docks
+  (Left, Bottom, Right) haben eigene Buttons, solange Platz ist, sonst einen
+  **Panels**-Button mit Flyout; was dann noch nicht passt, landet unter
+  **More**. Die Splitter der Docks sind breiter, haben in der Mitte einen
+  Griff und folgen dem Finger. Kontextmenüs öffnen sich als Flyouts
+  mit großen Zeilen. *Automatisch* schaltet mit dem Tablet-Modus von Windows
+  um, etwa wenn die Tastatur des Surface abgenommen wird. Alt und F10 öffnen
+  das Panel.
+- **Einstellungsseite** (**File → Settings**, Ctrl+,): alle Optionen im Stil
+  der Windows-11-Einstellungen, als Karten mit Schaltern; Auswahlen wie
+  Design, Touch-Modus oder Tabulatorbreite klappen auf. Bedienbar mit Maus,
+  Tastatur und Finger; Esc, Rücktaste oder der Zurück-Button schließen sie.
+  Sie zeigt und ändert dieselben Optionen wie die Menüs.
 - Fenstergeometrie und alle Ansichtsoptionen bleiben zwischen den Sitzungen
   erhalten.
 
@@ -402,6 +423,7 @@ ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
 |---|---|
 | Win+Shift+V *(einstellbar)* | ClipWatch von überall zeigen / ausblenden |
 | Ctrl+M | Überwachung an/aus (dieses Fenster) |
+| Ctrl+, | Einstellungsseite |
 | Ctrl+N / Ctrl+W | Neues Fenster / Fenster schließen |
 | Ctrl+Q | ClipWatch beenden (alle Fenster) |
 | Ctrl+H | In den Tray ausblenden |
@@ -521,6 +543,7 @@ zum Beispiel als lesbarer Text:
 | `XPathCompletion.*` | Vorschläge im XPath-Filter (Ctrl+Space): Namen des Textes, Achsen, Funktionen, Operatoren |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |
+| `TouchMenu.*`, `SettingsPage.*`, `TouchUi.*` | Touch-Modus: Menü-Panel und Flyouts, die Einstellungsseite, ihr gemeinsames Zeichnen und Scrollen |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
 | `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1` | Update-Prüfung, Update-Dialog und Neustart; Werte in der Anmeldeinformationsverwaltung; der Versionsmarker des Post-Build-Schritts |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |

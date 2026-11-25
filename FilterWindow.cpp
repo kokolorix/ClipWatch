@@ -86,6 +86,19 @@ namespace
         return MulDiv(value, static_cast<int>(dpi), 96);
     }
 
+    /**
+     * @brief Moves a control without letting Windows copy its old picture along.
+     *
+     * The splitter of the pane moves the controls on every step; copied, the
+     * buttons were left half drawn. Not copied, each one draws itself anew,
+     * and nothing else needs to be erased, so nothing flickers.
+     */
+    void PlaceControl(HWND control, int x, int y, int width, int height) noexcept
+    {
+        SetWindowPos(control, nullptr, x, y, std::max(0, width), std::max(0, height),
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+    }
+
     /// @brief A count with thousands separators, as the user's locale writes them.
     [[nodiscard]] std::wstring FormatCount(std::size_t count)
     {
@@ -468,19 +481,19 @@ void FilterWindow::Layout()
     const int inputWidth = inputSize.cx + GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) + Scale(8, dpi);
     const int namespaceWidth = namespaceSize.cx;
 
-    MoveWindow(m_label, x, y, labelSize.cx, rowHeight, TRUE);
+    PlaceControl(m_label, x, y, labelSize.cx, rowHeight);
     x += labelSize.cx + gap;
 
     const int expressionWidth = std::max(Scale(80, dpi), width - x - gap - inputWidth - gap - namespaceWidth - margin);
-    MoveWindow(m_expression, x, y, expressionWidth, Scale(300, dpi), TRUE);
+    PlaceControl(m_expression, x, y, expressionWidth, Scale(300, dpi));
     x += expressionWidth + gap;
-    MoveWindow(m_input, x, y, inputWidth, Scale(200, dpi), TRUE);
+    PlaceControl(m_input, x, y, inputWidth, Scale(200, dpi));
     x += inputWidth + gap;
-    MoveWindow(m_anyNamespace, x, y, namespaceWidth, rowHeight, TRUE);
+    PlaceControl(m_anyNamespace, x, y, namespaceWidth, rowHeight);
 
     const int statusTop = y + rowHeight + gap;
     const int statusHeight = metrics.tmHeight + Scale(4, dpi);
-    MoveWindow(m_status, margin, statusTop, std::max(0, width - 2 * margin), statusHeight, TRUE);
+    PlaceControl(m_status, margin, statusTop, std::max(0, width - 2 * margin), statusHeight);
 
     const int codeTop = statusTop + statusHeight + gap;
     MoveWindow(m_codeWindow, 0, codeTop, width, std::max(0, static_cast<int>(client.bottom) - codeTop), TRUE);

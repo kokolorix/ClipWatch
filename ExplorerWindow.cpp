@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "Resource.h"
 #include "Theme.h"
+#include "TouchMenu.h"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -81,6 +82,19 @@ namespace
     [[nodiscard]] int Scale(int value, UINT dpi) noexcept
     {
         return MulDiv(value, static_cast<int>(dpi), 96);
+    }
+
+    /**
+     * @brief Moves a control without letting Windows copy its old picture along.
+     *
+     * The splitter of the pane moves the controls on every step; copied, the
+     * buttons were left half drawn. Not copied, each one draws itself anew,
+     * and nothing else needs to be erased, so nothing flickers.
+     */
+    void PlaceControl(HWND control, int x, int y, int width, int height) noexcept
+    {
+        SetWindowPos(control, nullptr, x, y, std::max(0, width), std::max(0, height),
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
     }
 
     [[nodiscard]] bool SkippedFolder(const wchar_t* name) noexcept
@@ -418,11 +432,11 @@ void ExplorerWindow::Layout()
     {
         const int buttons = static_cast<int>(options.size());
         const int fieldRight = margin + std::max(0, fieldWidth - buttons * (button + step) - gap + step);
-        MoveWindow(field, margin, y, std::max(0, fieldRight - margin), rowHeight, TRUE);
+        PlaceControl(field, margin, y, std::max(0, fieldRight - margin), rowHeight);
         int x = fieldRight + gap;
         for (const Option option : options)
         {
-            MoveWindow(m_options[option], x, y, button, rowHeight, TRUE);
+            PlaceControl(m_options[option], x, y, button, rowHeight);
             x += button + step;
         }
         y += rowHeight + gap;
@@ -430,7 +444,7 @@ void ExplorerWindow::Layout()
     row(m_filter, { kFilterCase, kFilterRegex, kFlat });
     row(m_search, { kSearchCase, kSearchWord, kSearchRegex });
     const int statusHeight = metrics.tmHeight + Scale(4, dpi);
-    MoveWindow(m_status, margin, y, fieldWidth, statusHeight, TRUE);
+    PlaceControl(m_status, margin, y, fieldWidth, statusHeight);
     y += statusHeight + gap;
     MoveWindow(m_tree, 0, y, width, std::max(0, static_cast<int>(client.bottom) - y), TRUE);
 }
@@ -1457,7 +1471,7 @@ void ExplorerWindow::OnContextMenu(POINT screen)
     AppendMenuW(menu, MF_STRING, kMenuRefresh, L"Re&fresh\tF5");
     AppendMenuW(menu, MF_STRING, kMenuCollapse, L"Co&llapse all");
     const UINT command = static_cast<UINT>(
-        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, m_hwnd, nullptr));
+        TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, m_hwnd));
     DestroyMenu(menu);
     switch (command)
     {

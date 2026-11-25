@@ -221,6 +221,16 @@
 // Update check
 #define IDM_CHECK_UPDATES		32898
 
+// Touch: settings page, touch mode, menu panel and the touch toolbar's flyouts
+#define IDM_SETTINGS			32899
+#define IDM_TOUCH_AUTO			32900
+#define IDM_TOUCH_ON			32901
+#define IDM_TOUCH_OFF			32902
+#define IDM_MENU_PANEL			32903
+#define IDM_TOOLBAR_FOLD_MENU	32904
+#define IDM_TOOLBAR_DOCKS_MENU	32905
+#define IDM_TOOLBAR_MORE		32906
+
 // Update dialog
 #define IDD_UPDATE				131
 #define IDC_UPDATE_SOURCE		1018
@@ -252,7 +262,7 @@
 
 #define _APS_NO_MFC					132
 #define _APS_NEXT_RESOURCE_VALUE	132
-#define _APS_NEXT_COMMAND_VALUE		32899
+#define _APS_NEXT_COMMAND_VALUE		32907
 #define _APS_NEXT_CONTROL_VALUE		1023
 #define _APS_NEXT_SYMED_VALUE		110
 #endif

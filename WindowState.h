@@ -49,6 +49,17 @@ struct WindowState
 };
 
 /**
+ * @brief When ClipWatch shows its touch layout: large toolbar, menu panel instead of the menu bar,
+ *        touch menus; see MainWindow::TouchModeWanted.
+ */
+enum class TouchMode
+{
+    Automatic,  ///< While Windows is in the tablet posture (keyboard detached) on a touch screen.
+    On,         ///< Always.
+    Off,        ///< Never: the classic menu bar and toolbar.
+};
+
+/**
  * @brief View options the user switches in the toolbar.
  *
  * Stored in the same file as the geometry, in an object of its own:
@@ -63,7 +74,8 @@ struct WindowState
  *           "trayNotifications": true,
  *           "closeToTray": false,
  *           "minimizeToTray": false, "pdfPreviewPages": 5,
- *           "guidBraces": false, "guidUppercase": true, "hiddenDocks": [ "bottom" ] }
+ *           "guidBraces": false, "guidUppercase": true, "hiddenDocks": [ "bottom" ],
+ *           "touchMode": "auto" }
  * @endcode
  */
 struct ViewSettings
@@ -90,6 +102,7 @@ struct ViewSettings
     bool guidBraces = false;      ///< Copy new GUID: enclosed in braces, {...}.
     bool guidUppercase = true;    ///< Copy new GUID: hex digits A-F instead of a-f.
     unsigned hiddenDocks = 0;     ///< Edges switched off, bit 1 << DockSide; stored as "hiddenDocks": [ "left" ].
+    TouchMode touchMode = TouchMode::Automatic;  ///< View > Touch mode; stored as "auto", "on", "off".
 };
 
 /// Edge of the main window a DockPane is docked to; see DockPane.h.

@@ -112,6 +112,8 @@ BEGIN
         MENUITEM "Tray &balloon on clipboard change", IDM_TRAY_NOTIFICATIONS
         MENUITEM "Global hot&key...",     IDM_GLOBAL_HOTKEY
         MENUITEM SEPARATOR
+        MENUITEM "Setti&ngs...\tCtrl+,",  IDM_SETTINGS
+        MENUITEM SEPARATOR
         MENUITEM "E&xit\tCtrl+Q",        IDM_EXIT
     END
     POPUP "&Edit"
@@ -202,6 +204,12 @@ BEGIN
             MENUITEM "&8",                IDM_TAB_SIZE_8
         END
         MENUITEM "Toolbar &labels",       IDM_TOOLBAR_LABELS, CHECKED
+        POPUP "T&ouch mode"
+        BEGIN
+            MENUITEM "&Automatic (tablet posture)", IDM_TOUCH_AUTO
+            MENUITEM "&On",                       IDM_TOUCH_ON
+            MENUITEM "O&ff",                      IDM_TOUCH_OFF
+        END
         MENUITEM SEPARATOR
         MENUITEM "E&xplorer\tCtrl+Shift+E", IDM_EXPLORER
         POPUP "Explorer pla&cement"
@@ -300,6 +308,7 @@ IDC_CLIPWATCH ACCELERATORS
 BEGIN
     "?",            IDM_ABOUT,              ASCII,  ALT
     "/",            IDM_ABOUT,              ASCII,  ALT
+    0xBC,           IDM_SETTINGS,           VIRTKEY, CONTROL  // VK_OEM_COMMA: Ctrl+,
     "N",            IDM_NEW_WINDOW,         VIRTKEY, CONTROL
     "W",            IDM_CLOSE_WINDOW,       VIRTKEY, CONTROL
     "Q",            IDM_EXIT,               VIRTKEY, CONTROL
