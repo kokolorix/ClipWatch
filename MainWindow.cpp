@@ -2078,6 +2078,36 @@ void MainWindow::ShowToolbarFlyout(int command)
     SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(chosen, 0), fromToolbar ? reinterpret_cast<LPARAM>(toolbar) : 0);
 }
 
+void MainWindow::ShowClaudeUsage()
+{
+    const std::wstring address = LoadClaudeUsageAddress();
+    LOG_DETAILED_MESSAGE(Info, L"Claude usage", address);
+
+    // Without WebView2 in the default browser.
+    if (m_preview == nullptr || !m_preview->Available())
+    {
+        ShellExecuteW(m_hwnd, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+
+    // In a window of its own, as a copy is shown: this one keeps what it shows. Paused, so
+    // the clipboard does not replace the page; Monitor clipboard switches back to it.
+    const HWND hwnd = CreateNear(m_hwnd);
+    const auto found = std::find_if(s_windows.begin(), s_windows.end(),
+                                    [hwnd](const MainWindow* window) { return window->m_hwnd == hwnd; });
+    if (hwnd == nullptr || found == s_windows.end())
+    {
+        ShellExecuteW(m_hwnd, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    MainWindow& window = **found;
+    window.m_pinnedPage = address;
+    window.m_savedUsageAddress = address;
+    window.SetMonitoring(false);
+    window.UpdateCodePane();
+    window.UpdateTitle();
+}
+
 void MainWindow::ShowSettings()
 {
     if (m_menu == nullptr)
@@ -2188,8 +2218,10 @@ void MainWindow::UpdateCodePane()
     const Language language = hosted ? m_content->HostedLanguage() : Language::None;
     const bool canShow = hosted && m_preview != nullptr && m_preview->Available() && !(m_codeShown && m_code->Edited());
     const std::wstring_view address = canShow && m_webPages ? WebAddress(m_content->HostedText()) : std::wstring_view();
-    const bool page = canShow && (!address.empty() || (m_formatting && (language == Language::Markdown ||
-                                                                         language == Language::Html)));
+    // A page of its own (Help > Claude usage and costs) instead of the clipboard, while paused.
+    const bool pinned = !m_pinnedPage.empty() && m_preview != nullptr && m_preview->Available();
+    const bool page = pinned || (canShow && (!address.empty() || (m_formatting && (language == Language::Markdown ||
+                                                                                    language == Language::Html))));
     const bool show = hosted && !page;
     if (show)
     {
@@ -2200,7 +2232,11 @@ void MainWindow::UpdateCodePane()
         m_code->Clear();
         m_codeHasSelection = false;
     }
-    if (page && !address.empty())
+    if (pinned)
+    {
+        m_preview->ShowWebPage(m_pinnedPage);
+    }
+    else if (page && !address.empty())
     {
         m_preview->ShowWebPage(address);
     }
@@ -2678,6 +2714,12 @@ void MainWindow::SaveDocks()
 
 void MainWindow::ShowExplorerSelection(const ExplorerSelection& selection)
 {
+    // What is chosen in the explorer replaces a page of its own (Claude usage).
+    if (!selection.items.empty() && !m_pinnedPage.empty())
+    {
+        m_pinnedPage.clear();
+        UpdateTitle();
+    }
     if (m_content == nullptr || selection.items.empty())
     {
         return;
@@ -2830,7 +2872,11 @@ void MainWindow::UpdateTitle()
     {
         title += L" " + std::to_wstring(m_number);
     }
-    if (!m_monitoring)
+    if (!m_pinnedPage.empty())
+    {
+        title += L" \u2013 Claude usage";
+    }
+    else if (!m_monitoring)
     {
         title += L" \u2013 paused";  // en dash; escaped, the file is not UTF-8 for MSVC
     }
@@ -3187,7 +3233,8 @@ void MainWindow::SetMonitoring(bool monitoring)
 
         if (monitoring)
         {
-            // Catch up with whatever happened while paused.
+            // Catch up with whatever happened while paused; a page of its own gives way.
+            m_pinnedPage.clear();
             m_clipboardRetries = 0;
             RefreshFromClipboard(true);
         }
@@ -4753,6 +4800,9 @@ void MainWindow::OnCommand(int id)
     case IDM_ABOUT:
         DialogBoxW(hInst, MAKEINTRESOURCEW(IDD_ABOUTBOX), m_hwnd, About);
         break;
+    case IDM_CLAUDE_USAGE:
+        ShowClaudeUsage();
+        break;
     case IDM_LOG_FOLDER:
         LOG_MESSAGE(Debug, L"Help: open log folder");
         Log::OpenFolder(m_hwnd);
@@ -5209,6 +5259,20 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_WEB_PREVIEW_CHANGED:
+        // The usage page: a filter chosen on it (the API key, the range) is kept for the next time.
+        if (!m_pinnedPage.empty() && m_preview != nullptr)
+        {
+            const std::wstring address = m_preview->CurrentAddress();
+            static constexpr std::wstring_view kCostPage = L"https://platform.claude.com/cost";
+            if (address.starts_with(kCostPage) && address != m_savedUsageAddress)
+            {
+                m_savedUsageAddress = address;
+                if (!SaveClaudeUsageAddress(address))
+                {
+                    LOG_DETAILED_MESSAGE(Warning, L"Claude usage address could not be saved", GetSettingsFilePath().wstring());
+                }
+            }
+        }
         // Without the WebView2 runtime the source is shown instead.
         if (m_previewShown && m_preview != nullptr && !m_preview->Available())
         {

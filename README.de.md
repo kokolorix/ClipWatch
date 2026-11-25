@@ -330,6 +330,12 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   `claude-opus-5-5`, jede Modell-ID kann eingetippt werden).
 - Der Text geht nur an `api.anthropic.com`, wenn du eine Übersetzung
   anforderst.
+- **Help → Claude usage and costs** zeigt die Kostenseite der Claude Console
+  in der Webansicht eines neuen Fensters, pausiert, damit die Zwischenablage
+  sie nicht ersetzt (Monitor clipboard schaltet zurück). Einmal anmelden, die
+  Webansicht behält die Sitzung. Ein auf der Seite gewählter Filter, etwa der
+  API-Schlüssel von ClipWatch, bleibt fürs nächste Mal. Auch auf der
+  Einstellungsseite.
 
 ### Fenster
 - **Beliebig viele Fenster.** Jedes kann die Überwachung pausieren und

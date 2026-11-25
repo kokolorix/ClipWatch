@@ -305,6 +305,11 @@ installer. You run one EXE.
   (default `claude-opus-5-5`, any model id can be typed).
 - The text goes to `api.anthropic.com` only when you ask for a
   translation.
+- **Help → Claude usage and costs** shows the cost page of the Claude Console
+  in a new window's web view, paused so the clipboard does not replace it
+  (Monitor clipboard switches back). Sign in once; the web view keeps the
+  session. A filter chosen on the page, e.g. the API key of ClipWatch, is
+  kept for the next time. Also on the settings page.
 
 ### Windows
 - **Any number of windows.** Every window can pause monitoring and keep its

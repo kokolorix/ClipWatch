@@ -100,6 +100,10 @@
  * (ShowExplorerSelection), which pauses the window; entries of archives are
  * extracted first. View > Explorer placement moves it.
  *
+ * Help > Claude usage and costs opens the cost page of the Claude Console
+ * in a new, paused window's web view (ShowClaudeUsage); signed in once,
+ * WebView2 keeps the session.
+ *
  * Edit > Translate with Claude (Ctrl+Shift+T, also in the context menu of
  * the text) sends the selection, or the whole text, to the Claude API and
  * shows the translation in a TranslationWindow, docked on the right at
@@ -287,6 +291,16 @@ private:
 
     /// @brief Fold, Panels and More of the touch toolbar: shows their flyout and carries out what is chosen.
     void ShowToolbarFlyout(int command);
+
+    /**
+     * @brief Help > Claude usage and costs: the cost page of the Claude Console in a new window's web view.
+     *
+     * The window is paused, so the clipboard does not replace the page; the
+     * address as last left on the page (its filter) is kept for the next
+     * time, see LoadClaudeUsageAddress. Without WebView2 the default browser
+     * shows it.
+     */
+    void ShowClaudeUsage();
 
     /// @brief File > Settings: shows the SettingsPage over this window.
     void ShowSettings();
@@ -513,6 +527,8 @@ private:
     bool            m_docksFolded = false;       ///< FitToolbar showed Panels instead of the three edge buttons.
     int             m_fittedWidth = -1;          ///< Client width FitToolbar fitted the toolbar to; -1: fit anew.
     HWND            m_settingsPage = nullptr;    ///< The SettingsPage, if open.
+    std::wstring    m_pinnedPage;                ///< A web page shown instead of the clipboard (Claude usage); empty: none.
+    std::wstring    m_savedUsageAddress;         ///< The usage page's address saved last.
     HWND            m_toolbar = nullptr;
     HWND            m_contentWindow = nullptr;
     ContentWindow*  m_content = nullptr;
