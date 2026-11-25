@@ -365,6 +365,40 @@ details summary { cursor: pointer; }
         return L"application/octet-stream";
     }
 
+    /**
+     * @brief @c true if a new window a web page asks for is a popup rather than a link.
+     *
+     * Sign-in buttons open their popup with a size (window.open with "width=..."); the
+     * sign-in pages of the big providers are recognized by their host too.
+     */
+    bool IsPopupWindow(ICoreWebView2NewWindowRequestedEventArgs* args, const std::wstring& uri)
+    {
+        Microsoft::WRL::ComPtr<ICoreWebView2WindowFeatures> features;
+        if (SUCCEEDED(args->get_WindowFeatures(&features)) && features != nullptr)
+        {
+            BOOL hasSize = FALSE;
+            BOOL hasPosition = FALSE;
+            features->get_HasSize(&hasSize);
+            features->get_HasPosition(&hasPosition);
+            if (hasSize || hasPosition)
+            {
+                return true;
+            }
+        }
+        static constexpr const wchar_t* kSignInHosts[] = {
+            L"https://accounts.google.com/", L"https://appleid.apple.com/", L"https://login.microsoftonline.com/",
+            L"https://login.live.com/", L"https://github.com/login",
+        };
+        for (const wchar_t* host : kSignInHosts)
+        {
+            if (_wcsnicmp(uri.c_str(), host, wcslen(host)) == 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// @brief %LOCALAPPDATA%\\ClipWatch\\WebView2: the browser's cache and settings.
     std::wstring UserDataFolder()
     {
@@ -795,10 +829,20 @@ void WebPreview::OnController(void* created)
         MakeHandler<ICoreWebView2NewWindowRequestedEventHandler>(
             [this, alive](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT
             {
-                args->put_Handled(TRUE);
                 LPWSTR raw = nullptr;
                 args->get_Uri(&raw);
                 const std::wstring uri = TakeString(raw);
+
+                // A web page's popup window, such as "Continue with Google": WebView2 opens it as a
+                // window of its own, with the page's session and window.opener, so signing in works.
+                // In the default browser the page would never learn of it.
+                if (!alive.expired() && m_web && IsPopupWindow(args, uri))
+                {
+                    LOG_DETAILED_MESSAGE(Info, L"Popup window of the web page", uri);
+                    return S_OK;  // not handled: WebView2's own popup window
+                }
+
+                args->put_Handled(TRUE);
                 BOOL byUser = FALSE;
                 args->get_IsUserInitiated(&byUser);
                 if (!alive.expired() && byUser)
