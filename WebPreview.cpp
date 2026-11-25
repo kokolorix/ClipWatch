@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cwchar>
 #include <cwctype>
 #include <utility>
 #include <vector>
@@ -391,7 +392,7 @@ details summary { cursor: pointer; }
         };
         for (const wchar_t* host : kSignInHosts)
         {
-            if (_wcsnicmp(uri.c_str(), host, wcslen(host)) == 0)
+            if (_wcsnicmp(uri.c_str(), host, std::wcslen(host)) == 0)
             {
                 return true;
             }
