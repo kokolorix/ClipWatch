@@ -1580,7 +1580,12 @@ void MainWindow::CreateToolbar()
             button(image(kImageRotate), IDM_ROTATE_RIGHT, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Rotate"),
             button(image(kImageExplorer), IDM_EXPLORER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Explorer"),
             button(image(kImageFilter), IDM_XPATH_FILTER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"XPath"),
-            button(image(kImagePanels), IDM_TOOLBAR_DOCKS_MENU, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Panels"),
+            // The edges as buttons of their own; FitToolbar folds them into Panels when they do not fit.
+            button(image(kImageDockLeft), IDM_DOCK_SHOW_LEFT, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Left"),
+            button(image(kImageDockBottom), IDM_DOCK_SHOW_BOTTOM, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Bottom"),
+            button(image(kImageDockRight), IDM_DOCK_SHOW_RIGHT, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Right"),
+            button(image(kImagePanels), IDM_TOOLBAR_DOCKS_MENU, TBSTATE_ENABLED | TBSTATE_HIDDEN,
+                   BTNS_BUTTON | BTNS_AUTOSIZE, L"Panels"),
             button(image(kImageSettings), IDM_SETTINGS, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Settings"),
             // Shown by FitToolbar when buttons do not fit.
             button(image(kImageMore), IDM_TOOLBAR_MORE, TBSTATE_ENABLED | TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE,
@@ -1588,6 +1593,7 @@ void MainWindow::CreateToolbar()
         };
         SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
         m_overflow.clear();
+        m_docksFolded = false;
         ApplyToolbarLabels();
         return;
     }
@@ -1875,26 +1881,51 @@ void MainWindow::FitToolbar()
     RECT client{};
     GetClientRect(m_hwnd, &client);
     const int room = client.right - client.left;
+    static constexpr int kDockCommands[] = { IDM_DOCK_SHOW_LEFT, IDM_DOCK_SHOW_BOTTOM, IDM_DOCK_SHOW_RIGHT };
 
-    const std::vector<int> before = m_overflow;
-    SendMessageW(m_toolbar, WM_SETREDRAW, FALSE, 0);
-    for (const int command : m_overflow)
+    auto hide = [this](int command, bool hidden)
     {
-        SendMessageW(m_toolbar, TB_HIDEBUTTON, static_cast<WPARAM>(command), MAKELPARAM(FALSE, 0));
-    }
-    m_overflow.clear();
-    SendMessageW(m_toolbar, TB_HIDEBUTTON, IDM_TOOLBAR_MORE, MAKELPARAM(TRUE, 0));
-
+        SendMessageW(m_toolbar, TB_HIDEBUTTON, static_cast<WPARAM>(command), MAKELPARAM(hidden ? TRUE : FALSE, 0));
+    };
     auto width = [this]
     {
         SIZE size{};
         SendMessageW(m_toolbar, TB_GETMAXSIZE, 0, reinterpret_cast<LPARAM>(&size));
         return static_cast<int>(size.cx);
     };
+
+    // Everything shown first: the edges as three buttons, no Panels, no More.
+    const std::vector<int> before = m_overflow;
+    const bool foldedBefore = m_docksFolded;
+    SendMessageW(m_toolbar, WM_SETREDRAW, FALSE, 0);
+    for (const int command : m_overflow)
+    {
+        hide(command, false);
+    }
+    m_overflow.clear();
+    for (const int command : kDockCommands)
+    {
+        hide(command, false);
+    }
+    hide(IDM_TOOLBAR_DOCKS_MENU, true);
+    hide(IDM_TOOLBAR_MORE, true);
+    m_docksFolded = false;
+
+    // Too narrow: first the edges become one button with a flyout.
     if (width() > room)
     {
-        // As in Xodo: what does not fit is behind "More", the least used first.
-        SendMessageW(m_toolbar, TB_HIDEBUTTON, IDM_TOOLBAR_MORE, MAKELPARAM(FALSE, 0));
+        for (const int command : kDockCommands)
+        {
+            hide(command, true);
+        }
+        hide(IDM_TOOLBAR_DOCKS_MENU, false);
+        m_docksFolded = true;
+    }
+
+    // Still too narrow: as in Xodo, what does not fit is behind "More", the least used first.
+    if (width() > room)
+    {
+        hide(IDM_TOOLBAR_MORE, false);
         for (const int command : kOverflowOrder)
         {
             if (width() <= room)
@@ -1905,12 +1936,12 @@ void MainWindow::FitToolbar()
             {
                 continue;
             }
-            SendMessageW(m_toolbar, TB_HIDEBUTTON, static_cast<WPARAM>(command), MAKELPARAM(TRUE, 0));
+            hide(command, true);
             m_overflow.push_back(command);
         }
     }
     SendMessageW(m_toolbar, WM_SETREDRAW, TRUE, 0);
-    if (m_overflow != before)
+    if (m_overflow != before || m_docksFolded != foldedBefore)
     {
         InvalidateRect(m_toolbar, nullptr, TRUE);
     }

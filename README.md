@@ -323,8 +323,9 @@ installer. You run one EXE.
   that opens a panel on the left, as in the Windows calculator: the menus as
   large rows, submenus open in place, **Settings** at the bottom. The toolbar
   shows large buttons with their names below, as in Xodo; the fold levels
-  and the docks are one button each with a flyout, and what does not fit
-  goes into **More**. Context menus open as flyouts with large rows.
+  are one button with a flyout. The docks (Left, Bottom, Right) are buttons
+  of their own while there is room, else one **Panels** button with a
+  flyout; what still does not fit goes into **More**. Context menus open as flyouts with large rows.
   *Automatic* switches with the tablet posture of Windows, e.g. when the
   keyboard of a Surface is detached. Alt and F10 open the panel.
 - **Settings page** (**File → Settings**, Ctrl+,): all options in the style

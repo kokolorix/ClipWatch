@@ -349,8 +349,10 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   **Menu**-Button ein Panel am linken Rand, wie beim Windows-Rechner: die
   Menüs als große Zeilen, Untermenüs öffnen sich an Ort und Stelle,
   **Settings** ganz unten. Die Toolbar zeigt große Buttons mit Beschriftung
-  darunter, wie Xodo; Faltebenen und Docks sind je ein Button mit Flyout, und
-  was nicht passt, landet unter **More**. Kontextmenüs öffnen sich als Flyouts
+  darunter, wie Xodo; die Faltebenen sind ein Button mit Flyout. Die Docks
+  (Left, Bottom, Right) haben eigene Buttons, solange Platz ist, sonst einen
+  **Panels**-Button mit Flyout; was dann noch nicht passt, landet unter
+  **More**. Kontextmenüs öffnen sich als Flyouts
   mit großen Zeilen. *Automatisch* schaltet mit dem Tablet-Modus von Windows
   um, etwa wenn die Tastatur des Surface abgenommen wird. Alt und F10 öffnen
   das Panel.

@@ -121,8 +121,9 @@
  * easy to use with the finger, in the manner of Xodo or the Windows
  * calculator: the menu bar gives way to a menu button that opens the menu
  * panel (TouchMenu::ShowPanel), the toolbar has large buttons with their
- * names below, the fold levels and the edges are each one button with a
- * flyout, and buttons that do not fit go into "More". Context menus become
+ * names below, the fold levels are one button with a flyout, the edges are
+ * three buttons that fold into one (Panels, a flyout) when the window is too
+ * narrow, and buttons that still do not fit go into "More". Context menus become
  * flyouts with large rows (TouchMenu::TrackPopup). Automatic switches with
  * the tablet posture of Windows, e.g. when the keyboard of a Surface is
  * detached (WM_SETTINGCHANGE "ConvertibleSlateMode"). The menu stays the
@@ -270,7 +271,12 @@ private:
     /// @brief Shows this window as s_touch says: menu bar or not, which toolbar.
     void ApplyTouchMode();
 
-    /// @brief Touch mode: hides the toolbar buttons that do not fit, by priority, and shows "More" for them.
+    /**
+     * @brief Touch mode: makes the toolbar fit the window.
+     *
+     * First the three edge buttons give way to Panels, one button with a
+     * flyout; then buttons go into "More", by priority (kOverflowOrder).
+     */
     void FitToolbar();
 
     /// @brief The button of @p command in screen coordinates; empty if it is not shown.
@@ -504,6 +510,7 @@ private:
     HMENU           m_menu = nullptr;            ///< The menu bar; kept, not attached, in touch mode.
     bool            m_touch = false;             ///< This window shows the touch layout.
     std::vector<int> m_overflow;                 ///< Toolbar commands FitToolbar hid; they are in "More".
+    bool            m_docksFolded = false;       ///< FitToolbar showed Panels instead of the three edge buttons.
     HWND            m_settingsPage = nullptr;    ///< The SettingsPage, if open.
     HWND            m_toolbar = nullptr;
     HWND            m_contentWindow = nullptr;
