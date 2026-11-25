@@ -77,6 +77,11 @@ constexpr UINT WM_CODE_MINIMAP_WIDTH_CHANGED = WM_APP + 25;
 /// and its source follow each other with it.
 constexpr UINT WM_CODE_SCROLLED = WM_APP + 26;
 
+/// Sent to the parent when the selection or the caret moved, by the user or
+/// by the program; see CodeWindow::SelectedLines. The translation and its
+/// source select the matching lines with it.
+constexpr UINT WM_CODE_SELECTION_MOVED = WM_APP + 27;
+
 /**
  * @brief The code child window; one instance per window handle.
  */
@@ -205,6 +210,21 @@ public:
 
     /// @brief The line (from 0) the selection starts in, or the caret's.
     [[nodiscard]] std::size_t SelectionStartLine() const;
+
+    /// @brief The lines the selection spans, first and last; a selection ending at a line start ends before it.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> SelectedLines() const;
+
+    /// @brief Anchor and caret, to tell a selection made here from one made by the user.
+    [[nodiscard]] std::pair<sptr_t, sptr_t> SelectionPositions() const;
+
+    /**
+     * @brief Selects the lines @p first to @p last whole, without scrolling;
+     *        with @p caretOnly just puts the caret at the start of @p first.
+     */
+    void SelectLines(std::size_t first, std::size_t last, bool caretOnly);
+
+    /// @brief Changes with each new text and each edit: whether the text is still the one it was.
+    [[nodiscard]] unsigned ContentVersion() const noexcept { return m_contentVersion; }
 
     [[nodiscard]] bool HasSelection() const;
     [[nodiscard]] std::wstring SelectedText() const;
@@ -607,6 +627,7 @@ private:
     bool  m_loading = false;       ///< SetContent is replacing the text; not an edit.
     bool  m_xpathCommand = false;  ///< See SetXPathCommand.
     bool  m_translateCommand = false;  ///< See SetTranslateCommand.
+    unsigned m_contentVersion = 1; ///< See ContentVersion.
 
     int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
     std::wstring m_statusPosition;     ///< Left: caret or selection.

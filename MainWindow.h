@@ -124,11 +124,13 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 class CodeWindow;
@@ -443,6 +445,7 @@ private:
     HWND            m_explorerWindow = nullptr;  ///< The explorer of this window; @c nullptr if closed.
     HWND            m_translationWindow = nullptr;  ///< The translation of this window; @c nullptr if closed.
     double          m_syncedTop = -1;            ///< TopLine of the code view as the translation set it; its scroll notice is ignored.
+    std::pair<std::intptr_t, std::intptr_t> m_syncedSelection{ -1, -1 };  ///< Selection the translation set; its notice is ignored.
     HWND            m_lastFocus = nullptr;       ///< In a docked tool when the window was deactivated.
     std::shared_ptr<ExplorerReveal> m_pendingReveal;  ///< Selected once the inspection of the explorer's choice is in.
     bool            m_codeShown = false;         ///< The CodeWindow shows a block.

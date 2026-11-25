@@ -449,7 +449,7 @@ void TranslationWindow::OnSettingsChanged()
 
 // ---------------------------------------------------------------------------- translating
 
-void TranslationWindow::Translate(const std::wstring& text, std::size_t firstLine, const std::wstring& source,
+void TranslationWindow::Translate(const std::wstring& text, std::size_t firstLine, unsigned version,
                                   const std::wstring& what)
 {
     // A language typed but not confirmed yet counts.
@@ -460,8 +460,9 @@ void TranslationWindow::Translate(const std::wstring& text, std::size_t firstLin
     }
     m_text = text;
     m_what = what;
-    m_source = source;
-    m_sourceShown = !source.empty();
+    m_sourceVersion = version;
+    m_sourceShown = version != 0;
+    m_doneStatus.clear();
     m_firstLine = firstLine;
     m_textLines = CountLines(text);
     Start();
@@ -556,6 +557,7 @@ void TranslationWindow::OnEvent(unsigned generation, const ClaudeTranslationEven
             status += L" The lines do not match exactly; scrolling follows proportionally.";
         }
         SetStatus(status, !event.text.empty());
+        m_doneStatus = status;
         LOG_DETAILED_MESSAGE(Info, L"Translation finished", std::wstring(time));
         break;
     }
@@ -587,6 +589,7 @@ void TranslationWindow::Refresh()
     }
     m_dirty = false;
     m_code->SetContent(m_translation, Language::None, {});
+    m_setSelection = m_code->SelectionPositions();  // the caret SetContent placed is not the user's
     if (Synchronized())
     {
         FollowSource(m_sourceTop);
@@ -600,18 +603,62 @@ bool TranslationWindow::Synchronized() const noexcept
     return m_sourceShown && !m_text.empty();
 }
 
-void TranslationWindow::SetMainText(const std::wstring& text)
+void TranslationWindow::SetMainVersion(unsigned version)
 {
-    const bool shown = !m_source.empty() && text == m_source;
+    const bool shown = m_sourceVersion != 0 && version == m_sourceVersion;
     if (shown == m_sourceShown)
     {
         return;
     }
     m_sourceShown = shown;
-    if (!shown && !m_running && !m_text.empty())
+    if (m_running || m_text.empty())
+    {
+        return;
+    }
+    if (!shown)
     {
         SetStatus(L"The window shows another text now; Translate translates it.", false);
     }
+    else if (!m_doneStatus.empty())
+    {
+        SetStatus(m_doneStatus, false);
+    }
+}
+
+void TranslationWindow::FollowSourceSelection(std::size_t first, std::size_t last, bool caretOnly)
+{
+    if (!Synchronized() || m_code == nullptr || m_translation.empty())
+    {
+        return;
+    }
+    // Lines before the translated part (a selection was translated) have nothing here.
+    if (last < m_firstLine)
+    {
+        return;
+    }
+    const std::size_t from = static_cast<std::size_t>(TranslationLine(static_cast<double>(std::max(first, m_firstLine))));
+    std::size_t to = static_cast<std::size_t>(TranslationLine(static_cast<double>(last) + 0.999));
+    to = std::max(from, std::min(to, m_code->LineCount() - 1));
+    if (from >= m_code->LineCount())
+    {
+        return;
+    }
+    m_code->SelectLines(from, to, caretOnly);
+    m_setSelection = m_code->SelectionPositions();
+}
+
+bool TranslationWindow::SourceSelection(std::size_t& first, std::size_t& last, bool& caretOnly) const
+{
+    if (!Synchronized() || m_code == nullptr || m_translation.empty())
+    {
+        return false;
+    }
+    const auto [from, to] = m_code->SelectedLines();
+    caretOnly = !m_code->HasSelection();
+    first = static_cast<std::size_t>(SourceLine(static_cast<double>(from)));
+    last = static_cast<std::size_t>(SourceLine(static_cast<double>(to) + 0.999));
+    last = std::max(first, std::min(last, m_firstLine + m_textLines - 1));
+    return true;
 }
 
 double TranslationWindow::TranslationLine(double sourceLine) const
@@ -879,6 +926,15 @@ LRESULT TranslationWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lPa
                 m_setTop = -1;
                 SendMessageW(m_main, WM_TRANSLATION_SCROLLED, 0, 0);
             }
+        }
+        return 0;
+
+    case WM_CODE_SELECTION_MOVED:
+        // Selected by the user (not by FollowSourceSelection): the main window selects the matching lines.
+        if (m_code != nullptr && Synchronized() && !m_running && m_code->SelectionPositions() != m_setSelection)
+        {
+            m_setSelection = { -1, -1 };
+            SendMessageW(m_main, WM_TRANSLATION_SELECTED, 0, 0);
         }
         return 0;
 

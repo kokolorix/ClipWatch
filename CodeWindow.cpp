@@ -472,6 +472,7 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
         return;
     }
     const bool resetScroll = text != m_text;
+    ++m_contentVersion;
 
     const sptr_t firstLine = m_editor(SCI_GETFIRSTVISIBLELINE);
     const std::string utf8 = ToUtf8(text);
@@ -567,6 +568,7 @@ std::wstring CodeWindow::Text() const
 void CodeWindow::OnTextEdited()
 {
     m_edited = true;
+    ++m_contentVersion;
 
     // The scanner's runs (CSV) no longer fit the text; the styles of the
     // edit stay as they are until the next SetContent.
@@ -2295,6 +2297,10 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         {
             SendMessageW(GetParent(m_hwnd), WM_CODE_SCROLLED, 0, 0);
         }
+        if ((notification.updated & SC_UPDATE_SELECTION) != 0)
+        {
+            SendMessageW(GetParent(m_hwnd), WM_CODE_SELECTION_MOVED, 0, 0);
+        }
         break;
 
     case SCN_MODIFIED:
@@ -2344,6 +2350,35 @@ void CodeWindow::ScrollTopTo(double line)
     {
         m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(display));
     }
+}
+
+std::pair<std::size_t, std::size_t> CodeWindow::SelectedLines() const
+{
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    const sptr_t first = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+    sptr_t last = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end));
+    if (last > first && m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(last)) == end)
+    {
+        --last;  // up to the start of the next line: that line is not selected
+    }
+    return { static_cast<std::size_t>(std::max<sptr_t>(0, first)), static_cast<std::size_t>(std::max<sptr_t>(0, last)) };
+}
+
+std::pair<sptr_t, sptr_t> CodeWindow::SelectionPositions() const
+{
+    return { m_editor(SCI_GETANCHOR), m_editor(SCI_GETCURRENTPOS) };
+}
+
+void CodeWindow::SelectLines(std::size_t first, std::size_t last, bool caretOnly)
+{
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    const sptr_t from = std::clamp<sptr_t>(static_cast<sptr_t>(first), 0, std::max<sptr_t>(0, lines - 1));
+    const sptr_t to = std::clamp<sptr_t>(static_cast<sptr_t>(last), from, std::max<sptr_t>(0, lines - 1));
+    const sptr_t start = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(from));
+    const sptr_t end = caretOnly ? start : m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(to));
+    // SETSELECTION does not scroll the caret into view: the scrolling follows the other view on its own.
+    m_editor(SCI_SETSELECTION, static_cast<uptr_t>(end), start);
 }
 
 std::size_t CodeWindow::LineCount() const

@@ -972,8 +972,18 @@ T -> T : alle 120 ms SetContent + FollowSource
   ignoriert deren Meldung, damit kein Pingpong entsteht. Zeile *n* der
   Übersetzung entspricht Startzeile + *n*; weichen die Zeilenzahlen nach
   dem Ende um mehr als eine ab, wird anteilig umgerechnet.
-  `SetMainText` (aus `UpdateFilterSource`) schaltet das Mitlaufen ab,
-  sobald das Hauptfenster einen anderen Text zeigt.
+  Ob das Hauptfenster noch denselben Text zeigt, sagt
+  `CodeWindow::ContentVersion` (zählt bei jedem neuen Text und jeder
+  Bearbeitung hoch); `SetMainVersion` wird vor jedem Abgleich aufgerufen.
+  Die Übersetzung übernimmt *Word wrap* des Hauptfensters.
+- **Synchrone Auswahl:** `CodeWindow` meldet jede Bewegung von Auswahl
+  oder Schreibmarke mit `WM_CODE_SELECTION_MOVED`. `SelectedLines` liefert
+  die Zeilen, `SelectLines` markiert ganze Zeilen per `SCI_SETSELECTION`
+  (ohne zu scrollen). Hauptfenster → `FollowSourceSelection`, Übersetzung →
+  `WM_TRANSLATION_SELECTED` und `SourceSelection`; wie beim Scrollen merkt
+  sich jede Seite die selbst gesetzte Auswahl (`m_setSelection`,
+  `m_syncedSelection`). Eine so gesetzte Auswahl im Hauptfenster zählt für
+  *Translate* nicht als Auswahl.
 - **Zielsprache:** Combo-Box mit gängigen Sprachen, frei editierbar.
   Auswahl oder Enter speichert sie in `TranslationSettings::language` und
   übersetzt denselben Text neu; Verlassen des Feldes speichert nur.

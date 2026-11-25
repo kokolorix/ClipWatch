@@ -269,8 +269,12 @@ installer. You run one EXE.
 - **Scrolls with the original**: Claude is asked to keep the lines, so
   line *n* of the translation is line *n* of the text. Scrolling either
   side scrolls the other to the same line, also within wrapped lines. Should
-  the line counts differ, the lines are mapped proportionally. Once the
-  window shows another text, the translation stops following and says so.
+  the line counts differ, the lines are mapped proportionally. The
+  translation wraps long lines as the text does (View → Word wrap).
+- **Selects with the original**: selecting lines (a paragraph) on one side
+  selects the matching lines on the other; a click puts the caret on the
+  matching line. Once the window shows another text, the translation stops
+  following and says so; when the text is back, it follows again.
 - **Target language** at the top of the pane: a list of common languages,
   or type any other (*Swiss German*, *Plain English*, ...). The choice is
   kept and used for every translation **until you change it**; changing it

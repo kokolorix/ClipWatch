@@ -1919,7 +1919,8 @@ void MainWindow::TranslateText()
     if (CodePaneShown())
     {
         source = m_code->Text();
-        if (m_code->HasSelection())
+        // A selection the translation made (the lines matching its own) is not one to translate.
+        if (m_code->HasSelection() && m_code->SelectionPositions() != m_syncedSelection)
         {
             text = m_code->SelectedText();
             firstLine = m_code->SelectionStartLine();
@@ -1964,7 +1965,7 @@ void MainWindow::TranslateText()
     }
     what += L" (" + std::to_wstring(lines) + (lines == 1 ? L" line)" : L" lines)");
     translation->SetWordWrap(m_wordWrap);
-    translation->Translate(text, firstLine, source, what);
+    translation->Translate(text, firstLine, CodePaneShown() ? m_code->ContentVersion() : 0u, what);
     if (CodePaneShown())
     {
         translation->FollowSource(m_code->TopLine());
@@ -1975,7 +1976,7 @@ void MainWindow::UpdateTranslationSource()
 {
     if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
     {
-        translation->SetMainText(CodePaneShown() ? m_code->Text() : std::wstring());
+        translation->SetMainVersion(CodePaneShown() ? m_code->ContentVersion() : 0u);
     }
 }
 
@@ -4463,6 +4464,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
             translation != nullptr && CodePaneShown())
         {
+            UpdateTranslationSource();
             if (const double top = m_code->TopLine(); std::abs(top - m_syncedTop) > 1e-6)
             {
                 m_syncedTop = -1;
@@ -4471,10 +4473,42 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         }
         return 0;
 
+    case WM_CODE_SELECTION_MOVED:
+        // Selected in the text (not by the translation): the translation selects the matching lines.
+        if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            UpdateTranslationSource();
+            if (const auto positions = m_code->SelectionPositions(); positions != m_syncedSelection)
+            {
+                m_syncedSelection = { -1, -1 };
+                const auto [first, last] = m_code->SelectedLines();
+                translation->FollowSourceSelection(first, last, !m_code->HasSelection());
+            }
+        }
+        return 0;
+
+    case WM_TRANSLATION_SELECTED:
+        if (const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            UpdateTranslationSource();
+            std::size_t first = 0;
+            std::size_t last = 0;
+            bool caretOnly = true;
+            if (translation->SourceSelection(first, last, caretOnly))
+            {
+                m_code->SelectLines(first, last, caretOnly);
+                m_syncedSelection = m_code->SelectionPositions();
+            }
+        }
+        return 0;
+
     case WM_TRANSLATION_SCROLLED:
         if (const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
             translation != nullptr && CodePaneShown())
         {
+            UpdateTranslationSource();
             if (const double line = translation->SourceTopLine(); line >= 0)
             {
                 m_code->ScrollTopTo(line);

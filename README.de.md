@@ -291,8 +291,13 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   *n* der Übersetzung ist also Zeile *n* des Textes. Wer eine Seite scrollt,
   scrollt die andere an dieselbe Zeile, auch innerhalb umbrochener Zeilen.
   Stimmen die Zeilenzahlen doch nicht überein, werden die Zeilen anteilig
-  zugeordnet. Zeigt das Fenster einen anderen Text, folgt die Übersetzung
-  nicht mehr und sagt das.
+  zugeordnet. Die Übersetzung bricht lange Zeilen um wie der Text (View →
+  Word wrap).
+- **Markiert mit dem Original**: Wer auf einer Seite Zeilen (einen Absatz)
+  markiert, markiert auf der anderen die passenden Zeilen; ein Klick setzt
+  die Schreibmarke auf die passende Zeile. Zeigt das Fenster einen anderen
+  Text, folgt die Übersetzung nicht mehr und sagt das; kommt der Text
+  zurück, folgt sie wieder.
 - **Zielsprache** oben im Bereich: eine Liste gängiger Sprachen, oder jede
   andere eintippen (*Schweizerdeutsch*, *Einfaches Deutsch*, ...). Die Wahl
   bleibt gespeichert und gilt für jede Übersetzung, **bis du sie änderst**;
