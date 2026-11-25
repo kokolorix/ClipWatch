@@ -129,6 +129,15 @@
     <ClInclude Include="Theme.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="SettingsPage.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TouchMenu.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TouchUi.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="TrayIcon.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -159,6 +168,15 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Theme.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="SettingsPage.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TouchMenu.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TouchUi.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="TrayIcon.cpp">

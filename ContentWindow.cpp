@@ -5,8 +5,10 @@
 
 #include "pch.h"
 #include "ContentWindow.h"
+#include "MainWindow.h"
 #include "Resource.h"
 #include "Theme.h"
+#include "TouchMenu.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <cmath>
@@ -685,9 +687,10 @@ void ContentWindow::OnContextMenu(POINT screen)
         return;
     }
 
-    // The top level window knows what can be copied; its menu bar is kept up to date.
+    // The top level window knows what can be copied; its menu is kept up to date,
+    // also while touch mode shows it in the menu panel instead of the menu bar.
     HWND root = GetAncestor(m_hwnd, GA_ROOT);
-    HMENU bar = GetMenu(root);
+    HMENU bar = MainWindow::MenuOf(root);
     struct Item
     {
         UINT           id;
@@ -734,8 +737,8 @@ void ContentWindow::OnContextMenu(POINT screen)
         AppendMenuW(menu, MF_STRING, IDM_ROTATE_LEFT, L"Rotate &left\tCtrl+Shift+R");
     }
 
-    const UINT command = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-                                                          screen.x, screen.y, 0, m_hwnd, nullptr));
+    const UINT command = TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+                                               screen.x, screen.y, m_hwnd);
     DestroyMenu(menu);
     if (command == IDM_ROTATE_RIGHT || command == IDM_ROTATE_LEFT)
     {

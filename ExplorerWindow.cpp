@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "Resource.h"
 #include "Theme.h"
+#include "TouchMenu.h"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -1457,7 +1458,7 @@ void ExplorerWindow::OnContextMenu(POINT screen)
     AppendMenuW(menu, MF_STRING, kMenuRefresh, L"Re&fresh\tF5");
     AppendMenuW(menu, MF_STRING, kMenuCollapse, L"Co&llapse all");
     const UINT command = static_cast<UINT>(
-        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, m_hwnd, nullptr));
+        TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, m_hwnd));
     DestroyMenu(menu);
     switch (command)
     {

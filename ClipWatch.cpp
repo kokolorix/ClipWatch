@@ -506,6 +506,7 @@ namespace
             case VK_SPACE:  text += L"Space"; break;
             case VK_OEM_PLUS:  text += L"+"; break;
             case VK_OEM_MINUS: text += L"-"; break;
+            case VK_OEM_COMMA: text += L","; break;
             case VK_ADD:       text += L"Num +"; break;
             case VK_SUBTRACT:  text += L"Num -"; break;
             case VK_NUMPAD0:   text += L"Num 0"; break;

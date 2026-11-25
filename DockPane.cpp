@@ -9,6 +9,7 @@
 #include "DockManager.h"
 #include "Log.h"
 #include "Theme.h"
+#include "TouchMenu.h"
 #include <commctrl.h>
 #include <algorithm>
 #include <cstdlib>
@@ -1249,7 +1250,7 @@ void DockPane::ShowMenu(POINT screen)
         CheckMenuRadioItem(menu, kMenuDockLeft, kMenuDockBottom, kMenuDockLeft + static_cast<UINT>(m_side), MF_BYCOMMAND);
     }
     const UINT command = static_cast<UINT>(
-        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, m_hwnd, nullptr));
+        TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, m_hwnd));
     DestroyMenu(menu);
     DockManager& manager = *m_manager;
     switch (command)

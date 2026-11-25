@@ -326,6 +326,15 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="SingleInstance.h">
       <DependentUpon>SingleInstance.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="SettingsPage.h">
+      <DependentUpon>SettingsPage.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="TouchMenu.h">
+      <DependentUpon>TouchMenu.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="TouchUi.h">
+      <DependentUpon>TouchUi.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="TrayIcon.h">
       <DependentUpon>TrayIcon.cpp</DependentUpon>
     </ClInclude>
@@ -429,6 +438,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="Credentials.cpp" />
     <ClCompile Include="Updater.cpp" />
     <ClCompile Include="SingleInstance.cpp" />
+    <ClCompile Include="SettingsPage.cpp" />
+    <ClCompile Include="TouchMenu.cpp" />
+    <ClCompile Include="TouchUi.cpp" />
     <ClCompile Include="TrayIcon.cpp" />
     <ClCompile Include="CodeTouch.cpp" />
     <ClCompile Include="CodeWindow.cpp" />
