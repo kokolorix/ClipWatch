@@ -239,14 +239,17 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
       <Command Condition="'$(Configuration)'=='Release'">
 xcopy /Y /D /Q "$(ProjectDir)Debug-Log.cmd" "$(TargetDir)" &gt;nul
 xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\WriteBuildInfo.ps1" -ExePath "$(TargetPath)" -VersionHeader "$(ProjectDir)Version.h" -OutputPath "$(TargetDir)ClipWatch.version.json"
 if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
   tasklist /FI "IMAGENAME eq $(TargetFileName)" /NH | find /I "$(TargetFileName)" &gt;nul &amp;&amp; taskkill /IM "$(TargetFileName)" &gt;nul
   xcopy /Y /D /Q "$(TargetPath)" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
   xcopy /Y /D /Q "$(TargetDir)Debug-Log.cmd" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
   xcopy /Y /D /Q "$(TargetDir)Debug-Log.ps1" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
+  rem The marker last: it must never announce an executable that is not there yet.
+  xcopy /Y /Q "$(TargetDir)ClipWatch.version.json" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
 )
       </Command>
-      <Message Condition="'$(Configuration)'=='Release'">Copying the log viewer scripts next to the executable and deploy to pCloud</Message>
+      <Message Condition="'$(Configuration)'=='Release'">Copying the log viewer scripts next to the executable, writing ClipWatch.version.json and deploy to pCloud</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <!--
@@ -310,6 +313,12 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     </ClInclude>
     <ClInclude Include="GlobalHotkey.h">
       <DependentUpon>GlobalHotkey.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="Credentials.h">
+      <DependentUpon>Credentials.cpp</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="Updater.h">
+      <DependentUpon>Updater.cpp</DependentUpon>
     </ClInclude>
     <ClInclude Include="SingleInstance.h">
       <DependentUpon>SingleInstance.cpp</DependentUpon>
@@ -410,6 +419,8 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="DfmLexer.cpp" />
     <ClCompile Include="Theme.cpp" />
     <ClCompile Include="GlobalHotkey.cpp" />
+    <ClCompile Include="Credentials.cpp" />
+    <ClCompile Include="Updater.cpp" />
     <ClCompile Include="SingleInstance.cpp" />
     <ClCompile Include="TrayIcon.cpp" />
     <ClCompile Include="CodeTouch.cpp" />

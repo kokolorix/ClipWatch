@@ -295,6 +295,31 @@ installer. You run one EXE.
   | Tray balloon on clipboard change | Switches the notification on or off. |
   | Global hotkey… | Changes or disables the hotkey. |
 
+### Updates
+ClipWatch notices a newer build and offers to switch to it.
+
+- **Where it looks** is set per machine in **Help → Check for updates…**: a
+  folder (e.g. the deploy folder on pCloud Drive, `P:\Sachen\SW\Tools\ClipWatch`
+  or its `x64` subfolder), a **pCloud share link** of that folder, or nothing,
+  which means the folder of the running `ClipWatch.exe`. If ClipWatch runs
+  straight from the synced pCloud Drive folder, leave it empty. The source is
+  kept in the Windows Credential Manager (`ClipWatch/Update source`, per
+  machine), not in `window.json`.
+- **What it compares:** the Release build writes `ClipWatch.version.json` next
+  to the executable (version, branch, commit, link time, SHA-256). A build with
+  a later link time is newer, even with the same version number. Without the
+  marker, a local folder still works: the version is then read from the
+  `ClipWatch.exe` there.
+- **When:** 20 s after the start, then every 10 minutes for a folder and every
+  hour for a link. A newer build is reported once in a tray balloon (click it
+  to open the dialog), and the Help and tray menus show *Update to …*.
+- **Update and restart:** if the source is the folder ClipWatch runs from, it
+  only restarts. Otherwise it copies or downloads the new `ClipWatch.exe`,
+  checks size, SHA-256 and link time, swaps it in (the old one is renamed to
+  `ClipWatch.exe.old` and removed after the restart) and restarts. The new
+  instance waits until the old one has saved its settings. If pCloud has not
+  replaced the file yet, a temporary copy waits up to two minutes for it.
+
 ## Keyboard shortcuts
 
 | Keys | Command |
@@ -354,6 +379,11 @@ git clone https://github.com/kokolorix/ClipWatch.git
 
 The output is a single, self-contained `ClipWatch.exe`.
 
+A Release build also writes `ClipWatch.version.json` next to it
+(`Tools/WriteBuildInfo.ps1`) and, if `P:\Sachen\SW\Tools\ClipWatch\<platform>`
+exists, deploys both there, the marker last. That is what the update check
+reads, see [Updates](#updates).
+
 ### XPath filter (optional)
 SaxonC is about 100 MB and not in the repository. Unpack the SDK to
 `ThirdParty/saxonc/` as described in `ThirdParty/README.md` and build for
@@ -377,6 +407,7 @@ need Java, and `PLANTUML_JAR_PATH` must point to
 |---|---|
 | Settings (window geometry, view options, tray options, hotkey, XPath history, the explorer's roots and where the tools are docked) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-separated, the last ten runs) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
+| Update source of this machine | Windows Credential Manager, generic credential `ClipWatch/Update source` |
 
 Every option is saved as soon as you change it. `window.json` is plain JSON and
 can be edited by hand. For example, the hotkey is stored as readable text:
@@ -411,6 +442,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `SyntaxHighlighter.*`, `Formatter.*` | Language detection, tokenizers, JSON/XML/CSV formatting |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
+| `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1` | Update check, update dialog and restart; values in the Credential Manager; the version marker of the post-build step |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 and lunasvg 3.5.0 (sources, licenses, projects) |
 

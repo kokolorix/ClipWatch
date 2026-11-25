@@ -18,6 +18,7 @@
 #include "SyntaxHighlighter.h"
 #include "Theme.h"
 #include "TrayIcon.h"
+#include "Updater.h"
 #include "WebPreview.h"
 #include "ZipArchive.h"
 #include <objbase.h>
@@ -2374,6 +2375,16 @@ void MainWindow::UpdateApplicationMenuItems(HMENU menu)
     hotkeyItem.dwTypeData = hotkeyText.data();
     SetMenuItemInfoW(menu, IDM_GLOBAL_HOTKEY, FALSE, &hotkeyItem);
 
+    // A newer build found by the update check shows in the Help menu.
+    std::wstring updateText = Updater::IsUpdateAvailable()
+                                  ? L"&Update to " + Updater::Available().version + L" available..."
+                                  : std::wstring(L"Check for &updates...");
+    MENUITEMINFOW updateItem{};
+    updateItem.cbSize = sizeof(updateItem);
+    updateItem.fMask = MIIM_STRING;
+    updateItem.dwTypeData = updateText.data();
+    SetMenuItemInfoW(menu, IDM_CHECK_UPDATES, FALSE, &updateItem);
+
     // New GUID: the options, and the item shows what they make.
     CheckMenuItem(menu, IDM_GUID_BRACES, MF_BYCOMMAND | (s_settings.guidBraces ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(menu, IDM_GUID_UPPERCASE, MF_BYCOMMAND | (s_settings.guidUppercase ? MF_CHECKED : MF_UNCHECKED));
@@ -3965,6 +3976,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_CLOSE_WINDOW:
         PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
+        break;
+    case IDM_CHECK_UPDATES:
+        Updater::ShowDialog(m_hwnd);
         break;
     case IDM_ABOUT:
         DialogBoxW(hInst, MAKEINTRESOURCEW(IDD_ABOUTBOX), m_hwnd, About);

@@ -25,6 +25,10 @@
  * quick succession are merged, and ClipWatch's own copies are left out.
  * The text never contains clipboard content, only its kind, so nothing
  * private ends up in the Windows notification history.
+ *
+ * The update check (Updater.h) reports a newer build in a balloon too; a
+ * click on that one opens the update dialog. While a newer build is known,
+ * the menu of the icon offers "Update to ..." as well.
  */
 
 #pragma once
@@ -63,6 +67,9 @@ public:
     /// @brief Switches the clipboard balloons on or off (ViewSettings::trayNotifications).
     static void SetNotifications(bool enabled) noexcept { s_notifications = enabled; }
 
+    /// @brief Reports a newer build of ClipWatch; a click on the balloon opens the update dialog.
+    static void ShowUpdateBalloon(const std::wstring& title, const std::wstring& text);
+
     /// @brief Removes a balloon still on the screen, e.g. once the windows are shown.
     static void DismissBalloon() noexcept;
 
@@ -82,5 +89,6 @@ private:
     static UINT      s_taskbarCreated;  ///< Registered "TaskbarCreated" message.
     static bool      s_notifications;   ///< Clipboard balloons wanted.
     static bool      s_balloonShown;    ///< A balloon may still be on the screen.
+    static bool      s_updateBalloon;   ///< The balloon on the screen reports an update.
     static HICON     s_balloonIcon;     ///< Large icon of the balloons; kept, the shell reads it later.
 };

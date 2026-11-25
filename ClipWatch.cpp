@@ -15,6 +15,9 @@
  * A global hotkey (Win+Shift+V by default, see GlobalHotkey.h) shows or
  * hides the windows from anywhere. While all windows are in the tray, a
  * balloon reports clipboard changes; a click on it shows them.
+ *
+ * A newer build in the update source of this machine (Updater.h) is
+ * reported the same way and can replace the running one.
  */
 
 #include "pch.h"
@@ -32,6 +35,7 @@
 #include "SingleInstance.h"
 #include "Theme.h"
 #include "TrayIcon.h"
+#include "Updater.h"
 #include "WindowState.h"
 #include "Version.h"
 #include "XPathEngine.h"
@@ -90,7 +94,7 @@ namespace
  *
  * @param hInstance     Handle to the current instance of the application.
  * @param hPrevInstance Always @c nullptr for Win32 applications (unused).
- * @param lpCmdLine     Command line arguments as a wide string (unused).
+ * @param lpCmdLine     Command line arguments; only @c --updated, see Updater::HandleStartup.
  * @param nCmdShow      Controls how the window is to be shown.
  * @return The exit code taken from the @c WM_QUIT message's @c wParam.
  */
@@ -100,7 +104,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
                      _In_ int       nCmdShow)
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
-    UNREFERENCED_PARAMETER(lpCmdLine);
 
     hInst = hInstance;
 
@@ -116,6 +119,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     Log::NameCurrentThread(L"MainThread");
     Log::Start();
     LOG_DETAILED_MESSAGE(Info, L"ClipWatch started", VER_WIDEN(VER_FILEVERSION_STR));
+
+    // Started by an update: wait for the old process, which still holds the instance mutex.
+    if (!Updater::HandleStartup(lpCmdLine))
+    {
+        Log::Stop();
+        if (SUCCEEDED(comResult))
+        {
+            CoUninitialize();
+        }
+        return 0;
+    }
 
     // Registered in any case, so a later start with the option on finds this one.
     const bool firstInstance = SingleInstance::Register();
@@ -140,6 +154,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
     auto shutDown = [&]
     {
+        Updater::Stop();
         XPathEngine::Shutdown();
         TrayIcon::Destroy();
         CodeWindow::Unregister();
@@ -238,6 +253,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
             }
         }
     }
+
+    // Looks for a newer build in the update source of this machine, see Updater.h.
+    Updater::Start(hInstance);
 
     HACCEL hAccelTable = LoadAccelerators(hInstance, MAKEINTRESOURCE(IDC_CLIPWATCH));
 

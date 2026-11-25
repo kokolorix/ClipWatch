@@ -9,6 +9,7 @@
 #include "GlobalHotkey.h"
 #include "Log.h"
 #include "MainWindow.h"
+#include "Updater.h"
 #include "Resource.h"
 #include "SingleInstance.h"
 #include <shellapi.h>
@@ -32,6 +33,7 @@ namespace
         kCommandToggle = 1,
         kCommandExit = 2,
         kCommandNewGuid = 3,
+        kCommandUpdate = 4,
     };
 
     /// The small application icon for the current DPI; the caller destroys it.
@@ -153,6 +155,7 @@ HINSTANCE TrayIcon::s_instance = nullptr;
 UINT      TrayIcon::s_taskbarCreated = 0;
 bool      TrayIcon::s_notifications = true;
 bool      TrayIcon::s_balloonShown = false;
+bool      TrayIcon::s_updateBalloon = false;
 HICON     TrayIcon::s_balloonIcon = nullptr;
 
 bool TrayIcon::Create(HINSTANCE instance)
@@ -291,6 +294,7 @@ void TrayIcon::ShowBalloon(const std::wstring& title, const std::wstring& text)
     if (Shell_NotifyIconW(NIM_MODIFY, &data))
     {
         s_balloonShown = true;
+        s_updateBalloon = false;
         // Accepted by the shell, but it may still not appear: say why, if Windows tells.
         if (const wchar_t* blocker = NotificationBlocker())
         {
@@ -301,6 +305,17 @@ void TrayIcon::ShowBalloon(const std::wstring& title, const std::wstring& text)
     {
         LOG_DETAILED_MESSAGE(Debug, L"Balloon could not be shown", L"GetLastError: " + std::to_wstring(GetLastError()));
     }
+}
+
+void TrayIcon::ShowUpdateBalloon(const std::wstring& title, const std::wstring& text)
+{
+    if (s_hwnd == nullptr)
+    {
+        return;
+    }
+    ShowBalloon(title, text);
+    s_updateBalloon = s_balloonShown;
+    LOG_DETAILED_MESSAGE(Info, L"Update reported in the tray", title);
 }
 
 void TrayIcon::DismissBalloon() noexcept
@@ -317,6 +332,7 @@ void TrayIcon::DismissBalloon() noexcept
     data.uFlags = NIF_INFO;
     Shell_NotifyIconW(NIM_MODIFY, &data);
     s_balloonShown = false;
+    s_updateBalloon = false;
 }
 
 void TrayIcon::OnClipboardChanged()
@@ -370,6 +386,11 @@ void TrayIcon::ShowMenu(POINT screen)
     AppendMenuW(menu, MF_STRING, kCommandToggle,
                 MainWindow::AnyWindowShown() ? L"&Hide ClipWatch" : L"&Show ClipWatch");
     AppendMenuW(menu, MF_STRING, kCommandNewGuid, L"Copy new &GUID");
+    if (Updater::IsUpdateAvailable())
+    {
+        const std::wstring update = L"&Update to " + Updater::Available().version + L"...";
+        AppendMenuW(menu, MF_STRING, kCommandUpdate, update.c_str());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, L"E&xit");
     SetMenuDefaultItem(menu, kCommandToggle, FALSE);  // bold: what a click does
@@ -391,6 +412,9 @@ void TrayIcon::ShowMenu(POINT screen)
     case kCommandNewGuid:
         // Formatted as set in Edit > New GUID.
         MainWindow::CopyNewGuid(s_hwnd);
+        break;
+    case kCommandUpdate:
+        Updater::ShowDialog(nullptr);
         break;
     case kCommandExit:
         LOG_MESSAGE(Info, L"Exit from the tray");
@@ -414,12 +438,20 @@ LRESULT CALLBACK TrayIcon::WindowProc(HWND hwnd, UINT message, WPARAM wParam, LP
             break;
         case NIN_BALLOONUSERCLICK:
             s_balloonShown = false;
+            if (s_updateBalloon)
+            {
+                s_updateBalloon = false;
+                LOG_MESSAGE(Debug, L"Update dialog opened from the balloon");
+                Updater::ShowDialog(nullptr);
+                break;
+            }
             MainWindow::ShowAll();
             LOG_MESSAGE(Debug, L"Windows shown from the balloon");
             break;
         case NIN_BALLOONTIMEOUT:
         case NIN_BALLOONHIDE:
             s_balloonShown = false;
+            s_updateBalloon = false;
             break;
         case WM_CONTEXTMENU:
             ShowMenu({ static_cast<short>(LOWORD(wParam)), static_cast<short>(HIWORD(wParam)) });
