@@ -40,6 +40,8 @@
  * Rotate image right and left (Ctrl+R, Ctrl+Shift+R, toolbar button Rotate)
  * turn the image in the middle of the content by 90 degrees.
  *
+ * The toolbar has a Translate button too (Edit > Translate with Claude).
+ *
  * The toolbar also folds whole nesting levels of the CodeWindow (buttons 1
  * to 5, Alt+1 to Alt+5; pressed means folded), and its text labels can be
  * hidden for a compact toolbar (View menu or right-click on the toolbar).

@@ -342,6 +342,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Überwachung pausiert bleibt.
 - **Helles und dunkles Design:** folgt der Windows-Einstellung oder lässt sich
   unter **View → Theme** wählen.
+- **Translate** gibt es auch als Button in der Toolbar (Ctrl+Shift+T): die
+  Auswahl oder der ganze Text, mit Claude.
 - **Touch-Modus** für Tablets und das Surface ohne Tastatur (**View → Touch
   mode**: Automatisch, Ein, Aus). Statt der Menüleiste öffnet ein
   **Menu**-Button ein Panel am linken Rand, wie beim Windows-Rechner: die

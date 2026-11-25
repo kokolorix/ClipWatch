@@ -316,6 +316,8 @@ installer. You run one EXE.
   paused.
 - **Light and dark theme:** follows the Windows setting, or can be chosen in
   **View → Theme**.
+- **Translate** is also a toolbar button (Ctrl+Shift+T): the selection, or
+  the whole text, with Claude.
 - **Touch mode** for tablets and a Surface without keyboard (**View → Touch
   mode**: Automatic, On, Off). The menu bar gives way to a **Menu** button
   that opens a panel on the left, as in the Windows calculator: the menus as

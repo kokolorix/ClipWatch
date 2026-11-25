@@ -100,7 +100,7 @@ namespace
     constexpr int kTouchButtonMaxWidth = 96;
 
     /// Touch toolbar: the buttons that go into "More" when the window is too narrow, the first first.
-    /// Menu, Monitor, Copy and the web navigation always stay.
+    /// Menu, Monitor, Copy, Translate and the web navigation always stay.
     constexpr int kOverflowOrder[] = {
         IDM_ROTATE_RIGHT, IDM_NEW_WINDOW, IDM_SETTINGS, IDM_TOOLBAR_DOCKS_MENU, IDM_XPATH_FILTER, IDM_EXPLORER,
         IDM_FIND, IDM_TOOLBAR_FOLD_MENU, IDM_WORD_WRAP, IDM_FORMAT,
@@ -899,7 +899,8 @@ namespace
         kImageMore = 17,      ///< Touch toolbar: buttons that do not fit.
         kImageFold = 18,      ///< Touch toolbar: the fold levels.
         kImagePanels = 19,    ///< Touch toolbar: the edges.
-        kImageFoldLevel1 = 20  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageTranslate = 20,
+        kImageFoldLevel1 = 21  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -951,6 +952,7 @@ namespace
             L'\xE712',  // More
             L'\xE8FD',  // BulletedList: fold levels
             L'\xE8A0',  // OpenPane: the edges
+            L'\xE8C1',  // Characters: translate with Claude
         };
 
         const int size = MulDiv(size96, static_cast<int>(dpi), 96);
@@ -1094,6 +1096,7 @@ namespace
         case IDM_FOLD_LEVEL_7: return L"Fold the blocks at depth 7 (Alt+7); pressed: folded";
         case IDM_FOLD_LEVEL_8: return L"Fold the blocks at depth 8 (Alt+8); pressed: folded";
         case IDM_FOLD_LEVEL_9: return L"Fold the blocks at depth 9 (Alt+9); pressed: folded";
+        case IDM_TRANSLATE:    return L"Translate the selection, or the whole text, with Claude (Ctrl+Shift+T)";
         case IDM_MENU_PANEL:   return L"All menus";
         case IDM_SETTINGS:     return L"Settings (Ctrl+,)";
         case IDM_TOOLBAR_FOLD_MENU:  return L"Fold all, unfold all, fold levels (Alt+0, Alt+1 ...)";
@@ -1566,6 +1569,7 @@ void MainWindow::CreateToolbar()
             button(image(kImageForward), IDM_WEB_FORWARD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Forward"),
             button(image(kImageReload), IDM_WEB_RELOAD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Reload"),
             button(image(kImageCopy), IDM_COPY, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Copy"),
+            button(image(kImageTranslate), IDM_TRANSLATE, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Translate"),
             button(image(kImageNewWindow), IDM_NEW_WINDOW, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"New"),
             button(image(kImageFormat), IDM_FORMAT, TBSTATE_ENABLED | TBSTATE_CHECKED,
                    BTNS_CHECK | BTNS_AUTOSIZE, L"Format"),
@@ -1611,6 +1615,7 @@ void MainWindow::CreateToolbar()
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         button(image(kImageExplorer), IDM_EXPLORER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Explorer"),
         button(image(kImageFilter), IDM_XPATH_FILTER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"XPath"),
+        button(image(kImageTranslate), IDM_TRANSLATE, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Translate"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
     };
     SendMessageW(m_toolbar, TB_ADDBUTTONSW, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
