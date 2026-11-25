@@ -993,7 +993,17 @@ T -> T : alle 120 ms SetContent + FollowSource
   `m_translationPending` gesetzt. `TryAutoTranslation` übersetzt nur, wenn
   das Fenster (oder ein schwebender Bereich davon) im Vordergrund steht;
   sonst holt `WM_ACTIVATE` das per `IDM_TRANSLATE_PENDING` nach. Ohne
-  API-Key passiert nichts.
+  API-Key passiert nichts. Für ein Bild ohne Text (`AutoTranslationDue`)
+  zählt `GetClipboardSequenceNumber` beim Lesen (`m_imageSequence`), da
+  dasselbe Bild beim erneuten Lesen (Themewechsel) kein neues ist.
+- **Bilder:** `TranslateText` nimmt ohne Text oder bei markiertem
+  Bildausschnitt das Bild, verkleinert es mit `ClipboardImage::ScaledToFit`
+  (2576, sonst 1568, 1024 Pixel), bis das PNG unter 3,7 MB liegt (Base64:
+  unter 5 MB, die Grenze der API), und ruft
+  `TranslationWindow::TranslateImage`. `ClaudeTranslationRequest::image`
+  geht als `image`-Block (Base64, `image/png`) vor dem Auftrag; der
+  System-Prompt verlangt dann eine Zeile pro Bildzeile und
+  `@@source: none@@` für ein Bild ohne Text.
 - **Zielsprache:** Combo-Box mit gängigen Sprachen, frei editierbar.
   Auswahl oder Enter speichert sie in `TranslationSettings::language` und
   übersetzt denselben Text neu; Verlassen des Feldes speichert nur.

@@ -280,11 +280,17 @@ installer. You run one EXE.
   kept and used for every translation **until you change it**; changing it
   translates the same text again. **Translate** translates what is selected
   now, **Stop** ends a running translation.
-- **New clipboard text is translated anew** while the window monitors the
-  clipboard and the translation is open, but only while the window is in
-  the **foreground**, to keep the cost down. Text copied while ClipWatch
-  is in the background or in the tray is translated once when you bring
-  the window to the front, only the latest one.
+- **Images too:** with a copied image (a screenshot, a photo of a sign)
+  and no text, Claude reads the text in the image and translates it, one
+  line per line of the image, blocks separated by empty lines. A selected
+  part of the image translates only that part. Large images are scaled
+  down to at most 2576 pixels per edge first; the translation does not
+  scroll with the image.
+- **New clipboard text or a new copied image is translated anew** while
+  the window monitors the clipboard and the translation is open, but only
+  while the window is in the **foreground**, to keep the cost down. What
+  is copied while ClipWatch is in the background or in the tray is
+  translated once when you bring the window to the front, only the latest.
 - The translation **streams in** while Claude writes; the window stays
   usable. The status line names the language Claude found the text to be
   in ("from Ukrainian into Deutsch"). Ctrl+C copies the selected

@@ -20,7 +20,9 @@
  *   Claude writes (streamed, see ClaudeApi.h). The main window stays usable.
  *
  * What is translated: the selection of the main window's text, or the whole
- * text if nothing is selected.
+ * text if nothing is selected. Without text, a copied image: Claude reads the
+ * text in it and translates that (TranslateImage); the translation does not
+ * scroll with the image.
  *
  * Scrolling is synchronized both ways: Claude is asked to keep the lines,
  * so line n of the translation translates line n of the original (of the
@@ -43,9 +45,12 @@
 #include "WindowState.h"
 #include <windows.h>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <vector>
 
 class CodeWindow;
 struct ClaudeTranslationEvent;
@@ -106,6 +111,14 @@ public:
      * @param what      Says what is translated, e.g. "the selection (12 lines)".
      */
     void Translate(const std::wstring& text, std::size_t firstLine, unsigned version, const std::wstring& what);
+
+    /**
+     * @brief Translates the text in an image into the chosen language; a translation still running is stopped.
+     *
+     * @param png  The image as PNG, at most a few MB (the API takes 5 MB per image).
+     * @param what Says what is translated, e.g. "the image (800 x 600)".
+     */
+    void TranslateImage(std::shared_ptr<const std::vector<std::uint8_t>> png, const std::wstring& what);
 
     /// @brief The CodeWindow::ContentVersion of the main window's text translated last; 0 if none.
     [[nodiscard]] unsigned SourceVersion() const noexcept { return m_sourceVersion; }
@@ -176,6 +189,9 @@ private:
     [[nodiscard]] std::wstring LanguageText() const;
     void CopySelection();
 
+    /// @brief @c true if there is a text or an image to translate (again).
+    [[nodiscard]] bool HasSource() const noexcept { return !m_text.empty() || m_image != nullptr; }
+
     /// @brief @c true if the two scroll together: the source is known and still shown.
     [[nodiscard]] bool Synchronized() const noexcept;
 
@@ -195,6 +211,7 @@ private:
     HFONT       m_font = nullptr;
 
     std::wstring m_text;            ///< What was translated last.
+    std::shared_ptr<const std::vector<std::uint8_t>> m_image;  ///< Or the PNG whose text was translated.
     std::wstring m_what;            ///< Its description for the status line.
     unsigned     m_sourceVersion = 0;  ///< ContentVersion of the main window's text it was taken from; 0: not together.
     bool         m_sourceShown = false;  ///< The main window still shows that text.

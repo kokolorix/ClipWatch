@@ -303,12 +303,18 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   bleibt gespeichert und gilt für jede Übersetzung, **bis du sie änderst**;
   eine Änderung übersetzt denselben Text neu. **Translate** übersetzt, was
   jetzt ausgewählt ist, **Stop** bricht eine laufende Übersetzung ab.
-- **Neuer Text aus der Zwischenablage wird neu übersetzt**, solange das
-  Fenster die Zwischenablage überwacht und die Übersetzung offen ist, aber
-  nur, wenn das Fenster **im Vordergrund** ist, um die Kosten zu schonen.
-  Was kopiert wird, während ClipWatch im Hintergrund oder im Tray ist,
-  wird einmal übersetzt, sobald du das Fenster nach vorn holst, und zwar
-  nur der letzte Text.
+- **Auch Bilder:** Bei einem kopierten Bild (Screenshot, Foto eines
+  Schilds) ohne Text liest Claude den Text im Bild und übersetzt ihn, eine
+  Zeile pro Zeile im Bild, Blöcke durch Leerzeilen getrennt. Ein markierter
+  Bildausschnitt übersetzt nur diesen Ausschnitt. Große Bilder werden
+  vorher auf höchstens 2576 Pixel pro Kante verkleinert; die Übersetzung
+  scrollt nicht mit dem Bild.
+- **Neuer Text oder ein neues Bild aus der Zwischenablage wird neu
+  übersetzt**, solange das Fenster die Zwischenablage überwacht und die
+  Übersetzung offen ist, aber nur, wenn das Fenster **im Vordergrund** ist,
+  um die Kosten zu schonen. Was kopiert wird, während ClipWatch im
+  Hintergrund oder im Tray ist, wird einmal übersetzt, sobald du das
+  Fenster nach vorn holst, und zwar nur das Letzte.
 - Die Übersetzung **erscheint laufend**, während Claude schreibt; das
   Fenster bleibt bedienbar. Die Statuszeile nennt die Sprache, die Claude
   im Text erkannt hat („from Ukrainian into Deutsch“). Ctrl+C kopiert die markierte Übersetzung, ohne

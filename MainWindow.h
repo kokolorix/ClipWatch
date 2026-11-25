@@ -313,13 +313,16 @@ private:
     void TranslateText();
 
     /**
-     * @brief New clipboard text while monitoring and the translation is open: it is translated
-     *        anew, at once if this window is in the foreground, otherwise when it is activated.
+     * @brief New clipboard text or a new copied image while monitoring and the translation is open:
+     *        it is translated anew, at once if this window is in the foreground, otherwise when it is activated.
      *
-     * Only the latest text is translated, and only once, so a window in the
-     * background or in the tray costs nothing.
+     * Only the latest text or image is translated, and only once, so a window
+     * in the background or in the tray costs nothing.
      */
     void QueueAutoTranslation();
+
+    /// @brief @c true if the text pane or the copied image is not the one translated last.
+    [[nodiscard]] bool AutoTranslationDue() const;
 
     /// @brief Translates the text QueueAutoTranslation left for later, if this window is in the foreground now.
     void TryAutoTranslation();
@@ -457,6 +460,8 @@ private:
     HWND            m_explorerWindow = nullptr;  ///< The explorer of this window; @c nullptr if closed.
     HWND            m_translationWindow = nullptr;  ///< The translation of this window; @c nullptr if closed.
     bool            m_translationPending = false;  ///< New clipboard text waits for the window to come to the foreground.
+    DWORD           m_imageSequence = 0;         ///< GetClipboardSequenceNumber when the shown clipboard image was read; 0: none.
+    DWORD           m_translatedImageSequence = 0;  ///< m_imageSequence of the image translated last.
     double          m_syncedTop = -1;            ///< TopLine of the code view as the translation set it; its scroll notice is ignored.
     std::pair<std::intptr_t, std::intptr_t> m_syncedSelection{ -1, -1 };  ///< Selection the translation set; its notice is ignored.
     HWND            m_lastFocus = nullptr;       ///< In a docked tool when the window was deactivated.

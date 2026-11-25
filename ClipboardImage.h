@@ -168,6 +168,17 @@ public:
     [[nodiscard]] ClipboardImage Crop(const RECT& area) const;
 
     /**
+     * @brief Copies the image scaled down so that its longer edge is at most @p maxEdge pixels.
+     *
+     * Smaller images are copied as they are. For sending an image to the
+     * Claude API, which takes at most 8000 pixels per edge and scales large
+     * images down anyway.
+     *
+     * @return The scaled image, or an empty object on failure.
+     */
+    [[nodiscard]] ClipboardImage ScaledToFit(int maxEdge) const;
+
+    /**
      * @brief Copies the image turned by quarter turns.
      *
      * Lossless: the pixels are only rearranged. One turn of a W x H image

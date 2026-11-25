@@ -15,13 +15,19 @@
  * and any error are posted to the window that asked, as
  * WM_CLAUDE_TRANSLATION with a ClaudeTranslationEvent. Stopping the token
  * closes the request, which ends a read that is waiting.
+ *
+ * Instead of a text, a PNG image can be sent: Claude reads the text in it
+ * and translates that, line by line as it appears in the image.
  */
 
 #pragma once
 
 #include <windows.h>
+#include <cstdint>
+#include <memory>
 #include <stop_token>
 #include <string>
+#include <vector>
 
 /// Posted to the window of a translation; @c wParam is its generation, @c lParam a ClaudeTranslationEvent the receiver deletes.
 constexpr UINT WM_CLAUDE_TRANSLATION = WM_APP + 60;
@@ -43,7 +49,8 @@ struct ClaudeTranslationEvent
 /// What to translate how.
 struct ClaudeTranslationRequest
 {
-    std::wstring text;      ///< The source text.
+    std::wstring text;      ///< The source text; empty if @c image is set.
+    std::shared_ptr<const std::vector<std::uint8_t>> image;  ///< Or a PNG whose text is translated.
     std::wstring language;  ///< Target language as the user wrote it, e.g. "Deutsch", "English", "Japanese".
     std::wstring model;     ///< Model id, e.g. "claude-opus-5-5".
 };

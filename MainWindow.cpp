@@ -55,6 +55,31 @@ ViewSettings MainWindow::s_settings;
 
 namespace
 {
+    /// @brief The image as PNG small enough for the Claude API (5 MB per image as Base64); @c nullptr on failure.
+    [[nodiscard]] std::shared_ptr<const std::vector<std::uint8_t>> PngForClaude(const ClipboardImage& image)
+    {
+        constexpr std::size_t kMaxPng = 3'700'000;  // Base64 adds a third
+        // 2576 pixels keep small print readable; the API scales larger images down anyway.
+        for (const int edge : { 2576, 1568, 1024 })
+        {
+            std::vector<std::uint8_t> png = image.ScaledToFit(edge).EncodePng();
+            if (png.empty())
+            {
+                return nullptr;
+            }
+            if (png.size() <= kMaxPng)
+            {
+                return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] bool IsBlank(const std::wstring& text) noexcept
+    {
+        return text.find_first_not_of(L" \t\r\n") == std::wstring::npos;
+    }
+
     /// Window class name of the main window.
     constexpr wchar_t kClassName[] = L"CLIPWATCH";
 
@@ -1911,38 +1936,46 @@ void MainWindow::CloseTranslation()
 
 void MainWindow::TranslateText()
 {
-    // The selection of the text pane, or all of it; otherwise what Copy would take, or the clipboard text.
+    // The selection of the text pane; a selected part of an image; all of the text pane. Without a text
+    // pane: what Copy would take, the clipboard text, or the copied image.
     std::wstring text;
-    std::wstring source;
     std::size_t firstLine = 0;
     std::wstring what;
-    if (CodePaneShown())
+    ClipboardImage imagePart = m_content != nullptr ? m_content->SelectedImage() : ClipboardImage();
+    const ClipboardImage* image = nullptr;
+    // A selection the translation made (the lines matching its own) is not one to translate.
+    if (CodePaneShown() && m_code->HasSelection() && m_code->SelectionPositions() != m_syncedSelection)
     {
-        source = m_code->Text();
-        // A selection the translation made (the lines matching its own) is not one to translate.
-        if (m_code->HasSelection() && m_code->SelectionPositions() != m_syncedSelection)
-        {
-            text = m_code->SelectedText();
-            firstLine = m_code->SelectionStartLine();
-            what = L"the selection";
-        }
-        else
-        {
-            text = source;
-            what = L"the text";
-        }
+        text = m_code->SelectedText();
+        firstLine = m_code->SelectionStartLine();
+        what = L"the selection";
+    }
+    else if (!imagePart.Empty())
+    {
+        image = &imagePart;
+        what = L"the selected part of the image";
+    }
+    else if (CodePaneShown())
+    {
+        text = m_code->Text();
+        what = L"the text";
     }
     else
     {
         text = SelectedTextOfPanes();
         what = L"the selection";
-        if (text.empty())
+        if (IsBlank(text))
         {
             text = m_clipboardText;
             what = L"the clipboard text";
         }
+        if (IsBlank(text) && m_content != nullptr && m_content->FirstImage() != nullptr)
+        {
+            image = m_content->FirstImage();
+            what = L"the image";
+        }
     }
-    if (text.find_first_not_of(L" \t\r\n") == std::wstring::npos)
+    if (image == nullptr && IsBlank(text))
     {
         MessageBeep(MB_OK);
         return;
@@ -1952,10 +1985,30 @@ void MainWindow::TranslateText()
         return;  // no key, and none entered
     }
 
+    std::shared_ptr<const std::vector<std::uint8_t>> png;
+    if (image != nullptr)
+    {
+        png = PngForClaude(*image);
+        if (png == nullptr)
+        {
+            MessageBoxW(m_hwnd, L"The image could not be prepared for Claude (PNG too large or not encoded).",
+                        L"Translate with Claude", MB_OK | MB_ICONERROR);
+            return;
+        }
+        m_translatedImageSequence = m_imageSequence;
+    }
+
     OpenTranslation();
     TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
     if (translation == nullptr)
     {
+        return;
+    }
+    if (png != nullptr)
+    {
+        what += L" (" + std::to_wstring(image->Size().cx) + L" x " + std::to_wstring(image->Size().cy) + L")";
+        translation->SetWordWrap(true);  // nothing to line up with; long lines wrap
+        translation->TranslateImage(std::move(png), what);
         return;
     }
     std::size_t lines = 1;
@@ -1972,13 +2025,28 @@ void MainWindow::TranslateText()
     }
 }
 
-void MainWindow::QueueAutoTranslation()
+bool MainWindow::AutoTranslationDue() const
 {
     const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
-    if (translation == nullptr || !m_monitoring || !CodePaneShown() ||
-        m_code->ContentVersion() == translation->SourceVersion())
+    if (translation == nullptr)
     {
-        return;  // closed, paused, nothing to translate, or still the translated text (e.g. a theme switch)
+        return false;
+    }
+    if (CodePaneShown())
+    {
+        // Not still the translated text (e.g. after a theme switch).
+        return m_code->ContentVersion() != translation->SourceVersion();
+    }
+    // An image alone; the sequence number stays the same when the same clipboard is read again.
+    return IsBlank(m_clipboardText) && m_imageSequence != 0 && m_imageSequence != m_translatedImageSequence &&
+           m_content != nullptr && m_content->FirstImage() != nullptr;
+}
+
+void MainWindow::QueueAutoTranslation()
+{
+    if (!m_monitoring || !AutoTranslationDue())
+    {
+        return;  // closed, paused, nothing new to translate
     }
     m_translationPending = true;
     TryAutoTranslation();
@@ -1998,13 +2066,11 @@ void MainWindow::TryAutoTranslation()
         return;
     }
     m_translationPending = false;
-    const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
-    if (translation == nullptr || !CodePaneShown() || m_code->ContentVersion() == translation->SourceVersion() ||
-        ClaudeApi::ApiKey().empty())
+    if (!AutoTranslationDue() || ClaudeApi::ApiKey().empty())
     {
         return;
     }
-    LOG_MESSAGE(Info, L"New clipboard text translated automatically");
+    LOG_MESSAGE(Info, L"New clipboard content translated automatically");
     TranslateText();
 }
 
@@ -3423,9 +3489,11 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     m_textBlocks = blocks.size();
 
     std::wstring imageSource;
+    m_imageSequence = 0;
     if (ClipboardImage image = ClipboardImage::FromClipboard(Theme::Colors().window, &imageSource);
         !image.Empty())
     {
+        m_imageSequence = std::max<DWORD>(GetClipboardSequenceNumber(), 1);
         LOG_DETAILED_MESSAGE(Info, L"Clipboard image",
                              std::to_wstring(image.Size().cx) + L" x " +
                              std::to_wstring(image.Size().cy) + L" pixels from " + imageSource);

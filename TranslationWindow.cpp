@@ -413,7 +413,7 @@ void TranslationWindow::TakeLanguage()
     SaveSettings();
     LOG_DETAILED_MESSAGE(Info, L"Translation language changed", language);
     UpdateTitle();
-    if (!m_text.empty())
+    if (HasSource())
     {
         Start();  // the same text into the new language
     }
@@ -438,7 +438,7 @@ bool TranslationWindow::ShowSettings(HWND owner)
 
 void TranslationWindow::OnSettingsChanged()
 {
-    if (!m_running && m_text.empty())
+    if (!m_running && !HasSource())
     {
         SetStatus(ClaudeApi::ApiKey().empty()
                       ? L"Enter an API key from console.anthropic.com with \"Claude settings\" first."
@@ -459,6 +459,7 @@ void TranslationWindow::Translate(const std::wstring& text, std::size_t firstLin
         SaveSettings();
     }
     m_text = text;
+    m_image.reset();
     m_what = what;
     m_sourceVersion = version;
     m_sourceShown = version != 0;
@@ -468,10 +469,32 @@ void TranslationWindow::Translate(const std::wstring& text, std::size_t firstLin
     Start();
 }
 
+void TranslationWindow::TranslateImage(std::shared_ptr<const std::vector<std::uint8_t>> png, const std::wstring& what)
+{
+    if (png == nullptr || png->empty())
+    {
+        return;
+    }
+    if (const std::wstring language = LanguageText(); !language.empty() && language != s_settings.language)
+    {
+        s_settings.language = language;
+        SaveSettings();
+    }
+    m_text.clear();
+    m_image = std::move(png);
+    m_what = what;
+    m_sourceVersion = 0;  // an image does not scroll with its translation
+    m_sourceShown = false;
+    m_doneStatus.clear();
+    m_firstLine = 0;
+    m_textLines = 1;
+    Start();
+}
+
 void TranslationWindow::Start()
 {
     Stop();
-    if (m_text.empty())
+    if (!HasSource())
     {
         return;
     }
@@ -489,7 +512,8 @@ void TranslationWindow::Start()
     UpdateButtons();
     SetStatus(L"Translating " + m_what + L" into " + m_targetLanguage + L" with " + s_settings.model + L"...", false);
 
-    ClaudeApi::StartTranslation(m_hwnd, m_generation, { m_text, m_targetLanguage, s_settings.model }, m_stop.get_token());
+    ClaudeApi::StartTranslation(m_hwnd, m_generation, { m_text, m_image, m_targetLanguage, s_settings.model },
+                                m_stop.get_token());
 }
 
 void TranslationWindow::Stop()
@@ -517,6 +541,11 @@ void TranslationWindow::OnEvent(unsigned generation, const ClaudeTranslationEven
     {
     case ClaudeTranslationEvent::Kind::Source:
         m_sourceLanguage = event.text;
+        if (_wcsicmp(m_sourceLanguage.c_str(), L"none") == 0)
+        {
+            m_sourceLanguage.clear();  // an image without text; the translation says so
+            break;
+        }
         SetStatus(L"Translating " + m_what + L" from " + m_sourceLanguage + L" into " + m_targetLanguage + L"...", false);
         break;
 
@@ -619,7 +648,7 @@ void TranslationWindow::SetMainVersion(unsigned version)
         return;
     }
     m_sourceShown = shown;
-    if (m_running || m_text.empty())
+    if (m_running || !HasSource())
     {
         return;
     }
@@ -853,7 +882,7 @@ LRESULT CALLBACK TranslationWindow::LanguageEditProc(HWND hwnd, UINT message, WP
     if (message == WM_KEYDOWN && wParam == VK_RETURN)
     {
         // Enter: this language from now on, and the text again in it.
-        if (window->LanguageText() == s_settings.language && !window->m_text.empty())
+        if (window->LanguageText() == s_settings.language && window->HasSource())
         {
             window->Start();
         }
