@@ -138,6 +138,12 @@
     <ClInclude Include="GlobalHotkey.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="Credentials.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Updater.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="CodeWindow.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -162,6 +168,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="GlobalHotkey.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Credentials.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Updater.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="CodeTouch.cpp">

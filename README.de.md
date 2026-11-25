@@ -368,6 +368,34 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   | Tray balloon on clipboard change | Schaltet die Benachrichtigung ein oder aus. |
   | Global hotkey… | Ändert den Hotkey oder schaltet ihn ab. |
 
+### Updates
+ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
+
+- **Wo es sucht**, wird pro Maschine unter **Help → Check for updates…**
+  eingestellt: ein Ordner (z. B. der Deploy-Ordner auf pCloud Drive,
+  `P:\Sachen\SW\Tools\ClipWatch` oder sein Unterordner `x64`), ein
+  **pCloud-Freigabelink** auf diesen Ordner, oder nichts, dann der Ordner der
+  laufenden `ClipWatch.exe`. Läuft ClipWatch direkt aus dem synchronisierten
+  pCloud-Drive-Ordner, bleibt das Feld leer. Die Quelle liegt in der Windows-
+  Anmeldeinformationsverwaltung (`ClipWatch/Update source`, pro Maschine),
+  nicht in `window.json`.
+- **Was es vergleicht:** Der Release-Build schreibt `ClipWatch.version.json`
+  neben die EXE (Version, Branch, Commit, Link-Zeit, SHA-256). Ein Build mit
+  späterer Link-Zeit ist neuer, auch bei gleicher Versionsnummer. Ohne Marker
+  geht ein lokaler Ordner trotzdem: Die Version wird dann aus der dortigen
+  `ClipWatch.exe` gelesen.
+- **Wann:** 20 s nach dem Start, danach alle 10 Minuten bei einem Ordner und
+  stündlich bei einem Link. Ein neuerer Build wird einmal per Tray-Balloon
+  gemeldet (Klick öffnet den Dialog), und das Help- und das Tray-Menü zeigen
+  *Update to …*.
+- **Update and restart:** Ist die Quelle der Ordner, aus dem ClipWatch läuft,
+  startet es nur neu. Sonst kopiert oder lädt es die neue `ClipWatch.exe`,
+  prüft Größe, SHA-256 und Link-Zeit, tauscht sie aus (die alte wird zu
+  `ClipWatch.exe.old` und nach dem Neustart gelöscht) und startet neu. Die
+  neue Instanz wartet, bis die alte ihre Einstellungen gespeichert hat. Hat
+  pCloud die Datei noch nicht ersetzt, wartet eine temporäre Kopie bis zu
+  zwei Minuten darauf.
+
 ## Tastenkürzel
 
 | Tasten | Befehl |
@@ -429,6 +457,11 @@ git clone https://github.com/kokolorix/ClipWatch.git
 
 Das Ergebnis ist eine einzige, eigenständige `ClipWatch.exe`.
 
+Ein Release-Build schreibt zudem `ClipWatch.version.json` daneben
+(`Tools/WriteBuildInfo.ps1`) und kopiert, falls
+`P:\Sachen\SW\Tools\ClipWatch\<Plattform>` existiert, beides dorthin, den
+Marker zuletzt. Den liest die Update-Prüfung, siehe [Updates](#updates).
+
 ### XPath-Filter (optional)
 SaxonC ist etwa 100 MB groß und nicht im Repository. Das SDK wie in
 `ThirdParty/README.md` beschrieben nach `ThirdParty/saxonc/` entpacken und
@@ -452,6 +485,7 @@ braucht es Java, und `PLANTUML_JAR_PATH` muss auf
 |---|---|
 | Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf, die Wurzeln des Explorers, Sprache und Modell der Übersetzung und wo die Werkzeuge angedockt sind) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-getrennt, die letzten zehn Läufe) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
+| Update-Quelle dieser Maschine | Windows-Anmeldeinformationsverwaltung, generische Anmeldeinformation `ClipWatch/Update source` |
 
 Jede Option wird beim Umschalten sofort gespeichert. `window.json` ist
 normales JSON und lässt sich auch von Hand bearbeiten. Der Hotkey steht dort
@@ -488,6 +522,7 @@ zum Beispiel als lesbarer Text:
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
+| `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1` | Update-Prüfung, Update-Dialog und Neustart; Werte in der Anmeldeinformationsverwaltung; der Versionsmarker des Post-Build-Schritts |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 und lunasvg 3.5.0 (Quellen, Lizenzen, Projekte) |
 

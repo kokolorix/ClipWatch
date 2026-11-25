@@ -408,6 +408,8 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 |---|---|
 | [ClipWatch.cpp](@ref ClipWatch.cpp) | Einstiegspunkt `wWinMain` mit Nachrichtenschleife und der About-Dialog. |
 | TrayIcon.h / .cpp | Klasse `TrayIcon`: Icon im Infobereich; Klick zeigt bzw. verbirgt alle Fenster, Menü mit *Exit*. |
+| Updater.h / .cpp | Namespace `Updater`: Update-Prüfung in einem Worker-Thread (Ordner, pCloud-Freigabelink über `showpublink`/`getpublinkdownload`, https-URL), Meldung per Tray-Balloon und Menü, Dialog *Updates* (`IDD_UPDATE`), Austausch der EXE und Neustart mit `--updated`. |
+| Credentials.h / .cpp | Namespace `Credentials`: generische Anmeldeinformationen pro Maschine (`CRED_PERSIST_LOCAL_MACHINE`), hier die Update-Quelle `ClipWatch/Update source`. |
 | SingleInstance.h / .cpp | Namespace `SingleInstance`: benannter Mutex pro Sitzung; ein zweiter Start bittet bei *Allow only one instance* die laufende Instanz, ihre Fenster zu zeigen, und endet. |
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
 | ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
@@ -922,6 +924,52 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
 - Ohne SDK (`CLIPWATCH_SAXON` fehlt) bleibt nur die Oberfläche mit einem
   Hinweis. Fehlt `saxonc-core-he.dll` zur Laufzeit, meldet das Ergebnis
   `unavailable`; beim nächsten Versuch wird erneut gesucht.
+
+## Updates
+
+`Updater` erkennt einen neueren Build und ersetzt auf Wunsch den laufenden.
+
+- **Versionsmarker:** Der Post-Build-Schritt eines Release-Builds ruft
+  `Tools/WriteBuildInfo.ps1` auf. Das Skript schreibt
+  `ClipWatch.version.json` neben die EXE: `version`, `branch`, `commit`,
+  `dirty` aus `Version.h`, `linkTime` (TimeDateStamp des PE-Headers),
+  `built`, `file`, `size` und `sha256`. Beim Deploy nach
+  `P:\Sachen\SW\Tools\ClipWatch\$(Platform)` wird der Marker als letztes
+  kopiert. Die Link-Zeit unterscheidet auch Builds desselben Commits und
+  Dirty-Builds; die laufende Instanz liest sie aus ihrem eigenen Image
+  (`GetModuleHandle(nullptr)`), nicht aus der Datei, die pCloud schon ersetzt
+  haben kann.
+- **Quelle:** pro Maschine in der Anmeldeinformationsverwaltung
+  (`Credentials`, `ClipWatch/Update source`). Leer heißt: der Ordner der
+  laufenden EXE. Ein Ordner wird zuerst selbst, dann im Unterordner der
+  eigenen Plattform (`x64`, `ARM64`, `Win32`) durchsucht; ohne Marker
+  liefern PE-Header und Versionsressource der dortigen EXE die Daten. Ein
+  pCloud-Freigabelink wird über die öffentliche API aufgelöst
+  (`showpublink?code=…` für den Ordnerinhalt, `getpublinkdownload` für
+  Server und Pfad einer Datei); `e.pcloud.link` fragt zuerst
+  `eapi.pcloud.com`, sonst zuerst `api.pcloud.com`, bei einem Fehler die
+  andere Region. Eine andere https-URL zeigt auf den Marker, die EXE liegt
+  daneben.
+- **Ablauf:** Ein Message-only-Fenster plant die Prüfungen (20 s nach dem
+  Start, dann 10 min für Ordner, 60 min für Links). Jede Prüfung läuft in
+  einem eigenen Thread und meldet ihr Ergebnis per `PostMessage`. Ist
+  `linkTime` größer als die eigene, meldet `TrayIcon::ShowUpdateBalloon`
+  den Build einmal; ein Klick öffnet den Dialog. Help- und Tray-Menü zeigen
+  dann *Update to …*.
+- **Austausch:** Ist die Quell-EXE die laufende Datei, wird nur neu
+  gestartet. Sonst landet die neue EXE als `ClipWatch.exe.new` neben der
+  laufenden, wird gegen Größe, SHA-256 und Link-Zeit geprüft, die laufende
+  wird zu `ClipWatch.exe.old` umbenannt (bei einem laufenden Image erlaubt)
+  und die neue nimmt ihren Namen ein.
+- **Neustart:** `ClipWatch.exe --updated <pid> <linkTime>`, danach
+  `MainWindow::CloseAll`. `Updater::HandleStartup` läuft in `wWinMain` vor
+  `SingleInstance::Register`, wartet auf das Ende des alten Prozesses (der
+  noch `window.json` schreibt und den Mutex hält) und löscht
+  `ClipWatch.exe.old`. Ist die Datei auf der Platte noch nicht der neue
+  Build, weil pCloud sie erst ersetzt, wenn kein Prozess sie mehr mappt,
+  startet eine Kopie in `%TEMP%` (`ClipWatch-update-<pid>.exe` mit
+  `--launch "<Pfad>"`), wartet bis zu zwei Minuten auf die Datei und startet
+  sie dann.
 
 ## Übersetzung mit Claude
 
