@@ -1972,6 +1972,42 @@ void MainWindow::TranslateText()
     }
 }
 
+void MainWindow::QueueAutoTranslation()
+{
+    const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+    if (translation == nullptr || !m_monitoring || !CodePaneShown() ||
+        m_code->ContentVersion() == translation->SourceVersion())
+    {
+        return;  // closed, paused, nothing to translate, or still the translated text (e.g. a theme switch)
+    }
+    m_translationPending = true;
+    TryAutoTranslation();
+}
+
+void MainWindow::TryAutoTranslation()
+{
+    if (!m_translationPending)
+    {
+        return;
+    }
+    // In the foreground: this window, or one of its floating panes, is active and on the screen.
+    const HWND foreground = GetForegroundWindow();
+    if (foreground == nullptr || (foreground != m_hwnd && GetAncestor(foreground, GA_ROOTOWNER) != m_hwnd) ||
+        !IsWindowVisible(m_hwnd) || IsIconic(m_hwnd))
+    {
+        return;
+    }
+    m_translationPending = false;
+    const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+    if (translation == nullptr || !CodePaneShown() || m_code->ContentVersion() == translation->SourceVersion() ||
+        ClaudeApi::ApiKey().empty())
+    {
+        return;
+    }
+    LOG_MESSAGE(Info, L"New clipboard text translated automatically");
+    TranslateText();
+}
+
 void MainWindow::UpdateTranslationSource()
 {
     if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
@@ -2059,7 +2095,8 @@ bool MainWindow::FocusIn(int tool) const noexcept
 bool MainWindow::RouteToTool(int id)
 {
     // Opening and closing them is this window's business.
-    if (id == IDM_XPATH_FILTER || id == IDM_EXPLORER || id == IDM_TRANSLATE || id == IDM_CLAUDE_SETTINGS)
+    if (id == IDM_XPATH_FILTER || id == IDM_EXPLORER || id == IDM_TRANSLATE || id == IDM_TRANSLATE_PENDING ||
+        id == IDM_CLAUDE_SETTINGS)
     {
         return false;
     }
@@ -3519,6 +3556,8 @@ void MainWindow::RefreshFromClipboard(bool resetScroll)
     LOG_DETAILED_MESSAGE(Info,
                          L"Clipboard changed, " + std::to_wstring(m_clipboardText.size()) + L" characters",
                          preview);
+
+    QueueAutoTranslation();
 }
 
 void MainWindow::StartFileInspection(ClipboardFiles files, std::vector<std::wstring> entries)
@@ -3826,6 +3865,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_TRANSLATE:
         TranslateText();
+        break;
+    case IDM_TRANSLATE_PENDING:
+        TryAutoTranslation();
         break;
     case IDM_TRANSLATION_CLOSE:
         CloseTranslation();
@@ -4317,6 +4359,11 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return TRUE;
 
     case WM_ACTIVATE:
+        // Clipboard text that came while in the background is translated now.
+        if (LOWORD(wParam) != WA_INACTIVE && m_translationPending)
+        {
+            PostMessageW(m_hwnd, WM_COMMAND, MAKEWPARAM(IDM_TRANSLATE_PENDING, 0), 0);
+        }
         // Back into the docked tool if it had the focus when the window was left.
         if (LOWORD(wParam) == WA_INACTIVE)
         {

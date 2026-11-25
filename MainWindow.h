@@ -312,6 +312,18 @@ private:
      */
     void TranslateText();
 
+    /**
+     * @brief New clipboard text while monitoring and the translation is open: it is translated
+     *        anew, at once if this window is in the foreground, otherwise when it is activated.
+     *
+     * Only the latest text is translated, and only once, so a window in the
+     * background or in the tray costs nothing.
+     */
+    void QueueAutoTranslation();
+
+    /// @brief Translates the text QueueAutoTranslation left for later, if this window is in the foreground now.
+    void TryAutoTranslation();
+
     /// @brief Tells the translation, if open, what the text pane shows now, see TranslationWindow::SetMainText.
     void UpdateTranslationSource();
 
@@ -444,6 +456,7 @@ private:
     HWND            m_filterWindow = nullptr;    ///< The XPath filter of this window; @c nullptr if closed.
     HWND            m_explorerWindow = nullptr;  ///< The explorer of this window; @c nullptr if closed.
     HWND            m_translationWindow = nullptr;  ///< The translation of this window; @c nullptr if closed.
+    bool            m_translationPending = false;  ///< New clipboard text waits for the window to come to the foreground.
     double          m_syncedTop = -1;            ///< TopLine of the code view as the translation set it; its scroll notice is ignored.
     std::pair<std::intptr_t, std::intptr_t> m_syncedSelection{ -1, -1 };  ///< Selection the translation set; its notice is ignored.
     HWND            m_lastFocus = nullptr;       ///< In a docked tool when the window was deactivated.

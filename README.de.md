@@ -303,6 +303,12 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   bleibt gespeichert und gilt für jede Übersetzung, **bis du sie änderst**;
   eine Änderung übersetzt denselben Text neu. **Translate** übersetzt, was
   jetzt ausgewählt ist, **Stop** bricht eine laufende Übersetzung ab.
+- **Neuer Text aus der Zwischenablage wird neu übersetzt**, solange das
+  Fenster die Zwischenablage überwacht und die Übersetzung offen ist, aber
+  nur, wenn das Fenster **im Vordergrund** ist, um die Kosten zu schonen.
+  Was kopiert wird, während ClipWatch im Hintergrund oder im Tray ist,
+  wird einmal übersetzt, sobald du das Fenster nach vorn holst, und zwar
+  nur der letzte Text.
 - Die Übersetzung **erscheint laufend**, während Claude schreibt; das
   Fenster bleibt bedienbar. Die Statuszeile nennt die Sprache, die Claude
   im Text erkannt hat („from Ukrainian into Deutsch“). Ctrl+C kopiert die markierte Übersetzung, ohne

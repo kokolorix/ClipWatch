@@ -107,6 +107,9 @@ public:
      */
     void Translate(const std::wstring& text, std::size_t firstLine, unsigned version, const std::wstring& what);
 
+    /// @brief The CodeWindow::ContentVersion of the main window's text translated last; 0 if none.
+    [[nodiscard]] unsigned SourceVersion() const noexcept { return m_sourceVersion; }
+
     /// @brief The main window's text has @p version now (0: none shown): they go together only while it is the source.
     void SetMainVersion(unsigned version);
 

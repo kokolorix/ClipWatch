@@ -987,6 +987,13 @@ T -> T : alle 120 ms SetContent + FollowSource
   sich jede Seite die selbst gesetzte Auswahl (`m_setSelection`,
   `m_syncedSelection`). Eine so gesetzte Auswahl im Hauptfenster zählt für
   *Translate* nicht als Auswahl.
+- **Automatisch neu übersetzen:** `RefreshFromClipboard` ruft
+  `QueueAutoTranslation`: bei aktiver Überwachung, offener Übersetzung und
+  einem Text, dessen `ContentVersion` nicht die übersetzte ist, wird
+  `m_translationPending` gesetzt. `TryAutoTranslation` übersetzt nur, wenn
+  das Fenster (oder ein schwebender Bereich davon) im Vordergrund steht;
+  sonst holt `WM_ACTIVATE` das per `IDM_TRANSLATE_PENDING` nach. Ohne
+  API-Key passiert nichts.
 - **Zielsprache:** Combo-Box mit gängigen Sprachen, frei editierbar.
   Auswahl oder Enter speichert sie in `TranslationSettings::language` und
   übersetzt denselben Text neu; Verlassen des Feldes speichert nur.
