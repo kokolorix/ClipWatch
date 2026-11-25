@@ -472,6 +472,11 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
         return;
     }
     const bool resetScroll = text != m_text;
+    // Another text, or the edits replaced: the same text with another language is still the same lines.
+    if (text != m_text || m_edited)
+    {
+        ++m_contentVersion;
+    }
 
     const sptr_t firstLine = m_editor(SCI_GETFIRSTVISIBLELINE);
     const std::string utf8 = ToUtf8(text);
@@ -534,6 +539,7 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
     {
         UpdateGoToStatus();  // the number of lines changed
     }
+    m_placedSelection = SelectionPositions();  // the caret at the start is not the user's
     NotifySelection();
     UpdateStatusBar();
 }
@@ -567,6 +573,7 @@ std::wstring CodeWindow::Text() const
 void CodeWindow::OnTextEdited()
 {
     m_edited = true;
+    ++m_contentVersion;
 
     // The scanner's runs (CSV) no longer fit the text; the styles of the
     // edit stay as they are until the next SetContent.
@@ -2291,6 +2298,15 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         UpdateTouchHandles();
         // Scrolling, but also folding, which hides lines.
         UpdateMiniMapView();
+        if ((notification.updated & SC_UPDATE_V_SCROLL) != 0)
+        {
+            SendMessageW(GetParent(m_hwnd), WM_CODE_SCROLLED, 0, 0);
+        }
+        // Scintilla reports it when it paints, maybe long after SelectLines; the place it put is not news.
+        if ((notification.updated & SC_UPDATE_SELECTION) != 0 && !SelectionPlaced())
+        {
+            SendMessageW(GetParent(m_hwnd), WM_CODE_SELECTION_MOVED, 0, 0);
+        }
         break;
 
     case SCN_MODIFIED:
@@ -2316,6 +2332,76 @@ void CodeWindow::OnNotify(const SCNotification& notification)
     default:
         break;
     }
+}
+
+double CodeWindow::TopLine() const
+{
+    const sptr_t display = m_editor(SCI_GETFIRSTVISIBLELINE);
+    const sptr_t line = m_editor(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(display));
+    const sptr_t start = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
+    const sptr_t wraps = std::max<sptr_t>(1, m_editor(SCI_WRAPCOUNT, static_cast<uptr_t>(line)));
+    const double part = std::clamp(static_cast<double>(display - start) / static_cast<double>(wraps), 0.0, 0.999);
+    return static_cast<double>(line) + part;
+}
+
+void CodeWindow::ScrollTopTo(double line)
+{
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    const double target = std::clamp(line, 0.0, static_cast<double>(std::max<sptr_t>(0, lines - 1)));
+    const auto whole = static_cast<sptr_t>(target);
+    const sptr_t wraps = std::max<sptr_t>(1, m_editor(SCI_WRAPCOUNT, static_cast<uptr_t>(whole)));
+    const auto into = static_cast<sptr_t>((target - static_cast<double>(whole)) * static_cast<double>(wraps));
+    const sptr_t display = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(whole)) + std::min(into, wraps - 1);
+    if (display != m_editor(SCI_GETFIRSTVISIBLELINE))
+    {
+        m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(display));
+    }
+}
+
+std::pair<std::size_t, std::size_t> CodeWindow::SelectedLines() const
+{
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    const sptr_t end = m_editor(SCI_GETSELECTIONEND);
+    const sptr_t first = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start));
+    sptr_t last = m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(end));
+    if (last > first && m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(last)) == end)
+    {
+        --last;  // up to the start of the next line: that line is not selected
+    }
+    return { static_cast<std::size_t>(std::max<sptr_t>(0, first)), static_cast<std::size_t>(std::max<sptr_t>(0, last)) };
+}
+
+std::pair<sptr_t, sptr_t> CodeWindow::SelectionPositions() const
+{
+    return { m_editor(SCI_GETANCHOR), m_editor(SCI_GETCURRENTPOS) };
+}
+
+void CodeWindow::SelectLines(std::size_t first, std::size_t last, bool caretOnly)
+{
+    const sptr_t lines = m_editor(SCI_GETLINECOUNT);
+    const sptr_t from = std::clamp<sptr_t>(static_cast<sptr_t>(first), 0, std::max<sptr_t>(0, lines - 1));
+    const sptr_t to = std::clamp<sptr_t>(static_cast<sptr_t>(last), from, std::max<sptr_t>(0, lines - 1));
+    const sptr_t start = m_editor(SCI_POSITIONFROMLINE, static_cast<uptr_t>(from));
+    const sptr_t end = caretOnly ? start : m_editor(SCI_GETLINEENDPOSITION, static_cast<uptr_t>(to));
+    // SETSELECTION does not scroll the caret into view: the scrolling follows the other view on its own.
+    m_editor(SCI_SETSELECTION, static_cast<uptr_t>(end), start);
+    m_placedSelection = SelectionPositions();
+}
+
+bool CodeWindow::SelectionPlaced() const
+{
+    return SelectionPositions() == m_placedSelection;
+}
+
+std::size_t CodeWindow::LineCount() const
+{
+    return static_cast<std::size_t>(std::max<sptr_t>(1, m_editor(SCI_GETLINECOUNT)));
+}
+
+std::size_t CodeWindow::SelectionStartLine() const
+{
+    const sptr_t start = m_editor(SCI_GETSELECTIONSTART);
+    return static_cast<std::size_t>(std::max<sptr_t>(0, m_editor(SCI_LINEFROMPOSITION, static_cast<uptr_t>(start))));
 }
 
 void CodeWindow::SetZoom(int points)
@@ -2436,6 +2522,12 @@ void CodeWindow::OnContextMenu(POINT screen)
             AppendMenuW(menu, MF_POPUP | coding, reinterpret_cast<UINT_PTR>(sub),
                         encode ? L"Copy &encoded" : L"Copy &decoded");
         }
+    }
+    if (m_translateCommand)
+    {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, IDM_TRANSLATE,
+                    selected ? L"&Translate selection with Claude\tCtrl+Shift+T" : L"&Translate with Claude\tCtrl+Shift+T");
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_FIND, L"&Find...\tCtrl+F");
@@ -3118,6 +3210,7 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     switch (message)
     {
     case WM_KEYDOWN:
+        window->m_placedSelection = { -1, -1 };  // what the keys select is the user's
         // Typing ends the touch selection; Ctrl+C and the like keep it.
         if (wParam != VK_SHIFT && wParam != VK_CONTROL && wParam != VK_MENU && GetKeyState(VK_CONTROL) >= 0)
         {
@@ -3135,6 +3228,10 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     case WM_POINTERUPDATE:
     case WM_POINTERUP:
     case WM_POINTERCAPTURECHANGED:
+        if (message == WM_POINTERDOWN)
+        {
+            window->m_placedSelection = { -1, -1 };  // a tap or the grippers: the user's
+        }
         if (window->OnPointer(message, wParam, lParam))
         {
             return 0;
@@ -3144,7 +3241,8 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
-        // The mouse, or the click a tap makes.
+        // The mouse, or the click a tap makes; what it selects is the user's.
+        window->m_placedSelection = { -1, -1 };
         window->StopInertia();
         window->ExitTouchSelection();
         break;

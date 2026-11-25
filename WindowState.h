@@ -159,6 +159,36 @@ struct ExplorerSettings
     bool open = false;                         ///< It was open when it was last placed; new windows open it then.
 };
 
+/**
+ * @brief Options of the translation with Claude (TranslationWindow.h).
+ *
+ * Stored in the settings file in an object of its own:
+ * @code
+ * "translation": { "language": "Deutsch", "model": "claude-opus-5-5",
+ *                  "dock": "right", "dockSize": 480, "floating": false,
+ *                  "window": { "x": 900, "y": 120, "width": 640, "height": 480, "maximized": false } }
+ * @endcode
+ *
+ * The API key is not in this file: it is in the Windows Credential Manager
+ * (ClaudeApi.h).
+ */
+struct TranslationSettings
+{
+    std::wstring language = L"Deutsch";            ///< Target language, as typed or chosen; used until changed.
+    std::wstring model = L"claude-opus-5-5";       ///< Claude model id the requests name.
+    DockState dock{ DockSide::Right, 480 };        ///< Where the translation pane is: beside the text.
+};
+
+/// @brief Reads the translation options; missing values keep their defaults.
+TranslationSettings LoadTranslationSettings();
+
+/**
+ * @brief Writes the translation options, keeping everything else in the file.
+ *
+ * @return @c true on success; otherwise @c false.
+ */
+bool SaveTranslationSettings(const TranslationSettings& settings);
+
 /// @brief Reads the explorer options; missing values keep their defaults.
 ExplorerSettings LoadExplorerSettings();
 

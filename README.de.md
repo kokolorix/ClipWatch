@@ -207,7 +207,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   (F5).
 
 ### Docks
-- Der Explorer und der XPath-Filter sind **Werkzeugfenster**, die an einen
+- Der Explorer, der XPath-Filter und die Übersetzung sind **Werkzeugfenster**, die an einen
   Rand des Hauptfensters andocken (links, oben, rechts, unten) oder in einem
   eigenen Fenster schweben. Werkzeuge am selben Rand teilen ihn sich mit
   **Reitern unten**, wie in Visual Studio; wer einen Reiter aus der Leiste
@@ -280,6 +280,56 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   x64). Sein Kern, `saxonc-core-he.dll` (etwa 100 MB), wird bei der ersten
   Abfrage geladen; ohne ihn läuft ClipWatch wie bisher, und das
   Filterfenster sagt, was fehlt.
+
+### Übersetzung mit Claude
+- **Edit → Translate with Claude** (Ctrl+Shift+T, auch im Kontextmenü des
+  Textes) schickt die **Auswahl**, ohne Auswahl den **ganzen Text**, an
+  Claude (Messages API von Anthropic) und zeigt die Übersetzung in einem
+  Bereich **neben dem Text**, zuerst rechts angedockt; wie die anderen
+  Werkzeuge dockt er an jeden Rand an oder schwebt.
+- **Scrollt mit dem Original**: Claude soll die Zeilen beibehalten, Zeile
+  *n* der Übersetzung ist also Zeile *n* des Textes. Wer eine Seite scrollt,
+  scrollt die andere an dieselbe Zeile, auch innerhalb umbrochener Zeilen.
+  Stimmen die Zeilenzahlen doch nicht überein, werden die Zeilen anteilig
+  zugeordnet. Die Übersetzung bricht lange Zeilen um wie der Text (View →
+  Word wrap).
+- **Markiert mit dem Original**: Wer auf einer Seite Zeilen (einen Absatz)
+  markiert, markiert auf der anderen die passenden Zeilen; ein Klick setzt
+  die Schreibmarke auf die passende Zeile. Zeigt das Fenster einen anderen
+  Text, folgt die Übersetzung nicht mehr und sagt das; kommt der Text
+  zurück, folgt sie wieder.
+- **Zielsprache** oben im Bereich: eine Liste gängiger Sprachen, oder jede
+  andere eintippen (*Schweizerdeutsch*, *Einfaches Deutsch*, ...). Die Wahl
+  bleibt gespeichert und gilt für jede Übersetzung, **bis du sie änderst**;
+  eine Änderung übersetzt denselben Text neu. **Translate** übersetzt, was
+  jetzt ausgewählt ist, **Stop** bricht eine laufende Übersetzung ab.
+- **Auch Bilder:** Bei einem kopierten Bild (Screenshot, Foto eines
+  Schilds) ohne Text liest Claude den Text im Bild und übersetzt ihn, eine
+  Zeile pro Zeile im Bild, Blöcke durch Leerzeilen getrennt. Ein markierter
+  Bildausschnitt übersetzt nur diesen Ausschnitt. Große Bilder werden
+  vorher auf höchstens 2576 Pixel pro Kante verkleinert; die Übersetzung
+  scrollt nicht mit dem Bild.
+- **Neuer Text oder ein neues Bild aus der Zwischenablage wird neu
+  übersetzt**, solange das Fenster die Zwischenablage überwacht und die
+  Übersetzung offen ist, aber nur, wenn das Fenster **im Vordergrund** ist,
+  um die Kosten zu schonen. Was kopiert wird, während ClipWatch im
+  Hintergrund oder im Tray ist, wird einmal übersetzt, sobald du das
+  Fenster nach vorn holst, und zwar nur das Letzte.
+- Die Übersetzung **erscheint laufend**, während Claude schreibt; das
+  Fenster bleibt bedienbar. Die Statuszeile nennt die Sprache, die Claude
+  im Text erkannt hat („from Ukrainian into Deutsch“). Ctrl+C kopiert die markierte Übersetzung, ohne
+  Auswahl die ganze.
+- **API-Key:** nötig ist ein Key aus der
+  [Anthropic Console](https://console.anthropic.com/settings/keys), nach
+  Verbrauch abgerechnet, getrennt von einem claude.ai-Abo. **Edit → Claude
+  settings** (oder der Knopf im Bereich) nimmt ihn entgegen und legt ihn in
+  der **Windows-Anmeldeinformationsverwaltung** deines Kontos ab
+  (*ClipWatch/Anthropic API key*), nie in der Einstellungsdatei; ohne
+  gespeicherten Key wird die Umgebungsvariable `ANTHROPIC_API_KEY`
+  verwendet. Im selben Dialog steht das Modell (Standard
+  `claude-opus-5-5`, jede Modell-ID kann eingetippt werden).
+- Der Text geht nur an `api.anthropic.com`, wenn du eine Übersetzung
+  anforderst.
 
 ### Fenster
 - **Beliebig viele Fenster.** Jedes kann die Überwachung pausieren und
@@ -366,6 +416,7 @@ ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
 | Ctrl+G | Neue GUID kopieren |
 | Ctrl+Shift+Q | XPath-Filter: öffnen, Fokus, schließen (darin: Ctrl+Space schlägt vor, Enter merkt den Ausdruck, Escape zurück zum Text) |
 | Ctrl+Shift+X | XPath des XML-Elements oder JSON-Werts am Cursor in den Filter |
+| Ctrl+Shift+T | Auswahl oder ganzen Text mit Claude übersetzen |
 | Ctrl+Shift+E | Explorer: öffnen, Fokus, schließen (darin: Ctrl+C kopiert die Auswahl als Dateien, Ctrl+F sucht, F5 liest den Baum neu) |
 | Ctrl+B / Ctrl+J / Ctrl+Alt+B | Linken / unteren / rechten Dock-Rand ein- oder ausschalten |
 | Alt+Z | Zeilenumbruch |
@@ -432,7 +483,7 @@ braucht es Java, und `PLANTUML_JAR_PATH` muss auf
 
 | Was | Wo |
 |---|---|
-| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf, die Wurzeln des Explorers und wo die Werkzeuge angedockt sind) | `%LOCALAPPDATA%\ClipWatch\window.json` |
+| Einstellungen (Fenstergeometrie, Ansicht, Tray-Optionen, Hotkey, XPath-Verlauf, die Wurzeln des Explorers, Sprache und Modell der Übersetzung und wo die Werkzeuge angedockt sind) | `%LOCALAPPDATA%\ClipWatch\window.json` |
 | Logs (tab-getrennt, die letzten zehn Läufe) | `%LOCALAPPDATA%\ClipWatch\Logs\` |
 | Update-Quelle dieser Maschine | Windows-Anmeldeinformationsverwaltung, generische Anmeldeinformation `ClipWatch/Update source` |
 
@@ -466,6 +517,7 @@ zum Beispiel als lesbarer Text:
 | `FilterWindow.*`, `XPathEngine.*` | XPath-Filter; XPath 3.1 mit SaxonC-HE in einem Worker-Thread |
 | `DockPane.*`, `DockManager.*` | Bereich, der an einen Rand des Hauptfensters andockt oder schwebt, mit Splitter, Knöpfen in der Kopfzeile und Reitern unten; der Manager entscheidet, in welchen Bereich ein Werkzeug kommt, und schaltet Ränder ein und aus |
 | `ExplorerWindow.*`, `ExplorerScan.*`, `ZipArchive.*` | Explorer: Baum aus Ordnern und Archiven, Dateinamenfilter und Textsuche mit regulären Ausdrücken in einem Worker-Thread, ZIP-Leser mit eigenem Inflate |
+| `TranslationWindow.*`, `ClaudeApi.*` | Übersetzungsbereich mit synchronem Scrollen; API-Key in der Anmeldeinformationsverwaltung und der gestreamte Messages-API-Request per WinHTTP in einem Worker-Thread |
 | `XPathCompletion.*` | Vorschläge im XPath-Filter (Ctrl+Space): Namen des Textes, Achsen, Funktionen, Operatoren |
 | `SyntaxHighlighter.*`, `Formatter.*` | Spracherkennung, Tokenizer, Formatieren von JSON/XML/CSV |
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |

@@ -36,6 +36,7 @@
 #include "Theme.h"
 #include "TrayIcon.h"
 #include "Updater.h"
+#include "TranslationWindow.h"
 #include "WindowState.h"
 #include "Version.h"
 #include "XPathEngine.h"
@@ -110,7 +111,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     // Toolbar, the tooltip window class used by the about dialog, the hotkey dialog's field.
     INITCOMMONCONTROLSEX controls{};
     controls.dwSize = sizeof(controls);
-    controls.dwICC  = ICC_BAR_CLASSES | ICC_HOTKEY_CLASS;
+    controls.dwICC  = ICC_BAR_CLASSES | ICC_HOTKEY_CLASS | ICC_LINK_CLASS;
     InitCommonControlsEx(&controls);
 
     // WIC decodes the clipboard's PNG format on this thread.
@@ -174,7 +175,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     }
 
     if (!ContentWindow::Register(hInstance) || !MainWindow::Register(hInstance) ||
-        !FilterWindow::Register(hInstance) || !DockPane::Register(hInstance) || !ExplorerWindow::Register(hInstance))
+        !FilterWindow::Register(hInstance) || !DockPane::Register(hInstance) || !ExplorerWindow::Register(hInstance) ||
+        !TranslationWindow::Register(hInstance))
     {
         LOG_DETAILED_MESSAGE(Error, L"Window classes could not be registered",
                              L"GetLastError: " + std::to_wstring(GetLastError()));

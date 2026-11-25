@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "MainWindow.h"
 #include "Base64.h"
+#include "ClaudeApi.h"
 #include "ClipWatch.h"
 #include "Clipboard.h"
 #include "CodeWindow.h"
@@ -19,6 +20,7 @@
 #include "Theme.h"
 #include "TrayIcon.h"
 #include "Updater.h"
+#include "TranslationWindow.h"
 #include "WebPreview.h"
 #include "ZipArchive.h"
 #include <objbase.h>
@@ -28,6 +30,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cwchar>
 #include <filesystem>
@@ -53,6 +56,31 @@ ViewSettings MainWindow::s_settings;
 
 namespace
 {
+    /// @brief The image as PNG small enough for the Claude API (5 MB per image as Base64); @c nullptr on failure.
+    [[nodiscard]] std::shared_ptr<const std::vector<std::uint8_t>> PngForClaude(const ClipboardImage& image)
+    {
+        constexpr std::size_t kMaxPng = 3'700'000;  // Base64 adds a third
+        // 2576 pixels keep small print readable; the API scales larger images down anyway.
+        for (const int edge : { 2576, 1568, 1024 })
+        {
+            std::vector<std::uint8_t> png = image.ScaledToFit(edge).EncodePng();
+            if (png.empty())
+            {
+                return nullptr;
+            }
+            if (png.size() <= kMaxPng)
+            {
+                return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] bool IsBlank(const std::wstring& text) noexcept
+    {
+        return text.find_first_not_of(L" \t\r\n") == std::wstring::npos;
+    }
+
     /// Window class name of the main window.
     constexpr wchar_t kClassName[] = L"CLIPWATCH";
 
@@ -1284,6 +1312,7 @@ bool MainWindow::OnCreate()
         m_code->SetFoldedLevels(m_foldedLevels);
         m_code->SetZoom(m_zoom);
         m_code->SetXPathCommand(true);
+        m_code->SetTranslateCommand(true);
         m_content->SetCodeHosting(true);
     }
     else
@@ -1534,6 +1563,10 @@ void MainWindow::ApplyTheme(bool switched)
     if (ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow))
     {
         explorer->ApplyTheme();
+    }
+    if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+    {
+        translation->ApplyTheme();
     }
     RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 
@@ -1863,6 +1896,193 @@ void MainWindow::ToggleExplorer()
     OpenExplorer(true);
 }
 
+void MainWindow::OpenTranslation()
+{
+    if (m_translationWindow != nullptr)
+    {
+        m_docks.Activate(kToolTranslation);
+        return;
+    }
+    FilterViewOptions options;
+    options.wordWrap = m_wordWrap;
+    options.miniMap = m_miniMap;
+    options.statusBar = m_statusBar;
+    options.symbols = m_symbols;
+    options.tabWidth = m_tabWidth;
+    options.zoom = m_zoom;
+    const HWND window = m_docks.Open(kToolTranslation, L"Translation", TranslationWindow::Dock(),
+                                     [this, &options](HWND pane) { return TranslationWindow::Create(pane, m_hwnd, options); });
+    if (window == nullptr)
+    {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    m_translationWindow = window;
+    SaveDocks();
+    SyncCommandState();
+}
+
+void MainWindow::CloseTranslation()
+{
+    if (!m_docks.IsOpen(kToolTranslation))
+    {
+        return;
+    }
+    m_docks.Close(kToolTranslation);  // saves where it was, see WM_DOCK_PANE; it sends WM_TRANSLATION_CLOSED
+    m_translationWindow = nullptr;
+    m_lastFocus = nullptr;
+    LayoutChildren();
+    SyncCommandState();
+}
+
+void MainWindow::TranslateText()
+{
+    // The selection of the text pane; a selected part of an image; all of the text pane. Without a text
+    // pane: what Copy would take, the clipboard text, or the copied image.
+    std::wstring text;
+    std::size_t firstLine = 0;
+    std::wstring what;
+    ClipboardImage imagePart = m_content != nullptr ? m_content->SelectedImage() : ClipboardImage();
+    const ClipboardImage* image = nullptr;
+    // A selection the translation made (the lines matching its own) is not one to translate.
+    if (CodePaneShown() && m_code->HasSelection() && !m_code->SelectionPlaced())
+    {
+        text = m_code->SelectedText();
+        firstLine = m_code->SelectionStartLine();
+        what = L"the selection";
+    }
+    else if (!imagePart.Empty())
+    {
+        image = &imagePart;
+        what = L"the selected part of the image";
+    }
+    else if (CodePaneShown())
+    {
+        text = m_code->Text();
+        what = L"the text";
+    }
+    else
+    {
+        text = SelectedTextOfPanes();
+        what = L"the selection";
+        if (IsBlank(text))
+        {
+            text = m_clipboardText;
+            what = L"the clipboard text";
+        }
+        if (IsBlank(text) && m_content != nullptr && m_content->FirstImage() != nullptr)
+        {
+            image = m_content->FirstImage();
+            what = L"the image";
+        }
+    }
+    if (image == nullptr && IsBlank(text))
+    {
+        MessageBeep(MB_OK);
+        return;
+    }
+    if (ClaudeApi::ApiKey().empty() && !TranslationWindow::ShowSettings(m_hwnd))
+    {
+        return;  // no key, and none entered
+    }
+
+    std::shared_ptr<const std::vector<std::uint8_t>> png;
+    if (image != nullptr)
+    {
+        png = PngForClaude(*image);
+        if (png == nullptr)
+        {
+            MessageBoxW(m_hwnd, L"The image could not be prepared for Claude (PNG too large or not encoded).",
+                        L"Translate with Claude", MB_OK | MB_ICONERROR);
+            return;
+        }
+        m_translatedImageSequence = m_imageSequence;
+    }
+
+    OpenTranslation();
+    TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+    if (translation == nullptr)
+    {
+        return;
+    }
+    if (png != nullptr)
+    {
+        what += L" (" + std::to_wstring(image->Size().cx) + L" x " + std::to_wstring(image->Size().cy) + L")";
+        translation->SetWordWrap(true);  // nothing to line up with; long lines wrap
+        translation->TranslateImage(std::move(png), what);
+        return;
+    }
+    std::size_t lines = 1;
+    for (const wchar_t c : text)
+    {
+        lines += c == L'\n' ? 1 : 0;
+    }
+    what += L" (" + std::to_wstring(lines) + (lines == 1 ? L" line)" : L" lines)");
+    translation->SetWordWrap(m_wordWrap);
+    translation->Translate(text, firstLine, CodePaneShown() ? m_code->ContentVersion() : 0u, what);
+    if (CodePaneShown())
+    {
+        translation->FollowSource(m_code->TopLine());
+    }
+}
+
+bool MainWindow::AutoTranslationDue() const
+{
+    const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+    if (translation == nullptr)
+    {
+        return false;
+    }
+    if (CodePaneShown())
+    {
+        // Not still the translated text (e.g. after a theme switch).
+        return m_code->ContentVersion() != translation->SourceVersion();
+    }
+    // An image alone; the sequence number stays the same when the same clipboard is read again.
+    return IsBlank(m_clipboardText) && m_imageSequence != 0 && m_imageSequence != m_translatedImageSequence &&
+           m_content != nullptr && m_content->FirstImage() != nullptr;
+}
+
+void MainWindow::QueueAutoTranslation()
+{
+    if (!m_monitoring || !AutoTranslationDue())
+    {
+        return;  // closed, paused, nothing new to translate
+    }
+    m_translationPending = true;
+    TryAutoTranslation();
+}
+
+void MainWindow::TryAutoTranslation()
+{
+    if (!m_translationPending)
+    {
+        return;
+    }
+    // In the foreground: this window, or one of its floating panes, is active and on the screen.
+    const HWND foreground = GetForegroundWindow();
+    if (foreground == nullptr || (foreground != m_hwnd && GetAncestor(foreground, GA_ROOTOWNER) != m_hwnd) ||
+        !IsWindowVisible(m_hwnd) || IsIconic(m_hwnd))
+    {
+        return;
+    }
+    m_translationPending = false;
+    if (!AutoTranslationDue() || ClaudeApi::ApiKey().empty())
+    {
+        return;
+    }
+    LOG_MESSAGE(Info, L"New clipboard content translated automatically");
+    TranslateText();
+}
+
+void MainWindow::UpdateTranslationSource()
+{
+    if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+    {
+        translation->SetMainVersion(CodePaneShown() ? m_code->ContentVersion() : 0u);
+    }
+}
+
 void MainWindow::PlaceTool(int tool, DockSide side, bool floating)
 {
     if (!m_docks.IsOpen(tool))
@@ -1942,7 +2162,8 @@ bool MainWindow::FocusIn(int tool) const noexcept
 bool MainWindow::RouteToTool(int id)
 {
     // Opening and closing them is this window's business.
-    if (id == IDM_XPATH_FILTER || id == IDM_EXPLORER)
+    if (id == IDM_XPATH_FILTER || id == IDM_EXPLORER || id == IDM_TRANSLATE || id == IDM_TRANSLATE_PENDING ||
+        id == IDM_CLAUDE_SETTINGS)
     {
         return false;
     }
@@ -1956,6 +2177,11 @@ bool MainWindow::RouteToTool(int id)
         ExplorerWindow* explorer = ExplorerWindow::From(m_explorerWindow);
         return explorer != nullptr && explorer->HandleCommand(id);
     }
+    if (FocusIn(kToolTranslation))
+    {
+        TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+        return translation != nullptr && translation->HandleCommand(id);
+    }
     return false;
 }
 
@@ -1968,6 +2194,10 @@ void MainWindow::SaveDocks()
     if (m_docks.IsOpen(kToolExplorer))
     {
         ExplorerWindow::SaveDock(m_docks.State(kToolExplorer), true);
+    }
+    if (m_docks.IsOpen(kToolTranslation))
+    {
+        TranslationWindow::SaveDock(m_docks.State(kToolTranslation));
     }
     if (s_settings.hiddenDocks != m_docks.HiddenSides())
     {
@@ -2079,6 +2309,7 @@ void MainWindow::UpdateExplorerRoots(const ClipboardFiles& files)
 
 void MainWindow::UpdateFilterSource()
 {
+    UpdateTranslationSource();
     FilterWindow* filter = FilterWindow::From(m_filterWindow);
     if (filter == nullptr || m_content == nullptr)
     {
@@ -3269,9 +3500,11 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     m_textBlocks = blocks.size();
 
     std::wstring imageSource;
+    m_imageSequence = 0;
     if (ClipboardImage image = ClipboardImage::FromClipboard(Theme::Colors().window, &imageSource);
         !image.Empty())
     {
+        m_imageSequence = std::max<DWORD>(GetClipboardSequenceNumber(), 1);
         LOG_DETAILED_MESSAGE(Info, L"Clipboard image",
                              std::to_wstring(image.Size().cx) + L" x " +
                              std::to_wstring(image.Size().cy) + L" pixels from " + imageSource);
@@ -3402,6 +3635,8 @@ void MainWindow::RefreshFromClipboard(bool resetScroll)
     LOG_DETAILED_MESSAGE(Info,
                          L"Clipboard changed, " + std::to_wstring(m_clipboardText.size()) + L" characters",
                          preview);
+
+    QueueAutoTranslation();
 }
 
 void MainWindow::StartFileInspection(ClipboardFiles files, std::vector<std::wstring> entries)
@@ -3593,6 +3828,15 @@ void MainWindow::OnCommand(int id)
         {
             m_code->SetWordWrap(m_wordWrap);
         }
+        // The translation wraps as its original does, so both stay readable side by side.
+        if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+        {
+            translation->SetWordWrap(m_wordWrap);
+            if (CodePaneShown())
+            {
+                translation->FollowSource(m_code->TopLine());
+            }
+        }
         LOG_MESSAGE(Debug, m_wordWrap ? L"Word wrap on" : L"Word wrap off");
         RememberViewSettings();
         SyncCommandState();
@@ -3697,6 +3941,24 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_EXPLORER_CLOSE:
         CloseExplorer();
+        break;
+    case IDM_TRANSLATE:
+        TranslateText();
+        break;
+    case IDM_TRANSLATE_PENDING:
+        TryAutoTranslation();
+        break;
+    case IDM_TRANSLATION_CLOSE:
+        CloseTranslation();
+        break;
+    case IDM_CLAUDE_SETTINGS:
+        if (TranslationWindow::ShowSettings(m_hwnd))
+        {
+            if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+            {
+                translation->OnSettingsChanged();
+            }
+        }
         break;
     case IDM_EXPLORER_DOCK_LEFT:
     case IDM_EXPLORER_DOCK_TOP:
@@ -4166,6 +4428,10 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             {
                 ExplorerWindow::SaveDock(m_docks.State(kToolExplorer), false);
             }
+            else if (lParam == kToolTranslation)
+            {
+                TranslationWindow::SaveDock(m_docks.State(kToolTranslation));
+            }
             break;
         }
         return 0;
@@ -4175,11 +4441,16 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return TRUE;
 
     case WM_ACTIVATE:
+        // Clipboard text that came while in the background is translated now.
+        if (LOWORD(wParam) != WA_INACTIVE && m_translationPending)
+        {
+            PostMessageW(m_hwnd, WM_COMMAND, MAKEWPARAM(IDM_TRANSLATE_PENDING, 0), 0);
+        }
         // Back into the docked tool if it had the focus when the window was left.
         if (LOWORD(wParam) == WA_INACTIVE)
         {
             const HWND focus = GetFocus();
-            m_lastFocus = (FocusIn(kToolFilter) || FocusIn(kToolExplorer)) && IsChild(m_hwnd, focus) ? focus : nullptr;
+            m_lastFocus = (FocusIn(kToolFilter) || FocusIn(kToolExplorer) || FocusIn(kToolTranslation)) && IsChild(m_hwnd, focus) ? focus : nullptr;
         }
         else if (HIWORD(wParam) == 0 && m_lastFocus != nullptr && IsWindow(m_lastFocus) &&
                  m_docks.ToolAt(m_lastFocus) != 0 && IsChild(m_hwnd, m_lastFocus))
@@ -4301,6 +4572,71 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             if (std::find(s_windows.begin(), s_windows.end(), this) != s_windows.end())
             {
                 SyncCommandState();
+            }
+        }
+        return 0;
+
+    case WM_TRANSLATION_CLOSED:
+        if (reinterpret_cast<HWND>(wParam) == m_translationWindow)
+        {
+            m_translationWindow = nullptr;
+            m_lastFocus = nullptr;
+            if (std::find(s_windows.begin(), s_windows.end(), this) != s_windows.end())
+            {
+                SyncCommandState();
+            }
+        }
+        return 0;
+
+    case WM_CODE_SCROLLED:
+        // The user scrolled the text (not the translation, through WM_TRANSLATION_SCROLLED): the translation follows.
+        if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            UpdateTranslationSource();
+            if (const double top = m_code->TopLine(); std::abs(top - m_syncedTop) > 1e-6)
+            {
+                m_syncedTop = -1;
+                translation->FollowSource(top);
+            }
+        }
+        return 0;
+
+    case WM_CODE_SELECTION_MOVED:
+        // Selected in the text (not by the translation): the translation selects the matching lines.
+        if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            UpdateTranslationSource();
+            const auto [first, last] = m_code->SelectedLines();
+            translation->FollowSourceSelection(first, last, !m_code->HasSelection());
+        }
+        return 0;
+
+    case WM_TRANSLATION_SELECTED:
+        if (const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            UpdateTranslationSource();
+            std::size_t first = 0;
+            std::size_t last = 0;
+            bool caretOnly = true;
+            if (translation->SourceSelection(first, last, caretOnly))
+            {
+                m_code->SelectLines(first, last, caretOnly);  // CodeWindow does not report it back
+            }
+        }
+        return 0;
+
+    case WM_TRANSLATION_SCROLLED:
+        if (const TranslationWindow* translation = TranslationWindow::From(m_translationWindow);
+            translation != nullptr && CodePaneShown())
+        {
+            UpdateTranslationSource();
+            if (const double line = translation->SourceTopLine(); line >= 0)
+            {
+                m_code->ScrollTopTo(line);
+                m_syncedTop = m_code->TopLine();
             }
         }
         return 0;

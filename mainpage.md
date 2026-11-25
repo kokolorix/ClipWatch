@@ -418,11 +418,13 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
 | FilterWindow.h / .cpp | Klasse `FilterWindow`: XPath-Filter eines Hauptfensters (Ausdruck mit Verlauf, Eingabeart, Statuszeile, Ergebnis in einem `CodeWindow`); folgt dem Text seines Fensters. |
-| DockPane.h / .cpp | Klasse `DockPane`: Bereich mit Kopfzeile, Splitter und Reitern unten, der an einen Rand des Hauptfensters andockt oder in einem eigenen Fenster schwebt, wie die Panels von VS Code; hält eine oder mehrere Seiten (`FilterWindow`, `ExplorerWindow`). |
+| DockPane.h / .cpp | Klasse `DockPane`: Bereich mit Kopfzeile, Splitter und Reitern unten, der an einen Rand des Hauptfensters andockt oder in einem eigenen Fenster schwebt, wie die Panels von VS Code; hält eine oder mehrere Seiten (`FilterWindow`, `ExplorerWindow`, `TranslationWindow`). |
 | DockManager.h / .cpp | Klasse `DockManager`: die Docks eines Hauptfensters. Höchstens ein angedockter Pane pro Rand, beliebig viele schwebende; ein Werkzeug an einem besetzten Rand wird ein weiterer Reiter. Schaltet Ränder ein und aus (`ShowSide`) und meldet `WM_DOCK_PANE`. |
 | ExplorerWindow.h / .cpp | Klasse `ExplorerWindow`: Explorer wie in VS Code, Baum aus Ordnern und ZIP-Archiven mit Dateinamenfilter (Jokerzeichen oder Regex) und Textsuche (Text oder Regex, Aa, ganzes Wort), Baum oder flache Liste, Mehrfachauswahl; meldet die Auswahl mit `WM_EXPLORER_OPEN` / `WM_EXPLORER_COPY` ans Hauptfenster. |
 | ExplorerScan.h / .cpp | Namespace `ExplorerScan`: Filter und Suche des Explorers in einem Worker-Thread (`std::wregex`, ECMAScript), auch in Archiven; liefert Treffer in Paketen. Ohne Fenster. |
 | ZipArchive.h / .cpp | Namespace `Zip`: liest das zentrale Verzeichnis (ZIP64, SFX), entpackt Einträge mit eigenem Inflate (RFC 1951) samt CRC-Prüfung, baut den Baum und entpackt für das Hauptfenster in `%TEMP%\ClipWatch\<pid>` (`ExtractToTemp`). |
+| TranslationWindow.h / .cpp | Klasse `TranslationWindow`: Übersetzung mit Claude neben dem Text (Zielsprache, Translate/Stop, Statuszeile, Ergebnis in einem `CodeWindow`); scrollt zeilenweise mit dem Text des Hauptfensters. |
+| ClaudeApi.h / .cpp | Namespace `ClaudeApi`: API-Key in der Windows-Anmeldeinformationsverwaltung (`CredReadW`/`CredWriteW`), Einstellungsdialog, gestreamter Request an die Messages API per WinHTTP in einem eigenen Thread, Ergebnis stückweise per `PostMessage`. |
 | XPathCompletion.h / .cpp | Namespace `XPathCompletion`: Vorschläge im XPath-Filter (Ctrl+Space). `Names::Scan` sammelt Element-, Attribut- und JSON-Schlüsselnamen des Textes, `Complete` liest den Ausdruck vor der Schreibmarke und liefert, was dort passt. Ohne Windows und Saxon. |
 | XPathEngine.h / .cpp | Namespace `XPathEngine`: XPath 3.1 mit SaxonC-HE in einem Worker-Thread; pro Fenster nur die neueste Abfrage, Ergebnis per `PostMessage`. SaxonC ist optional und per `/DELAYLOAD` gelinkt. |
 | ThirdParty/ | Scintilla und Lexilla (Quellcode, Lizenzen) mit den Projekten `Scintilla.vcxproj` und `Lexilla.vcxproj` für statische Bibliotheken. |
@@ -706,7 +708,11 @@ Ausdrücke des XPath-Filters als `history`, die Eingabeart `input`,
 `dockSize` (0: zwei Fünftel), `floating` und `window`, die Geometrie des
 schwebenden Fensters wie oben; ohne sie öffnet es rechts neben seinem
 Hauptfenster) und `explorer` (`ExplorerSettings`: die Wurzeln als `roots`,
-`matchCase`, `open` und der Platz wie beim Filter, zuerst links). Die
+`matchCase`, `open` und der Platz wie beim Filter, zuerst links) und
+`translation` (`TranslationSettings`: die Zielsprache als `language`, das
+Modell als `model` und der Platz wie beim Filter, zuerst rechts). Der
+API-Key steht nicht in der Datei, sondern in der
+Anmeldeinformationsverwaltung. Die
 ausgeschalteten Ränder stehen in `view.hiddenDocks`, z.B. `["bottom"]`. Die Schalter
 werden beim Umschalten sofort gespeichert und gelten für neue Fenster und den
 nächsten Start; bereits offene Fenster behalten ihren Zustand. Beim Schreiben
@@ -964,6 +970,96 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
   startet eine Kopie in `%TEMP%` (`ClipWatch-update-<pid>.exe` mit
   `--launch "<Pfad>"`), wartet bis zu zwei Minuten auf die Datei und startet
   sie dann.
+
+## Übersetzung mit Claude
+
+*Edit → Translate with Claude* (Ctrl+Shift+T, `IDM_TRANSLATE`, auch im
+Kontextmenü des `CodeWindow`, siehe `SetTranslateCommand`) nimmt in
+`MainWindow::TranslateText` die Auswahl der Code-Ansicht samt Startzeile
+(`CodeWindow::SelectionStartLine`), ohne Auswahl den ganzen Text, öffnet
+das `TranslationWindow` als Werkzeug `kToolTranslation` (zuerst rechts
+angedockt) und startet `TranslationWindow::Translate`. Fehlt der API-Key,
+kommt erst der Dialog *Claude settings* (`IDD_CLAUDE`).
+
+```plantuml
+@startuml Übersetzung
+!theme spacelab
+participant "MainWindow" as M
+participant "TranslationWindow\n(UI-Thread)" as T
+participant "ClaudeApi\nWorker-Thread" as W
+participant "api.anthropic.com" as A
+M -> T : Translate(Text, Startzeile, Quelltext)
+T -> W : StartTranslation(hwnd, Generation, Request, stop_token)
+W -> A : POST /v1/messages, "stream": true
+A --> W : Server-Sent Events (content_block_delta ...)
+W --> T : PostMessage(WM_CLAUDE_TRANSLATION, Generation, Event*)
+T -> T : alle 120 ms SetContent + FollowSource
+@enduml
+```
+
+- **Request:** Modell aus `TranslationSettings::model` (Standard
+  `claude-opus-5-5`), `output_config.effort` `low`, `max_tokens` 64 000,
+  gestreamt; bei Modellen, die es kennen, `fallbacks: "default"` mit der
+  Beta `server-side-fallback-2026-07-01`. Der System-Prompt verlangt nur
+  zuerst eine Zeile `@@source: <Sprache>@@` mit der erkannten Ausgangssprache
+  (englisch), die `TakeText` abtrennt und als
+  `ClaudeTranslationEvent::Source` meldet, danach nur die Übersetzung mit
+  **derselben Zeilenstruktur**; der Text steht zwischen
+  `<text>`-Tags und gilt als Daten, nicht als Anweisung.
+- **Streaming:** `WinHttpReadData` liefert Stücke; Events enden mit einer
+  Leerzeile, ihre `data:`-Zeilen sind JSON (`Json::Parse`). `text_delta`
+  wird als `ClaudeTranslationEvent::Text` gepostet, `message_stop` beendet
+  sauber, `stop_reason` `max_tokens` oder `refusal` und `error`-Events
+  werden gemeldet, ebenso HTTP-Fehler mit `error.message`. Ein neuer
+  Request oder *Stop* erhöht die Generation; ein `std::stop_callback`
+  schließt das Request-Handle, damit ein wartendes Lesen sofort endet.
+- **Synchrones Scrollen:** `CodeWindow` meldet vertikales Scrollen mit
+  `WM_CODE_SCROLLED`; `TopLine` liefert die Dokumentzeile oben plus den
+  Anteil umbrochener Zeilen, `ScrollTopTo` stellt sie ein. Das Hauptfenster
+  reicht seine Position an `TranslationWindow::FollowSource`, die
+  Übersetzung meldet eigenes Scrollen mit `WM_TRANSLATION_SCROLLED`, und
+  das Hauptfenster holt `SourceTopLine`. Jede Seite merkt sich die
+  Position, die sie selbst gesetzt hat (`m_setTop`, `m_syncedTop`), und
+  ignoriert deren Meldung, damit kein Pingpong entsteht. Zeile *n* der
+  Übersetzung entspricht Startzeile + *n*; weichen die Zeilenzahlen nach
+  dem Ende um mehr als eine ab, wird anteilig umgerechnet.
+  Ob das Hauptfenster noch denselben Text zeigt, sagt
+  `CodeWindow::ContentVersion` (zählt bei jedem neuen Text und jeder
+  Bearbeitung hoch, nicht aber, wenn derselbe Text nur eine andere Sprache
+  oder Einfärbung bekommt); `SetMainVersion` wird vor jedem Abgleich aufgerufen.
+  Die Übersetzung übernimmt *Word wrap* des Hauptfensters.
+- **Synchrone Auswahl:** `CodeWindow` meldet jede Bewegung von Auswahl
+  oder Schreibmarke mit `WM_CODE_SELECTION_MOVED`, außer an die Stelle, an
+  die `SelectLines` oder `SetContent` sie gesetzt hat
+  (`SelectionPlaced`). Ein Klick oder eine Taste in der Ansicht hebt das
+  auf, die Auswahl des Benutzers zählt also immer. `SelectedLines` liefert
+  die Zeilen, `SelectLines` markiert ganze Zeilen per `SCI_SETSELECTION`
+  (ohne zu scrollen). Hauptfenster → `FollowSourceSelection`, Übersetzung →
+  `WM_TRANSLATION_SELECTED` und `SourceSelection`. Scintilla meldet die
+  Auswahl erst beim Zeichnen; ein gemerkter Vergleichswert auf jeder Seite
+  veraltete dabei und schluckte später Klicks, deshalb entscheidet das nun
+  `CodeWindow` selbst. Eine so gesetzte Auswahl im Hauptfenster zählt für
+  *Translate* nicht als Auswahl.
+- **Automatisch neu übersetzen:** `RefreshFromClipboard` ruft
+  `QueueAutoTranslation`: bei aktiver Überwachung, offener Übersetzung und
+  einem Text, dessen `ContentVersion` nicht die übersetzte ist, wird
+  `m_translationPending` gesetzt. `TryAutoTranslation` übersetzt nur, wenn
+  das Fenster (oder ein schwebender Bereich davon) im Vordergrund steht;
+  sonst holt `WM_ACTIVATE` das per `IDM_TRANSLATE_PENDING` nach. Ohne
+  API-Key passiert nichts. Für ein Bild ohne Text (`AutoTranslationDue`)
+  zählt `GetClipboardSequenceNumber` beim Lesen (`m_imageSequence`), da
+  dasselbe Bild beim erneuten Lesen (Themewechsel) kein neues ist.
+- **Bilder:** `TranslateText` nimmt ohne Text oder bei markiertem
+  Bildausschnitt das Bild, verkleinert es mit `ClipboardImage::ScaledToFit`
+  (2576, sonst 1568, 1024 Pixel), bis das PNG unter 3,7 MB liegt (Base64:
+  unter 5 MB, die Grenze der API), und ruft
+  `TranslationWindow::TranslateImage`. `ClaudeTranslationRequest::image`
+  geht als `image`-Block (Base64, `image/png`) vor dem Auftrag; der
+  System-Prompt verlangt dann eine Zeile pro Bildzeile und
+  `@@source: none@@` für ein Bild ohne Text.
+- **Zielsprache:** Combo-Box mit gängigen Sprachen, frei editierbar.
+  Auswahl oder Enter speichert sie in `TranslationSettings::language` und
+  übersetzt denselben Text neu; Verlassen des Feldes speichert nur.
 
 ## Build
 

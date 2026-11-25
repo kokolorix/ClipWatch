@@ -197,6 +197,12 @@
 #define IDM_DOCK_SHOW_RIGHT		32892
 #define IDM_DOCK_SHOW_BOTTOM	32893
 
+// Translation with Claude
+#define IDM_TRANSLATE			32894
+#define IDM_TRANSLATION_CLOSE	32895
+#define IDM_CLAUDE_SETTINGS		32896
+#define IDM_TRANSLATE_PENDING	32897
+
 // Global hotkey dialog
 #define IDD_HOTKEY				129
 #define IDC_HOTKEY_ENABLED		1008
@@ -204,8 +210,16 @@
 #define IDC_HOTKEY_KEY			1010
 #define IDC_HOTKEY_STATUS		1011
 
+// Claude settings dialog
+#define IDD_CLAUDE				130
+#define IDC_CLAUDE_KEY			1013
+#define IDC_CLAUDE_MODEL		1014
+#define IDC_CLAUDE_STATUS		1015
+#define IDC_CLAUDE_REMOVE		1016
+#define IDC_CLAUDE_LINK			1017
+
 // Update check
-#define IDM_CHECK_UPDATES		32897
+#define IDM_CHECK_UPDATES		32898
 
 // Update dialog
 #define IDD_UPDATE				131
@@ -238,7 +252,7 @@
 
 #define _APS_NO_MFC					132
 #define _APS_NEXT_RESOURCE_VALUE	132
-#define _APS_NEXT_COMMAND_VALUE		32898
+#define _APS_NEXT_COMMAND_VALUE		32899
 #define _APS_NEXT_CONTROL_VALUE		1023
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
