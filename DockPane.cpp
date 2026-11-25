@@ -12,6 +12,7 @@
 #include "TouchMenu.h"
 #include "TouchUi.h"
 #include <commctrl.h>
+#include <windowsx.h>
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
@@ -258,6 +259,35 @@ int DockPane::TabHeight() const noexcept
 int DockPane::SplitterSize() const noexcept
 {
     return m_floating ? 0 : Scale(TouchMenu::TouchMode() ? kTouchSplitterSize : kSplitterSize);
+}
+
+void DockPane::BeginSplitterDrag(POINT screen)
+{
+    RECT pane{};
+    GetWindowRect(m_hwnd, &pane);
+    m_sizing = true;
+    m_dragStart = screen;
+    m_dragSize = Horizontal() ? pane.right - pane.left : pane.bottom - pane.top;
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void DockPane::DragSplitterTo(POINT screen)
+{
+    const RECT area = DockArea();
+    const int extent = Horizontal() ? area.right - area.left : area.bottom - area.top;
+    const int delta = Horizontal() ? screen.x - m_dragStart.x : screen.y - m_dragStart.y;
+    const bool growsTowardsStart = m_side == DockSide::Right || m_side == DockSide::Bottom;
+    const int minimum = Scale(kMinPaneSize);
+    const int maximum = std::max(minimum, extent - Scale(kMinRestSize));
+    const int size = std::clamp(m_dragSize + (growsTowardsStart ? -delta : delta), minimum, maximum);
+    const int size96 = MulDiv(size, 96, static_cast<int>(Dpi()));
+    if (size96 == m_size)
+    {
+        return;  // nothing to lay out
+    }
+    m_size = size96;
+    Changed(false);
+    UpdateWindow(GetParent(m_hwnd));
 }
 
 bool DockPane::Horizontal() const noexcept
@@ -1378,25 +1408,43 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_POINTERDOWN:
     case WM_POINTERUPDATE:
     case WM_POINTERUP:
-        // A finger on the splitter drags it as the mouse does. Left alone, Windows could take
-        // the move for a pan gesture rather than a drag; everything else goes on as mouse messages.
+    case WM_POINTERCAPTURECHANGED:
+        // A finger on the splitter drags it by itself, with the finger's position only (the
+        // pointer is captured to the pane on touch). Left alone, Windows could take the move
+        // for a pan gesture; everything else goes on as mouse messages.
+        if (message == WM_POINTERCAPTURECHANGED)
+        {
+            if (m_touchSizing)
+            {
+                m_touchSizing = false;
+                m_sizing = false;
+                Changed(true);
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+            }
+            break;
+        }
         if (TouchUi::IsTouchPointer(wParam))
         {
-            const POINT point = TouchUi::PointerClientPoint(m_hwnd, lParam);
-            const LPARAM position = MAKELPARAM(point.x, point.y);
-            if (message == WM_POINTERDOWN && !m_floating && Inside(SplitterRect(), point))
+            const POINT screen{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            POINT point = screen;
+            ScreenToClient(m_hwnd, &point);
+            if (message == WM_POINTERDOWN && !m_floating && !m_sizing && Inside(SplitterRect(), point))
             {
-                SendMessageW(m_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, position);
+                m_touchSizing = true;
+                BeginSplitterDrag(screen);
                 return 0;
             }
-            if (m_sizing && message == WM_POINTERUPDATE)
+            if (m_touchSizing && message == WM_POINTERUPDATE)
             {
-                SendMessageW(m_hwnd, WM_MOUSEMOVE, MK_LBUTTON, position);
+                DragSplitterTo(screen);
                 return 0;
             }
-            if (m_sizing && message == WM_POINTERUP)
+            if (m_touchSizing && message == WM_POINTERUP)
             {
-                SendMessageW(m_hwnd, WM_LBUTTONUP, 0, position);
+                m_touchSizing = false;
+                m_sizing = false;
+                Changed(true);
+                InvalidateRect(m_hwnd, nullptr, FALSE);
                 return 0;
             }
         }
@@ -1407,18 +1455,15 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         const POINT point{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
         POINT screen = point;
         ClientToScreen(m_hwnd, &screen);
+        if (m_touchSizing)
+        {
+            // Windows makes up mouse moves while the windows below the cursor change; the
+            // cursor is not where the finger is, and the splitter would jump back and forth.
+            return 0;
+        }
         if (m_sizing)
         {
-            const RECT area = DockArea();
-            const int extent = Horizontal() ? area.right - area.left : area.bottom - area.top;
-            const int delta = Horizontal() ? screen.x - m_dragStart.x : screen.y - m_dragStart.y;
-            const bool growsTowardsStart = m_side == DockSide::Right || m_side == DockSide::Bottom;
-            const int minimum = Scale(kMinPaneSize);
-            const int maximum = std::max(minimum, extent - Scale(kMinRestSize));
-            const int size = std::clamp(m_dragSize + (growsTowardsStart ? -delta : delta), minimum, maximum);
-            m_size = MulDiv(size, 96, static_cast<int>(Dpi()));
-            Changed(false);
-            UpdateWindow(GetParent(m_hwnd));
+            DragSplitterTo(screen);
             return 0;
         }
         const bool dragged = std::abs(screen.x - m_dragStart.x) > GetSystemMetrics(SM_CXDRAG) * 2 ||
@@ -1486,13 +1531,8 @@ LRESULT DockPane::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         ClientToScreen(m_hwnd, &screen);
         if (!m_floating && Inside(SplitterRect(), point))
         {
-            RECT pane{};
-            GetWindowRect(m_hwnd, &pane);
-            m_sizing = true;
-            m_dragStart = screen;
-            m_dragSize = Horizontal() ? pane.right - pane.left : pane.bottom - pane.top;
+            BeginSplitterDrag(screen);
             SetCapture(m_hwnd);
-            InvalidateRect(m_hwnd, nullptr, FALSE);
             return 0;
         }
         if (const Button button = ButtonAt(point); button != Button::None)

@@ -236,6 +236,12 @@ private:
     [[nodiscard]] int HeaderHeight() const noexcept;
     [[nodiscard]] int TabHeight() const noexcept;    ///< 0 with a single page: no tabs.
     [[nodiscard]] int SplitterSize() const noexcept;
+
+    /// @brief Starts dragging the splitter at @p screen.
+    void BeginSplitterDrag(POINT screen);
+
+    /// @brief The splitter dragged to @p screen: the pane takes its new size.
+    void DragSplitterTo(POINT screen);
     [[nodiscard]] bool Horizontal() const noexcept;  ///< Docked left or right: the splitter moves sideways.
     [[nodiscard]] RECT SplitterRect() const noexcept;
     [[nodiscard]] RECT InnerRect() const noexcept;   ///< Client area without the splitter.
@@ -290,6 +296,7 @@ private:
     int m_hotTab = -1;
     bool m_tracking = false;     ///< TrackMouseEvent is on for WM_MOUSELEAVE.
     bool m_sizing = false;       ///< The splitter is being dragged.
+    bool m_touchSizing = false;  ///< ... by a finger: mouse moves are ignored meanwhile.
     bool m_splitterHot = false;
     POINT m_dragStart{};         ///< Screen position of the mouse when the drag began.
     int m_dragSize = 0;          ///< Size in pixels when the splitter drag began.
