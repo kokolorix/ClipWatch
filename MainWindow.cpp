@@ -1963,6 +1963,7 @@ void MainWindow::TranslateText()
         lines += c == L'\n' ? 1 : 0;
     }
     what += L" (" + std::to_wstring(lines) + (lines == 1 ? L" line)" : L" lines)");
+    translation->SetWordWrap(m_wordWrap);
     translation->Translate(text, firstLine, source, what);
     if (CodePaneShown())
     {
@@ -3707,6 +3708,15 @@ void MainWindow::OnCommand(int id)
         if (m_code != nullptr)
         {
             m_code->SetWordWrap(m_wordWrap);
+        }
+        // The translation wraps as its original does, so both stay readable side by side.
+        if (TranslationWindow* translation = TranslationWindow::From(m_translationWindow))
+        {
+            translation->SetWordWrap(m_wordWrap);
+            if (CodePaneShown())
+            {
+                translation->FollowSource(m_code->TopLine());
+            }
         }
         LOG_MESSAGE(Debug, m_wordWrap ? L"Word wrap on" : L"Word wrap off");
         RememberViewSettings();

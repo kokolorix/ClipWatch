@@ -659,6 +659,19 @@ double TranslationWindow::SourceTopLine() const
     return SourceLine(m_code->TopLine());
 }
 
+void TranslationWindow::SetWordWrap(bool wrap)
+{
+    if (m_code == nullptr)
+    {
+        return;
+    }
+    m_code->SetWordWrap(wrap);
+    if (Synchronized())
+    {
+        FollowSource(m_sourceTop);
+    }
+}
+
 // ---------------------------------------------------------------------------- commands
 
 void TranslationWindow::CopySelection()
@@ -818,6 +831,11 @@ LRESULT TranslationWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_SIZE:
         Layout();
+        // Another width wraps the lines anew: back to where the source is.
+        if (Synchronized() && m_code != nullptr)
+        {
+            FollowSource(m_sourceTop);
+        }
         return 0;
 
     case WM_SETFOCUS:

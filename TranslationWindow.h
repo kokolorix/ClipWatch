@@ -109,6 +109,13 @@ public:
     /// @brief Where the main window's text should be for the translation's position; negative if it should not follow.
     [[nodiscard]] double SourceTopLine() const;
 
+    /**
+     * @brief Wraps long lines or not, as the main window's text does (View > Word wrap, Alt+Z).
+     *
+     * The position is taken from the source again, since wrapping moves the lines.
+     */
+    void SetWordWrap(bool wrap);
+
     /// @brief Carries out a menu command or shortcut meant for the translation; @c false if it is the main window's.
     bool HandleCommand(int id);
 
