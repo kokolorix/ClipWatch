@@ -120,6 +120,8 @@ namespace
             { L"Claude", {
                 { Kind::Action, 0, L"Claude settings", L"API key and model for Translate with Claude",
                   { IDM_CLAUDE_SETTINGS } },
+                { Kind::Action, 0, L"Usage and costs", L"The cost page of the Claude Console, in a window of its own",
+                  { IDM_CLAUDE_USAGE } },
             } },
             { L"About", {
                 { Kind::Action, Refresh, L"Check for updates", nullptr, { IDM_CHECK_UPDATES } },

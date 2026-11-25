@@ -515,6 +515,37 @@ bool SaveTranslationSettings(const TranslationSettings& settings)
     return Json::SaveFile(path, root);
 }
 
+std::wstring LoadClaudeUsageAddress()
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return kClaudeUsageAddress;
+    }
+    const Json::ParseResult document = Json::ParseFile(path);
+    if (document)
+    {
+        if (const std::string address = document.value.GetString("claudeUsage.address", ""); !address.empty())
+        {
+            return WideFromUtf8(address);
+        }
+    }
+    return kClaudeUsageAddress;
+}
+
+bool SaveClaudeUsageAddress(const std::wstring& address)
+{
+    const std::filesystem::path path = GetSettingsFilePath();
+    if (path.empty())
+    {
+        return false;
+    }
+    Json::Value root = LoadRoot(path);
+    Json::Value& usage = root.Set("claudeUsage", Json::Value::Object{});
+    usage.Set("address", Utf8FromWide(address));
+    return Json::SaveFile(path, root);
+}
+
 XPathSettings LoadXPathSettings()
 {
     XPathSettings settings;

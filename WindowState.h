@@ -192,6 +192,20 @@ struct TranslationSettings
     DockState dock{ DockSide::Right, 480 };        ///< Where the translation pane is: beside the text.
 };
 
+/**
+ * @brief Help > Claude usage and costs: the page of the Claude Console shown, as last left.
+ *
+ * Stored as "claudeUsage": { "address": "https://platform.claude.com/cost?api_key=...&range=mtd" },
+ * so a filter chosen on the page (the API key of ClipWatch, the range) is kept.
+ */
+constexpr wchar_t kClaudeUsageAddress[] = L"https://platform.claude.com/cost?range=mtd";
+
+/// @brief The address of the usage page as last left; kClaudeUsageAddress at first.
+std::wstring LoadClaudeUsageAddress();
+
+/// @brief Keeps @p address for the next time; @c true on success.
+bool SaveClaudeUsageAddress(const std::wstring& address);
+
 /// @brief Reads the translation options; missing values keep their defaults.
 TranslationSettings LoadTranslationSettings();
 

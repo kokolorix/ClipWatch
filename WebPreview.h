@@ -129,6 +129,12 @@ public:
      *        shown: links followed, anchors jumped to. A new clipboard
      *        content starts a new history, so Back never leads to old content.
      */
+    /// @brief The address of the web page shown now, after the links followed; empty for none.
+    [[nodiscard]] std::wstring CurrentAddress() const
+    {
+        return m_web && m_position < m_trail.size() ? m_trail[m_position] : std::wstring();
+    }
+
     [[nodiscard]] bool CanGoBack() const noexcept { return m_position > 0; }
     [[nodiscard]] bool CanGoForward() const noexcept { return m_position + 1 < m_trail.size(); }
     void GoBack() const;
