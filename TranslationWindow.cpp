@@ -336,6 +336,12 @@ void TranslationWindow::Layout()
 
     const int codeTop = statusTop + statusHeight + gap;
     MoveWindow(m_codeWindow, 0, codeTop, width, std::max(0, static_cast<int>(client.bottom) - codeTop), TRUE);
+
+    // Moving the controls copies their old pictures along (the splitter moves them on every
+    // step), and the buttons on the right were left half drawn: the strip with the controls
+    // is drawn anew, the code view below draws itself.
+    const RECT controls{ 0, 0, width, codeTop };
+    RedrawWindow(m_hwnd, &controls, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 void TranslationWindow::UpdateTitle()

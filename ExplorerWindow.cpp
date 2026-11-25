@@ -434,6 +434,12 @@ void ExplorerWindow::Layout()
     MoveWindow(m_status, margin, y, fieldWidth, statusHeight, TRUE);
     y += statusHeight + gap;
     MoveWindow(m_tree, 0, y, width, std::max(0, static_cast<int>(client.bottom) - y), TRUE);
+
+    // Moving the fields and toggles copies their old pictures along (the splitter moves them on
+    // every step), and the toggles on the right were left half drawn: the strip above the tree
+    // is drawn anew, the tree draws itself.
+    const RECT controls{ 0, 0, width, y };
+    RedrawWindow(m_hwnd, &controls, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 void ExplorerWindow::ApplyTheme()
