@@ -396,6 +396,7 @@ ClipWatch notices a newer build and offers to switch to it.
 |---|---|
 | Win+Shift+V *(configurable)* | Show / hide ClipWatch from anywhere |
 | Ctrl+M | Monitor clipboard on/off (this window) |
+| Alt+Left / Alt+Right, mouse and keyboard Back / Forward | Clipboard history (Win+V): back to the older / forward to the newer entry; in the web page view they navigate the page |
 | Ctrl+, | Settings page |
 | Ctrl+N / Ctrl+W | New window / close window |
 | Ctrl+Q | Exit ClipWatch (all windows) |
@@ -405,7 +406,7 @@ ClipWatch notices a newer build and offers to switch to it.
 | Ctrl+S / Ctrl+E | Save clipboard to file / open folder of clipboard files |
 | Ctrl+Shift+F | Format JSON, XML, CSV; Base64 and rich text as pages or image; Markdown and HTML as a web page |
 | Ctrl+Shift+W | Show web addresses as the page (on/off) |
-| Alt+Left / Alt+Right / F5 | Back, forward, reload in the web page view |
+| Alt+Left / Alt+Right / F5 | Back, forward, reload in the web page view, while the page has the focus |
 | Ctrl+Shift+A / Ctrl+Shift+C | Select / copy string or XML element content |
 | Ctrl+Shift+B | Copy as Base64 |
 | Ctrl+G | Copy new GUID |

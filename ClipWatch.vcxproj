@@ -299,6 +299,9 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClInclude Include="ClaudeApi.h">
       <DependentUpon>ClaudeApi.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="ClipboardHistory.h">
+      <DependentUpon>ClipboardHistory.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="Clipboard.h">
       <DependentUpon>Clipboard.cpp</DependentUpon>
     </ClInclude>
@@ -430,6 +433,7 @@ if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
     <ClCompile Include="Base64.cpp" />
     <ClCompile Include="ClaudeApi.cpp" />
     <ClCompile Include="Clipboard.cpp" />
+    <ClCompile Include="ClipboardHistory.cpp" />
     <ClCompile Include="ClipboardImage.cpp" />
     <ClCompile Include="CodeStyles.cpp" />
     <ClCompile Include="DfmLexer.cpp" />

@@ -95,6 +95,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   | Global hotkey (Menü *File*) | Win+Shift+V (einstellbar) | Fenster zeigen bzw. ausblenden, systemweit. |
   | Hide to tray (Menü *File*) | Ctrl+H | Blendet alle Fenster aus; Klick aufs Tray-Icon zeigt sie wieder. |
   | Monitor clipboard | Ctrl+M | Überwachung dieses Fensters an/aus; beim Einschalten wird der aktuelle Inhalt geholt. Pausierte Fenster tragen „– paused“ im Titel. |
+  | Clipboard history > Back / Forward (Menü *View*, Toolbar *Older* / *Newer*) | Alt+Links / Alt+Rechts, Zurück-/Vorwärts-Taste von Maus und Tastatur | Hat die Webseiten-Ansicht den Fokus, navigieren dieselben Tasten in der Seite. Blättert im Zwischenablage-Verlauf von Windows (Win+V): der ältere bzw. neuere Eintrag wird wieder zum Inhalt der Zwischenablage und erscheint wie jede andere Änderung, mit allen Ansichten. Ein pausiertes Fenster folgt vorher wieder der Zwischenablage. Der Titel zeigt die Stelle, z. B. „– history 3 of 12“. Die Reihenfolge bleibt während des Blätterns fest; eine neue Kopie beginnt wieder beim neuesten Eintrag. Ist der Verlauf in Windows aus, bietet der Befehl an, *Einstellungen > System > Zwischenablage* zu öffnen. |
   | New window | Ctrl+N | Öffnet ein weiteres, um eine Titelleiste versetztes Fenster. |
   | Copy | Ctrl+C, Ctrl+Ins | Kopiert die Selektion. |
   | Select all | Ctrl+A | Markiert den ganzen Text. |

@@ -103,7 +103,7 @@ namespace
     /// Menu, Monitor, Copy, Translate and the web navigation always stay.
     constexpr int kOverflowOrder[] = {
         IDM_ROTATE_RIGHT, IDM_NEW_WINDOW, IDM_SETTINGS, IDM_TOOLBAR_DOCKS_MENU, IDM_XPATH_FILTER, IDM_EXPLORER,
-        IDM_FIND, IDM_TOOLBAR_FOLD_MENU, IDM_WORD_WRAP, IDM_FORMAT,
+        IDM_FIND, IDM_TOOLBAR_FOLD_MENU, IDM_HISTORY_FORWARD, IDM_HISTORY_BACK, IDM_WORD_WRAP, IDM_FORMAT,
     };
 
     /**
@@ -900,7 +900,9 @@ namespace
         kImageFold = 18,      ///< Touch toolbar: the fold levels.
         kImagePanels = 19,    ///< Touch toolbar: the edges.
         kImageTranslate = 20,
-        kImageFoldLevel1 = 21  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageHistoryBack = 21,     ///< Clipboard history: older entry.
+        kImageHistoryForward = 22,  ///< Clipboard history: newer entry.
+        kImageFoldLevel1 = 23  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -953,6 +955,8 @@ namespace
             L'\xE8FD',  // BulletedList: fold levels
             L'\xE8A0',  // OpenPane: the edges
             L'\xE8C1',  // Characters: translate with Claude
+            L'\xE892',  // Previous: older clipboard history entry
+            L'\xE893',  // Next: newer clipboard history entry
         };
 
         const int size = MulDiv(size96, static_cast<int>(dpi), 96);
@@ -1083,8 +1087,10 @@ namespace
         case IDM_DOCK_SHOW_LEFT:   return L"Show or hide the tools docked on the left (Ctrl+B)";
         case IDM_DOCK_SHOW_BOTTOM: return L"Show or hide the tools docked at the bottom (Ctrl+J)";
         case IDM_DOCK_SHOW_RIGHT:  return L"Show or hide the tools docked on the right (Ctrl+Alt+B)";
-        case IDM_WEB_BACK:    return L"Back to the previous page (Alt+Left)";
-        case IDM_WEB_FORWARD: return L"Forward to the next page (Alt+Right)";
+        case IDM_HISTORY_BACK:    return L"Back to the older entry of the Windows clipboard history (Alt+Left)";
+        case IDM_HISTORY_FORWARD: return L"Forward to the newer entry of the Windows clipboard history (Alt+Right)";
+        case IDM_WEB_BACK:    return L"Back to the previous page (Alt+Left in the page)";
+        case IDM_WEB_FORWARD: return L"Forward to the next page (Alt+Right in the page)";
         case IDM_WEB_RELOAD:  return L"Load the page anew (F5)";
         case IDM_ROTATE_RIGHT: return L"Rotate the image 90\u00B0 clockwise (Ctrl+R; Ctrl+Shift+R: counter-clockwise)";
         case IDM_FOLD_LEVEL_1: return L"Fold the outermost blocks (Alt+1); pressed: folded";
@@ -1564,6 +1570,9 @@ void MainWindow::CreateToolbar()
             button(image(kImageMenu), IDM_MENU_PANEL, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Menu"),
             button(image(kImageMonitor), IDM_MONITOR, TBSTATE_ENABLED | TBSTATE_CHECKED,
                    BTNS_CHECK | BTNS_AUTOSIZE, L"Monitor"),
+            button(image(kImageHistoryBack), IDM_HISTORY_BACK, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Older"),
+            button(image(kImageHistoryForward), IDM_HISTORY_FORWARD, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE,
+                   L"Newer"),
             // Shown only with the web page view (SyncCommandState).
             button(image(kImageBack), IDM_WEB_BACK, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Back"),
             button(image(kImageForward), IDM_WEB_FORWARD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Forward"),
@@ -1602,6 +1611,8 @@ void MainWindow::CreateToolbar()
     const TBBUTTON buttons[] = {
         button(image(kImageMonitor), IDM_MONITOR, TBSTATE_ENABLED | TBSTATE_CHECKED,
                BTNS_CHECK | BTNS_AUTOSIZE, L"Monitor clipboard"),
+        button(image(kImageHistoryBack), IDM_HISTORY_BACK, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Older"),
+        button(image(kImageHistoryForward), IDM_HISTORY_FORWARD, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Newer"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         // Shown only with the web page view (SyncCommandState).
         button(image(kImageBack), IDM_WEB_BACK, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Back"),
@@ -2880,6 +2891,10 @@ void MainWindow::UpdateTitle()
     {
         title += L" \u2013 paused";  // en dash; escaped, the file is not UTF-8 for MSVC
     }
+    else if (!m_historyPosition.empty())
+    {
+        title += L" \u2013 " + m_historyPosition;
+    }
     SetWindowTextW(m_hwnd, title.c_str());
     UpdateFilterSource();  // its title names this window
 }
@@ -3641,6 +3656,88 @@ void MainWindow::ShowNewClipboardContent()
     CreateNear(m_hwnd);
 }
 
+void MainWindow::StepClipboardHistory(int steps)
+{
+    // The entry is shown as the clipboard change it causes: a paused window
+    // follows the clipboard again first (and may ask about edited text).
+    if (!m_monitoring)
+    {
+        SetMonitoring(true);
+        if (!m_monitoring)
+        {
+            return;  // the user chose to stay paused
+        }
+    }
+
+    // The window may be closed before the step is done.
+    const HWND hwnd = m_hwnd;
+    ClipboardHistory::Step(steps, [hwnd](const ClipboardHistory::Result& result)
+    {
+        const auto found = std::find_if(s_windows.begin(), s_windows.end(),
+                                        [hwnd](const MainWindow* w) { return w->m_hwnd == hwnd; });
+        if (found != s_windows.end())
+        {
+            (*found)->OnClipboardHistoryStep(result);
+        }
+    });
+}
+
+void MainWindow::OnClipboardHistoryStep(const ClipboardHistory::Result& result)
+{
+    using ClipboardHistory::Status;
+    switch (result.status)
+    {
+    case Status::Shown:
+    case Status::AtEnd:
+        m_historyPosition = L"history " + std::to_wstring(result.position) + L" of " + std::to_wstring(result.count);
+        UpdateTitle();
+        if (result.status == Status::AtEnd)
+        {
+            // Nothing older or newer: as at the end of a search.
+            MessageBeep(MB_OK);
+        }
+        LOG_MESSAGE(Debug, L"Clipboard " + m_historyPosition);
+        break;
+
+    case Status::Empty:
+        LOG_MESSAGE(Info, L"Clipboard history is empty");
+        MessageBeep(MB_OK);
+        break;
+
+    case Status::Disabled:
+        LOG_MESSAGE(Info, L"Clipboard history is turned off in Windows");
+        if (MessageBoxW(m_hwnd,
+                        L"The clipboard history of Windows is turned off, so there is nothing to go back to.\n\n"
+                        L"Turn it on in Settings > System > Clipboard > Clipboard history (or press Win+V). "
+                        L"Open the clipboard settings now?",
+                        L"Clipboard history", MB_YESNO | MB_ICONINFORMATION) == IDYES)
+        {
+            ClipboardHistory::OpenSettings(m_hwnd);
+        }
+        break;
+
+    case Status::AccessDenied:
+        LOG_MESSAGE(Warning, L"Clipboard history: access denied");
+        MessageBoxW(m_hwnd,
+                    L"Windows did not allow access to the clipboard history. "
+                    L"It may be restricted by a policy of your organization.",
+                    L"Clipboard history", MB_OK | MB_ICONWARNING);
+        break;
+
+    case Status::Unsupported:
+        LOG_DETAILED_MESSAGE(Info, L"Clipboard history not supported", result.detail);
+        MessageBoxW(m_hwnd, L"This version of Windows has no clipboard history; it needs Windows 10 version 1809 or later.",
+                    L"Clipboard history", MB_OK | MB_ICONINFORMATION);
+        break;
+
+    case Status::Failed:
+    default:
+        LOG_DETAILED_MESSAGE(Warning, L"Clipboard history step failed", result.detail);
+        MessageBeep(MB_ICONWARNING);
+        break;
+    }
+}
+
 void MainWindow::SaveClipboardToFile()
 {
     // A copy, so the clipboard is not held open while the dialog is shown.
@@ -4332,6 +4429,12 @@ void MainWindow::OnCommand(int id)
         LOG_MESSAGE(Debug, m_webPages ? L"Web page preview on" : L"Web page preview off");
         RememberViewSettings();
         UpdateCodePane();
+        break;
+    case IDM_HISTORY_BACK:
+        StepClipboardHistory(1);
+        break;
+    case IDM_HISTORY_FORWARD:
+        StepClipboardHistory(-1);
         break;
     case IDM_WEB_BACK:
         if (m_previewShown)
@@ -5324,7 +5427,29 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
+    case WM_APPCOMMAND:
+        // The Back and Forward keys of keyboards and mice. In the web page view
+        // WebView2 takes them for the page before they get here.
+        switch (GET_APPCOMMAND_LPARAM(lParam))
+        {
+        case APPCOMMAND_BROWSER_BACKWARD:
+            OnCommand(IDM_HISTORY_BACK);
+            return TRUE;
+        case APPCOMMAND_BROWSER_FORWARD:
+            OnCommand(IDM_HISTORY_FORWARD);
+            return TRUE;
+        default:
+            break;
+        }
+        break;
+
     case WM_CLIPBOARDUPDATE:
+        // A change from elsewhere: the title no longer names a history entry.
+        if (!ClipboardHistory::NoteClipboardChange() && !m_historyPosition.empty())
+        {
+            m_historyPosition.clear();
+            UpdateTitle();
+        }
         if (m_monitoring)
         {
             LOG_DURATION(Debug, L"WM_CLIPBOARDUPDATE");
