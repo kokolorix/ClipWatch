@@ -100,6 +100,14 @@
  * (ShowExplorerSelection), which pauses the window; entries of archives are
  * extracted first. View > Explorer placement moves it.
  *
+ * View > Clipboard history > Back and Forward (Ctrl+Alt+Left, Ctrl+Alt+Right)
+ * step through the clipboard history of Windows (Win+V): the older or newer
+ * entry becomes the clipboard content again, and the window shows it like
+ * any other change; a paused window follows the clipboard again first. The
+ * title says which entry it is ("history 3 of 12"). With the history turned
+ * off in Windows, the command offers to open its settings; see
+ * ClipboardHistory.
+ *
  * Help > Claude usage and costs opens the cost page of the Claude Console
  * in a new, paused window's web view (ShowClaudeUsage); signed in once,
  * WebView2 keeps the session.
@@ -140,6 +148,7 @@
 
 #pragma once
 
+#include "ClipboardHistory.h"
 #include "DockManager.h"
 #include "FileInspector.h"
 #include "WindowState.h"
@@ -452,6 +461,16 @@ private:
     void PutSavedFilesOnClipboard(const std::vector<std::filesystem::path>& paths);
     void ShowNewClipboardContent();
     void OpenClipboardFilesFolder();
+
+    /**
+     * @brief Back (@p steps > 0, older) or Forward (< 0, newer) in the Windows clipboard history.
+     *
+     * Asynchronous; the result arrives in OnClipboardHistoryStep.
+     */
+    void StepClipboardHistory(int steps);
+
+    /// @brief Shows where in the history the step ended, or why it did not work.
+    void OnClipboardHistoryStep(const ClipboardHistory::Result& result);
     void SelectAll();
     void UpdateCodePane();
     [[nodiscard]] bool CodeShown() const noexcept { return m_codeShown; }
@@ -576,6 +595,7 @@ private:
     std::stop_source m_textInspectionStop;       ///< Cancels the running description of m_textData.
     unsigned        m_textInspectionGeneration = 0;  ///< Identifies the latest description of m_textData.
     int             m_clipboardRetries = 0;      ///< Failed attempts to open the clipboard.
+    std::wstring    m_historyPosition;           ///< "history 3 of 12" in the title, while that entry is shown; else empty.
 
     static std::vector<MainWindow*> s_windows;   ///< All open windows, in creation order.
     static HWND s_topBeforeHiding;               ///< Activated again by ShowAll.

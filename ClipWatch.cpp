@@ -504,6 +504,8 @@ namespace
             case VK_ESCAPE: text += L"Esc"; break;
             case VK_TAB:    text += L"Tab"; break;
             case VK_SPACE:  text += L"Space"; break;
+            case VK_LEFT:   text += L"Left"; break;
+            case VK_RIGHT:  text += L"Right"; break;
             case VK_OEM_PLUS:  text += L"+"; break;
             case VK_OEM_MINUS: text += L"-"; break;
             case VK_OEM_COMMA: text += L","; break;

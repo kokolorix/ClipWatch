@@ -2880,6 +2880,10 @@ void MainWindow::UpdateTitle()
     {
         title += L" \u2013 paused";  // en dash; escaped, the file is not UTF-8 for MSVC
     }
+    else if (!m_historyPosition.empty())
+    {
+        title += L" \u2013 " + m_historyPosition;
+    }
     SetWindowTextW(m_hwnd, title.c_str());
     UpdateFilterSource();  // its title names this window
 }
@@ -3641,6 +3645,88 @@ void MainWindow::ShowNewClipboardContent()
     CreateNear(m_hwnd);
 }
 
+void MainWindow::StepClipboardHistory(int steps)
+{
+    // The entry is shown as the clipboard change it causes: a paused window
+    // follows the clipboard again first (and may ask about edited text).
+    if (!m_monitoring)
+    {
+        SetMonitoring(true);
+        if (!m_monitoring)
+        {
+            return;  // the user chose to stay paused
+        }
+    }
+
+    // The window may be closed before the step is done.
+    const HWND hwnd = m_hwnd;
+    ClipboardHistory::Step(steps, [hwnd](const ClipboardHistory::Result& result)
+    {
+        const auto found = std::find_if(s_windows.begin(), s_windows.end(),
+                                        [hwnd](const MainWindow* w) { return w->m_hwnd == hwnd; });
+        if (found != s_windows.end())
+        {
+            (*found)->OnClipboardHistoryStep(result);
+        }
+    });
+}
+
+void MainWindow::OnClipboardHistoryStep(const ClipboardHistory::Result& result)
+{
+    using ClipboardHistory::Status;
+    switch (result.status)
+    {
+    case Status::Shown:
+    case Status::AtEnd:
+        m_historyPosition = L"history " + std::to_wstring(result.position) + L" of " + std::to_wstring(result.count);
+        UpdateTitle();
+        if (result.status == Status::AtEnd)
+        {
+            // Nothing older or newer: as at the end of a search.
+            MessageBeep(MB_OK);
+        }
+        LOG_MESSAGE(Debug, L"Clipboard " + m_historyPosition);
+        break;
+
+    case Status::Empty:
+        LOG_MESSAGE(Info, L"Clipboard history is empty");
+        MessageBeep(MB_OK);
+        break;
+
+    case Status::Disabled:
+        LOG_MESSAGE(Info, L"Clipboard history is turned off in Windows");
+        if (MessageBoxW(m_hwnd,
+                        L"The clipboard history of Windows is turned off, so there is nothing to go back to.\n\n"
+                        L"Turn it on in Settings > System > Clipboard > Clipboard history (or press Win+V). "
+                        L"Open the clipboard settings now?",
+                        L"Clipboard history", MB_YESNO | MB_ICONINFORMATION) == IDYES)
+        {
+            ClipboardHistory::OpenSettings(m_hwnd);
+        }
+        break;
+
+    case Status::AccessDenied:
+        LOG_MESSAGE(Warning, L"Clipboard history: access denied");
+        MessageBoxW(m_hwnd,
+                    L"Windows did not allow access to the clipboard history. "
+                    L"It may be restricted by a policy of your organization.",
+                    L"Clipboard history", MB_OK | MB_ICONWARNING);
+        break;
+
+    case Status::Unsupported:
+        LOG_DETAILED_MESSAGE(Info, L"Clipboard history not supported", result.detail);
+        MessageBoxW(m_hwnd, L"This version of Windows has no clipboard history; it needs Windows 10 version 1809 or later.",
+                    L"Clipboard history", MB_OK | MB_ICONINFORMATION);
+        break;
+
+    case Status::Failed:
+    default:
+        LOG_DETAILED_MESSAGE(Warning, L"Clipboard history step failed", result.detail);
+        MessageBeep(MB_ICONWARNING);
+        break;
+    }
+}
+
 void MainWindow::SaveClipboardToFile()
 {
     // A copy, so the clipboard is not held open while the dialog is shown.
@@ -4332,6 +4418,12 @@ void MainWindow::OnCommand(int id)
         LOG_MESSAGE(Debug, m_webPages ? L"Web page preview on" : L"Web page preview off");
         RememberViewSettings();
         UpdateCodePane();
+        break;
+    case IDM_HISTORY_BACK:
+        StepClipboardHistory(1);
+        break;
+    case IDM_HISTORY_FORWARD:
+        StepClipboardHistory(-1);
         break;
     case IDM_WEB_BACK:
         if (m_previewShown)
@@ -5325,6 +5417,12 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_CLIPBOARDUPDATE:
+        // A change from elsewhere: the title no longer names a history entry.
+        if (!ClipboardHistory::NoteClipboardChange() && !m_historyPosition.empty())
+        {
+            m_historyPosition.clear();
+            UpdateTitle();
+        }
         if (m_monitoring)
         {
             LOG_DURATION(Debug, L"WM_CLIPBOARDUPDATE");

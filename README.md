@@ -396,6 +396,7 @@ ClipWatch notices a newer build and offers to switch to it.
 |---|---|
 | Win+Shift+V *(configurable)* | Show / hide ClipWatch from anywhere |
 | Ctrl+M | Monitor clipboard on/off (this window) |
+| Ctrl+Alt+Left / Ctrl+Alt+Right | Clipboard history (Win+V): back to the older / forward to the newer entry |
 | Ctrl+, | Settings page |
 | Ctrl+N / Ctrl+W | New window / close window |
 | Ctrl+Q | Exit ClipWatch (all windows) |
