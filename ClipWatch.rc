@@ -172,15 +172,15 @@ BEGIN
         MENUITEM "&Monitor clipboard\tCtrl+M", IDM_MONITOR, CHECKED
         POPUP "Clipboard &history"
         BEGIN
-            MENUITEM "&Back (older entry)\tCtrl+Alt+Left", IDM_HISTORY_BACK
-            MENUITEM "&Forward (newer entry)\tCtrl+Alt+Right", IDM_HISTORY_FORWARD
+            MENUITEM "&Back (older entry)\tAlt+Left", IDM_HISTORY_BACK
+            MENUITEM "&Forward (newer entry)\tAlt+Right", IDM_HISTORY_FORWARD
         END
         MENUITEM "&Format JSON, XML, CSV, Base64 and RTF\tCtrl+Shift+F", IDM_FORMAT, CHECKED
         MENUITEM "Preview web p&ages (URLs)\tCtrl+Shift+W", IDM_WEB_PAGES
         POPUP "&Navigate web page"
         BEGIN
-            MENUITEM "&Back\tAlt+Left",      IDM_WEB_BACK
-            MENUITEM "&Forward\tAlt+Right",  IDM_WEB_FORWARD
+            MENUITEM "&Back\tAlt+Left in the page", IDM_WEB_BACK
+            MENUITEM "&Forward\tAlt+Right in the page", IDM_WEB_FORWARD
             MENUITEM "&Reload\tF5",          IDM_WEB_RELOAD
         END
         MENUITEM "&Word wrap\tAlt+Z",    IDM_WORD_WRAP, CHECKED
@@ -324,8 +324,8 @@ BEGIN
     VK_INSERT,      IDM_COPY,               VIRTKEY, CONTROL
     "A",            IDM_SELECT_ALL,         VIRTKEY, CONTROL
     "M",            IDM_MONITOR,            VIRTKEY, CONTROL
-    VK_LEFT,        IDM_HISTORY_BACK,       VIRTKEY, ALT, CONTROL
-    VK_RIGHT,       IDM_HISTORY_FORWARD,    VIRTKEY, ALT, CONTROL
+    VK_LEFT,        IDM_HISTORY_BACK,       VIRTKEY, ALT
+    VK_RIGHT,       IDM_HISTORY_FORWARD,    VIRTKEY, ALT
     "H",            IDM_HIDE_TO_TRAY,       VIRTKEY, CONTROL
     "F",            IDM_FORMAT,             VIRTKEY, SHIFT, CONTROL
     "W",            IDM_WEB_PAGES,          VIRTKEY, SHIFT, CONTROL

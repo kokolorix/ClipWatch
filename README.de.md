@@ -429,7 +429,7 @@ ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
 |---|---|
 | Win+Shift+V *(einstellbar)* | ClipWatch von überall zeigen / ausblenden |
 | Ctrl+M | Überwachung an/aus (dieses Fenster) |
-| Ctrl+Alt+Links / Ctrl+Alt+Rechts | Zwischenablage-Verlauf (Win+V): zurück zum älteren / vor zum neueren Eintrag |
+| Alt+Links / Alt+Rechts, Zurück-/Vorwärts-Taste von Maus und Tastatur | Zwischenablage-Verlauf (Win+V): zurück zum älteren / vor zum neueren Eintrag; in der Webseiten-Ansicht navigieren sie in der Seite |
 | Ctrl+, | Einstellungsseite |
 | Ctrl+N / Ctrl+W | Neues Fenster / Fenster schließen |
 | Ctrl+Q | ClipWatch beenden (alle Fenster) |

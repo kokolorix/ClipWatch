@@ -103,7 +103,7 @@ namespace
     /// Menu, Monitor, Copy, Translate and the web navigation always stay.
     constexpr int kOverflowOrder[] = {
         IDM_ROTATE_RIGHT, IDM_NEW_WINDOW, IDM_SETTINGS, IDM_TOOLBAR_DOCKS_MENU, IDM_XPATH_FILTER, IDM_EXPLORER,
-        IDM_FIND, IDM_TOOLBAR_FOLD_MENU, IDM_WORD_WRAP, IDM_FORMAT,
+        IDM_FIND, IDM_TOOLBAR_FOLD_MENU, IDM_HISTORY_FORWARD, IDM_HISTORY_BACK, IDM_WORD_WRAP, IDM_FORMAT,
     };
 
     /**
@@ -900,7 +900,9 @@ namespace
         kImageFold = 18,      ///< Touch toolbar: the fold levels.
         kImagePanels = 19,    ///< Touch toolbar: the edges.
         kImageTranslate = 20,
-        kImageFoldLevel1 = 21  ///< Digits 1 to CodeWindow::kFoldLevels follow.
+        kImageHistoryBack = 21,     ///< Clipboard history: older entry.
+        kImageHistoryForward = 22,  ///< Clipboard history: newer entry.
+        kImageFoldLevel1 = 23  ///< Digits 1 to CodeWindow::kFoldLevels follow.
     };
 
     /**
@@ -953,6 +955,8 @@ namespace
             L'\xE8FD',  // BulletedList: fold levels
             L'\xE8A0',  // OpenPane: the edges
             L'\xE8C1',  // Characters: translate with Claude
+            L'\xE892',  // Previous: older clipboard history entry
+            L'\xE893',  // Next: newer clipboard history entry
         };
 
         const int size = MulDiv(size96, static_cast<int>(dpi), 96);
@@ -1083,8 +1087,10 @@ namespace
         case IDM_DOCK_SHOW_LEFT:   return L"Show or hide the tools docked on the left (Ctrl+B)";
         case IDM_DOCK_SHOW_BOTTOM: return L"Show or hide the tools docked at the bottom (Ctrl+J)";
         case IDM_DOCK_SHOW_RIGHT:  return L"Show or hide the tools docked on the right (Ctrl+Alt+B)";
-        case IDM_WEB_BACK:    return L"Back to the previous page (Alt+Left)";
-        case IDM_WEB_FORWARD: return L"Forward to the next page (Alt+Right)";
+        case IDM_HISTORY_BACK:    return L"Back to the older entry of the Windows clipboard history (Alt+Left)";
+        case IDM_HISTORY_FORWARD: return L"Forward to the newer entry of the Windows clipboard history (Alt+Right)";
+        case IDM_WEB_BACK:    return L"Back to the previous page (Alt+Left in the page)";
+        case IDM_WEB_FORWARD: return L"Forward to the next page (Alt+Right in the page)";
         case IDM_WEB_RELOAD:  return L"Load the page anew (F5)";
         case IDM_ROTATE_RIGHT: return L"Rotate the image 90\u00B0 clockwise (Ctrl+R; Ctrl+Shift+R: counter-clockwise)";
         case IDM_FOLD_LEVEL_1: return L"Fold the outermost blocks (Alt+1); pressed: folded";
@@ -1564,6 +1570,9 @@ void MainWindow::CreateToolbar()
             button(image(kImageMenu), IDM_MENU_PANEL, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Menu"),
             button(image(kImageMonitor), IDM_MONITOR, TBSTATE_ENABLED | TBSTATE_CHECKED,
                    BTNS_CHECK | BTNS_AUTOSIZE, L"Monitor"),
+            button(image(kImageHistoryBack), IDM_HISTORY_BACK, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Older"),
+            button(image(kImageHistoryForward), IDM_HISTORY_FORWARD, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE,
+                   L"Newer"),
             // Shown only with the web page view (SyncCommandState).
             button(image(kImageBack), IDM_WEB_BACK, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Back"),
             button(image(kImageForward), IDM_WEB_FORWARD, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Forward"),
@@ -1602,6 +1611,8 @@ void MainWindow::CreateToolbar()
     const TBBUTTON buttons[] = {
         button(image(kImageMonitor), IDM_MONITOR, TBSTATE_ENABLED | TBSTATE_CHECKED,
                BTNS_CHECK | BTNS_AUTOSIZE, L"Monitor clipboard"),
+        button(image(kImageHistoryBack), IDM_HISTORY_BACK, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Older"),
+        button(image(kImageHistoryForward), IDM_HISTORY_FORWARD, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Newer"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         // Shown only with the web page view (SyncCommandState).
         button(image(kImageBack), IDM_WEB_BACK, TBSTATE_HIDDEN, BTNS_BUTTON | BTNS_AUTOSIZE, L"Back"),
@@ -5415,6 +5426,22 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         SetMenuItemInfoW(menu, IDM_SAVE_CLIPBOARD, FALSE, &item);
         return 0;
     }
+
+    case WM_APPCOMMAND:
+        // The Back and Forward keys of keyboards and mice. In the web page view
+        // WebView2 takes them for the page before they get here.
+        switch (GET_APPCOMMAND_LPARAM(lParam))
+        {
+        case APPCOMMAND_BROWSER_BACKWARD:
+            OnCommand(IDM_HISTORY_BACK);
+            return TRUE;
+        case APPCOMMAND_BROWSER_FORWARD:
+            OnCommand(IDM_HISTORY_FORWARD);
+            return TRUE;
+        default:
+            break;
+        }
+        break;
 
     case WM_CLIPBOARDUPDATE:
         // A change from elsewhere: the title no longer names a history entry.

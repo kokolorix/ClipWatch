@@ -100,13 +100,15 @@
  * (ShowExplorerSelection), which pauses the window; entries of archives are
  * extracted first. View > Explorer placement moves it.
  *
- * View > Clipboard history > Back and Forward (Ctrl+Alt+Left, Ctrl+Alt+Right)
- * step through the clipboard history of Windows (Win+V): the older or newer
+ * View > Clipboard history > Back and Forward (Alt+Left, Alt+Right, the
+ * Back and Forward keys of mice and keyboards, the toolbar's Older and
+ * Newer) step through the clipboard history of Windows (Win+V): the older or newer
  * entry becomes the clipboard content again, and the window shows it like
  * any other change; a paused window follows the clipboard again first. The
  * title says which entry it is ("history 3 of 12"). With the history turned
  * off in Windows, the command offers to open its settings; see
- * ClipboardHistory.
+ * ClipboardHistory. While the web page view has the focus, the same keys
+ * navigate the page instead (WebPreview takes them first).
  *
  * Help > Claude usage and costs opens the cost page of the Claude Console
  * in a new, paused window's web view (ShowClaudeUsage); signed in once,
