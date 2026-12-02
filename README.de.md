@@ -420,8 +420,12 @@ ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
   prüft Größe, SHA-256 und Link-Zeit, tauscht sie aus (die alte wird zu
   `ClipWatch.exe.old` und nach dem Neustart gelöscht) und startet neu. Die
   neue Instanz wartet, bis die alte ihre Einstellungen gespeichert hat. Hat
-  pCloud die Datei noch nicht ersetzt, wartet eine temporäre Kopie bis zu
-  zwei Minuten darauf.
+  pCloud die Datei noch nicht ersetzt, zeigt eine temporäre Kopie ein kleines
+  Fenster *Waiting for the new ClipWatch*. Alle 2 s vergleicht sie die Datei
+  mit dem, was `ClipWatch.version.json` im Ordner ankündigt: zuerst Größe
+  und Zeit, ohne die Datei zu öffnen, dann den SHA-256. Sobald die Datei
+  passt, startet sie ClipWatch wie gewohnt. **Start now** (oder 10 Minuten
+  ohne Datei) startet die Datei, wie sie ist.
 
 ## Tastenkürzel
 
@@ -487,9 +491,14 @@ git clone https://github.com/kokolorix/ClipWatch.git
 Das Ergebnis ist eine einzige, eigenständige `ClipWatch.exe`.
 
 Ein Release-Build schreibt zudem `ClipWatch.version.json` daneben
-(`Tools/WriteBuildInfo.ps1`) und kopiert, falls
-`P:\Sachen\SW\Tools\ClipWatch\<Plattform>` existiert, beides dorthin, den
-Marker zuletzt. Den liest die Update-Prüfung, siehe [Updates](#updates).
+(`Tools/WriteBuildInfo.ps1`). Existiert
+`P:\Sachen\SW\Tools\ClipWatch\<Plattform>`, verteilt `Tools/Deploy.ps1`
+dorthin. Zuerst beendet es ein ClipWatch, das aus diesem Ordner läuft (es
+bittet um Schließen und beendet es nach 5 s hart). Dann kopiert es die EXE
+und die Log-Skripte, mit Wiederholungen, solange die Datei noch gesperrt
+ist, und den Marker zuletzt. Lässt sich eine Datei nicht schreiben, schlägt
+der Build fehl. Den Marker liest die Update-Prüfung, siehe
+[Updates](#updates).
 
 ### XPath-Filter (optional)
 SaxonC ist etwa 100 MB groß und nicht im Repository. Das SDK wie in
@@ -552,7 +561,7 @@ zum Beispiel als lesbarer Text:
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Lesen und Schreiben der Zwischenablage, Bilder, Dateianalyse, PDF- und RTF-Seiten, SVG, Markdown nach HTML, Webseiten-Ansicht (WebView2) |
 | `TouchMenu.*`, `SettingsPage.*`, `TouchUi.*` | Touch-Modus: Menü-Panel und Flyouts, die Einstellungsseite, ihr gemeinsames Zeichnen und Scrollen |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray-Icon und Balloons, globaler Hotkey samt Dialog, Einzelinstanz |
-| `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1` | Update-Prüfung, Update-Dialog und Neustart; Werte in der Anmeldeinformationsverwaltung; der Versionsmarker des Post-Build-Schritts |
+| `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1`, `Tools/Deploy.ps1` | Update-Prüfung, Update-Dialog und Neustart; Werte in der Anmeldeinformationsverwaltung; Versionsmarker und Deploy des Post-Build-Schritts |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Einstellungen, JSON-Parser, helles/dunkles Design, Logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 und lunasvg 3.5.0 (Quellen, Lizenzen, Projekte) |
 

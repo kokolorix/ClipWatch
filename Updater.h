@@ -48,9 +48,15 @@
  *
  * The restart starts the executable with @c --updated @c <pid> @c <linkTime>
  * and closes all windows. The new process waits for the old one to end
- * (HandleStartup), deletes @c ClipWatch.exe.old, and if its image is not yet
- * the expected build (pCloud replaced the file only after the old process
- * ended) waits for the file and starts it once more.
+ * (HandleStartup) and deletes @c ClipWatch.exe.old.
+ *
+ * If the file on disk is not yet the new build (pCloud replaces it only
+ * once no process maps it), a copy in %TEMP% is started instead, with
+ * @c --launch @c "<path>". It waits for the old process, then shows a small
+ * window while it compares the file with ClipWatch.version.json in its
+ * folder every 2 seconds: size and write time without opening the file,
+ * then the SHA-256. Once they match it starts the file as usual. "Start now",
+ * or 10 minutes without the file, starts the file as it is.
  */
 
 #pragma once

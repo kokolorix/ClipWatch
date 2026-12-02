@@ -1011,6 +1011,216 @@ namespace
         MainWindow::CloseAll();
     }
 
+    /// How long the waiting copy waits for pCloud before it starts whatever file is there.
+    constexpr ULONGLONG kArrivalTimeoutMs = 10 * 60 * 1000;
+    /// How often it looks; between looks it keeps no handle open, so pCloud can replace the file.
+    constexpr ULONGLONG kArrivalPollMs = 2000;
+
+    /// @brief State of the waiting copy: what the marker announces and what the file looks like.
+    class ArrivalWatch
+    {
+    public:
+        ArrivalWatch(fs::path target, std::uint32_t expected) : m_target(std::move(target)), m_expected(expected)
+        {
+            m_announced.linkTime = expected;
+        }
+
+        /// @brief Looks once. @return @c true once the file is the build the marker in its folder describes.
+        bool Arrived()
+        {
+            // The marker is small and read without touching the executable; it may announce a still newer build.
+            for (const fs::path& folder : { m_target.parent_path(), m_target.parent_path() / kPlatform })
+            {
+                const fs::path markerPath = folder / Updater::kMarkerName;
+                if (const std::optional<std::string> text = ReadSmallFile(markerPath, kMarkerLimit))
+                {
+                    std::wstring error;
+                    if (std::optional<BuildInfo> info = ParseMarker(*text, error);
+                        info && EqualsNoCase(info->file, m_target.filename().wstring()) &&
+                        info->linkTime >= m_expected)
+                    {
+                        m_announced = std::move(*info);
+                    }
+                    break;
+                }
+            }
+
+            // Size and time from the directory entry: no handle that could keep pCloud from replacing the file.
+            WIN32_FILE_ATTRIBUTE_DATA attributes{};
+            if (!GetFileAttributesExW(m_target.c_str(), GetFileExInfoStandard, &attributes))
+            {
+                m_seen = L"not readable: " + SystemErrorText(GetLastError());
+                return false;
+            }
+            const std::uint64_t size = (static_cast<std::uint64_t>(attributes.nFileSizeHigh) << 32) |
+                                       attributes.nFileSizeLow;
+            const std::uint64_t written = (static_cast<std::uint64_t>(attributes.ftLastWriteTime.dwHighDateTime) << 32) |
+                                          attributes.ftLastWriteTime.dwLowDateTime;
+            m_seen = std::to_wstring(size) + L" bytes";
+            if (m_announced.size != 0 && size != m_announced.size)
+            {
+                return false;
+            }
+            // Same entry as at the last look: already found to be the old one.
+            if (size == m_checkedSize && written == m_checkedWritten)
+            {
+                return false;
+            }
+
+            // Looks right: now open it once and compare what the marker promises.
+            m_checkedSize = size;
+            m_checkedWritten = written;
+            bool same = false;
+            if (!m_announced.sha256.empty())
+            {
+                if (const std::optional<std::string> data = ReadSmallFile(m_target, kExeLimit))
+                {
+                    same = Sha256Hex(reinterpret_cast<const BYTE*>(data->data()), data->size()) == m_announced.sha256;
+                }
+            }
+            else
+            {
+                same = LinkTimeOfFile(m_target) >= m_announced.linkTime;
+            }
+            m_seen += same ? L", the new build" : L", still the old build";
+            LOG_DETAILED_MESSAGE(Debug, L"Update: looked at the file", m_seen);
+            return same;
+        }
+
+        [[nodiscard]] const BuildInfo& Announced() const noexcept { return m_announced; }
+        [[nodiscard]] const std::wstring& Seen() const noexcept { return m_seen; }
+
+    private:
+        fs::path m_target;
+        std::uint32_t m_expected = 0;
+        BuildInfo m_announced;
+        std::wstring m_seen;
+        std::uint64_t m_checkedSize = static_cast<std::uint64_t>(-1);
+        std::uint64_t m_checkedWritten = 0;
+    };
+
+    /// @brief What the waiting dialog needs in its callback.
+    struct ArrivalDialog
+    {
+        ArrivalWatch* watch = nullptr;
+        ULONGLONG started = 0;
+        ULONGLONG lastLook = 0;
+        bool arrived = false;
+        bool timedOut = false;
+    };
+
+    constexpr int kStartNowButton = 100;
+
+    [[nodiscard]] std::wstring ArrivalText(const ArrivalDialog& state)
+    {
+        const ULONGLONG seconds = (GetTickCount64() - state.started) / 1000;
+        std::wstring text = L"ClipWatch " + state.watch->Announced().version +
+                            L" is announced in the folder, but pCloud has not brought the executable yet.\n\n";
+        text += L"Waiting " + std::to_wstring(seconds / 60) + L":" + (seconds % 60 < 10 ? L"0" : L"") +
+                std::to_wstring(seconds % 60) + L" of " + std::to_wstring(kArrivalTimeoutMs / 60000) +
+                L" minutes. The file has " + state.watch->Seen() + L".\n\n";
+        text += L"ClipWatch starts as soon as it is there; \"Start now\" starts the file as it is.";
+        return text;
+    }
+
+    HRESULT CALLBACK ArrivalCallback(HWND dialog, UINT notification, WPARAM, LPARAM, LONG_PTR data)
+    {
+        auto* state = reinterpret_cast<ArrivalDialog*>(data);
+        switch (notification)
+        {
+        case TDN_CREATED:
+            SendMessageW(dialog, TDM_SET_PROGRESS_BAR_MARQUEE, TRUE, 0);
+            break;
+        case TDN_TIMER:
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (now - state->lastLook >= kArrivalPollMs)
+            {
+                state->lastLook = now;
+                if (state->watch->Arrived())
+                {
+                    state->arrived = true;
+                    SendMessageW(dialog, TDM_CLICK_BUTTON, kStartNowButton, 0);
+                    break;
+                }
+                if (now - state->started >= kArrivalTimeoutMs)
+                {
+                    state->timedOut = true;
+                    SendMessageW(dialog, TDM_CLICK_BUTTON, kStartNowButton, 0);
+                    break;
+                }
+            }
+            const std::wstring text = ArrivalText(*state);
+            SendMessageW(dialog, TDM_SET_ELEMENT_TEXT, TDE_CONTENT, reinterpret_cast<LPARAM>(text.c_str()));
+            break;
+        }
+        default:
+            break;
+        }
+        return S_OK;
+    }
+
+    /**
+     * @brief Waits until the file in the folder is the build its marker announces, at most kArrivalTimeoutMs.
+     *
+     * Runs in the copy in %TEMP% after the old ClipWatch has ended. Shows a
+     * small window while it waits, so the wait is visible and can be cut short.
+     *
+     * @return The link time of the build that will start, for --updated.
+     */
+    std::uint32_t WaitForNewFile(const fs::path& target, std::uint32_t expected)
+    {
+        ArrivalWatch watch(target, expected);
+        if (watch.Arrived())
+        {
+            LOG_DETAILED_MESSAGE(Info, L"Update: the new file is there", target.wstring());
+            return watch.Announced().linkTime;
+        }
+        LOG_DETAILED_MESSAGE(Info, L"Update: waiting for the new file", target.wstring() + L", " + watch.Seen());
+
+        ArrivalDialog state;
+        state.watch = &watch;
+        state.started = GetTickCount64();
+        state.lastLook = state.started;
+        const std::wstring content = ArrivalText(state);
+
+        TASKDIALOG_BUTTON buttons[] = { { kStartNowButton, L"&Start now" } };
+        TASKDIALOGCONFIG config{};
+        config.cbSize = sizeof(config);
+        config.dwFlags = TDF_CALLBACK_TIMER | TDF_SHOW_MARQUEE_PROGRESS_BAR | TDF_ALLOW_DIALOG_CANCELLATION |
+                         TDF_POSITION_RELATIVE_TO_WINDOW;
+        config.pszWindowTitle = L"ClipWatch update";
+        config.pszMainIcon = TD_INFORMATION_ICON;
+        config.pszMainInstruction = L"Waiting for the new ClipWatch";
+        config.pszContent = content.c_str();
+        config.cButtons = ARRAYSIZE(buttons);
+        config.pButtons = buttons;
+        config.nDefaultButton = kStartNowButton;
+        config.pfCallback = ArrivalCallback;
+        config.lpCallbackData = reinterpret_cast<LONG_PTR>(&state);
+        if (FAILED(TaskDialogIndirect(&config, nullptr, nullptr, nullptr)))
+        {
+            // No dialog (no common controls 6): wait without one.
+            while (!state.arrived && GetTickCount64() - state.started < kArrivalTimeoutMs)
+            {
+                Sleep(static_cast<DWORD>(kArrivalPollMs));
+                state.arrived = watch.Arrived();
+            }
+            state.timedOut = !state.arrived;
+        }
+
+        if (state.arrived)
+        {
+            LOG_DETAILED_MESSAGE(Info, L"Update: the new file arrived", watch.Seen());
+            return watch.Announced().linkTime;
+        }
+        LOG_DETAILED_MESSAGE(Warning,
+                             state.timedOut ? L"Update: the new file did not arrive in time, starting the file as it is"
+                                            : L"Update: started without waiting for the new file",
+                             watch.Seen());
+        return LinkTimeOfFile(target);
+    }
+
     // --- State and UI ---------------------------------------------------------
 
     void NotifyDialog()
@@ -1372,12 +1582,7 @@ bool Updater::HandleStartup(const wchar_t* commandLine)
 
     if (!target.empty())
     {
-        // pCloud replaces the file now that nothing maps it; give it two minutes, then start whatever is there.
-        LOG_DETAILED_MESSAGE(Info, L"Update: waiting for the new file", target.wstring());
-        for (int attempt = 0; attempt < 240 && LinkTimeOfFile(target) < expected; ++attempt)
-        {
-            Sleep(500);
-        }
+        expected = WaitForNewFile(target, expected);
         if (const std::wstring error = Launch(target, L"--updated 0 " + std::to_wstring(expected)); !error.empty())
         {
             LOG_DETAILED_MESSAGE(Error, L"Update: the new version could not be started", error);
