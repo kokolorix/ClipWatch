@@ -388,7 +388,12 @@ ClipWatch notices a newer build and offers to switch to it.
   checks size, SHA-256 and link time, swaps it in (the old one is renamed to
   `ClipWatch.exe.old` and removed after the restart) and restarts. The new
   instance waits until the old one has saved its settings. If pCloud has not
-  replaced the file yet, a temporary copy waits up to two minutes for it.
+  replaced the file yet, a temporary copy shows a small *Waiting for the new
+  ClipWatch* window. Every 2 s it compares the file with what
+  `ClipWatch.version.json` in the folder announces: first size and time,
+  without opening the file, then the SHA-256. Once the file matches, it
+  starts ClipWatch as usual. **Start now** (or 10 minutes without the file)
+  starts the file as it is.
 
 ## Keyboard shortcuts
 
@@ -453,9 +458,12 @@ git clone https://github.com/kokolorix/ClipWatch.git
 The output is a single, self-contained `ClipWatch.exe`.
 
 A Release build also writes `ClipWatch.version.json` next to it
-(`Tools/WriteBuildInfo.ps1`) and, if `P:\Sachen\SW\Tools\ClipWatch\<platform>`
-exists, deploys both there, the marker last. That is what the update check
-reads, see [Updates](#updates).
+(`Tools/WriteBuildInfo.ps1`). If `P:\Sachen\SW\Tools\ClipWatch\<platform>`
+exists, `Tools/Deploy.ps1` deploys there. It first ends a ClipWatch that runs
+from that folder (it asks it to close, and after 5 s kills it). Then it copies
+the exe and the log scripts, retrying while the file is still locked, and the
+marker last. A file that cannot be written fails the build. The update check
+reads the marker, see [Updates](#updates).
 
 ### XPath filter (optional)
 SaxonC is about 100 MB and not in the repository. Unpack the SDK to
@@ -517,7 +525,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |
 | `TouchMenu.*`, `SettingsPage.*`, `TouchUi.*` | Touch mode: menu panel and flyouts, the settings page, their shared drawing and scrolling |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
-| `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1` | Update check, update dialog and restart; values in the Credential Manager; the version marker of the post-build step |
+| `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1`, `Tools/Deploy.ps1` | Update check, update dialog and restart; values in the Credential Manager; the version marker and the deploy of the post-build step |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 and lunasvg 3.5.0 (sources, licenses, projects) |
 

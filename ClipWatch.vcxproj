@@ -240,14 +240,9 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
 xcopy /Y /D /Q "$(ProjectDir)Debug-Log.cmd" "$(TargetDir)" &gt;nul
 xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\WriteBuildInfo.ps1" -ExePath "$(TargetPath)" -VersionHeader "$(ProjectDir)Version.h" -OutputPath "$(TargetDir)ClipWatch.version.json"
-if exist P:\Sachen\SW\Tools\$(ProjectName)\$(Platform) (
-  tasklist /FI "IMAGENAME eq $(TargetFileName)" /NH | find /I "$(TargetFileName)" &gt;nul &amp;&amp; taskkill /IM "$(TargetFileName)" &gt;nul
-  xcopy /Y /D /Q "$(TargetPath)" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
-  xcopy /Y /D /Q "$(TargetDir)Debug-Log.cmd" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
-  xcopy /Y /D /Q "$(TargetDir)Debug-Log.ps1" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
-  rem The marker last: it must never announce an executable that is not there yet.
-  xcopy /Y /Q "$(TargetDir)ClipWatch.version.json" "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)" &gt;nul
-)
+if errorlevel 1 exit /b 1
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\Deploy.ps1" -TargetDir "$(TargetDir)." -ExeName "$(TargetFileName)" -DeployDir "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
+if errorlevel 1 exit /b 1
       </Command>
       <Message Condition="'$(Configuration)'=='Release'">Copying the log viewer scripts next to the executable, writing ClipWatch.version.json and deploy to pCloud</Message>
     </PostBuildEvent>

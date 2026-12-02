@@ -934,9 +934,13 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
   `Tools/WriteBuildInfo.ps1` auf. Das Skript schreibt
   `ClipWatch.version.json` neben die EXE: `version`, `branch`, `commit`,
   `dirty` aus `Version.h`, `linkTime` (TimeDateStamp des PE-Headers),
-  `built`, `file`, `size` und `sha256`. Beim Deploy nach
-  `P:\Sachen\SW\Tools\ClipWatch\$(Platform)` wird der Marker als letztes
-  kopiert. Die Link-Zeit unterscheidet auch Builds desselben Commits und
+  `built`, `file`, `size` und `sha256`. Danach verteilt `Tools/Deploy.ps1`
+  nach `P:\Sachen\SW\Tools\ClipWatch\$(Platform)`. Es beendet ein
+  ClipWatch, dessen `Process.Path` die EXE dort ist (zuerst `taskkill /PID`
+  ohne `/F`, nach 5 s `Kill`), kopiert mit Wiederholungen und den Marker
+  zuletzt. Jede Datei, die sich nicht schreiben lässt, ergibt eine
+  MSBuild-Meldung `error DEPLOY001` und lässt den Build fehlschlagen
+  (`if errorlevel 1 exit /b 1`). Die Link-Zeit unterscheidet auch Builds desselben Commits und
   Dirty-Builds; die laufende Instanz liest sie aus ihrem eigenen Image
   (`GetModuleHandle(nullptr)`), nicht aus der Datei, die pCloud schon ersetzt
   haben kann.
@@ -969,8 +973,14 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
   `ClipWatch.exe.old`. Ist die Datei auf der Platte noch nicht der neue
   Build, weil pCloud sie erst ersetzt, wenn kein Prozess sie mehr mappt,
   startet eine Kopie in `%TEMP%` (`ClipWatch-update-<pid>.exe` mit
-  `--launch "<Pfad>"`), wartet bis zu zwei Minuten auf die Datei und startet
-  sie dann.
+  `--launch "<Pfad>"`). Sie zeigt einen TaskDialog mit Marquee-Balken.
+  Alle 2 s liest sie `ClipWatch.version.json` im Ordner und schaut
+  sich die EXE an (`ArrivalWatch`): zuerst Größe und Schreibzeit über
+  `GetFileAttributesExW`, ohne Handle, damit pCloud die Datei ersetzen
+  kann; erst wenn die Größe passt und sich der Eintrag geändert hat, öffnet
+  sie die Datei einmal und vergleicht den SHA-256. Passt er, startet sie die
+  EXE mit `--updated 0 <linkTime>`. *Start now* oder 10 Minuten ohne Datei
+  starten die Datei, wie sie ist.
 
 ## Übersetzung mit Claude
 
