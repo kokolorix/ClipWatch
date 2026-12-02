@@ -2749,6 +2749,7 @@ void MainWindow::ShowExplorerSelection(const ExplorerSelection& selection)
 
     // The clipboard's text and data are no longer shown.
     m_clipboardText.clear();
+    m_clipboardTextFormat.clear();
     m_textData.reset();
     m_textInspectionStop.request_stop();
     ++m_textInspectionGeneration;
@@ -4089,6 +4090,19 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     LOG_DETAILED_MESSAGE(Debug, L"Clipboard formats", formats);
 
     m_clipboardText = GetClipboardTextContent();
+    m_clipboardTextFormat.clear();
+
+    // No plain text, but an application's own format holding text, e.g. JSON.
+    if (m_clipboardText.empty())
+    {
+        if (ClipboardCustomText custom = GetClipboardCustomText(); !custom.text.empty())
+        {
+            LOG_DETAILED_MESSAGE(Info, L"Clipboard text from a custom format",
+                                 custom.format + L", " + std::to_wstring(custom.text.size()) + L" characters");
+            m_clipboardText = std::move(custom.text);
+            m_clipboardTextFormat = std::move(custom.format);
+        }
+    }
 
     // Base64 from JSON, XML, a data URI ...: found whether formatting is on
     // or not, so switching it needs no clipboard.
@@ -4209,6 +4223,11 @@ std::vector<ContentBlock> MainWindow::BuildTextSection() const
         if (language != Language::None)
         {
             LOG_DETAILED_MESSAGE(Debug, L"Clipboard text language", LanguageName(language));
+        }
+        if (!m_clipboardTextFormat.empty())
+        {
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note,
+                                                    L"Text from the clipboard format " + m_clipboardTextFormat));
         }
         blocks.push_back(ContentBlock::MakeCode(ContentBlock::Style::Text, m_clipboardText, language));
     }

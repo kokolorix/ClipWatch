@@ -10,6 +10,7 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -469,6 +470,142 @@ std::vector<std::uint8_t> GetClipboardRtf()
         rtf.pop_back();
     }
     return rtf;
+}
+
+namespace
+{
+    /// Larger blocks are not taken for text: no configuration is that big.
+    constexpr std::size_t kMaxCustomTextBytes = 16 * 1024 * 1024;
+
+    /// @brief @c true if the text has no control characters but tab, line
+    ///        breaks and form feed, and is not only white space.
+    bool LooksLikeText(std::wstring_view text) noexcept
+    {
+        bool visible = false;
+        for (const wchar_t c : text)
+        {
+            if (c < 0x20 || c == 0x7F)
+            {
+                if (c != L'\t' && c != L'\r' && c != L'\n' && c != L'\f')
+                {
+                    return false;
+                }
+            }
+            else if (c != L' ')
+            {
+                visible = true;
+            }
+        }
+        return visible;
+    }
+
+    /// @brief Converts 8 bit text with the code page; empty if invalid.
+    std::wstring DecodeMultiByte(UINT codePage, DWORD flags, const std::byte* data, std::size_t size)
+    {
+        std::wstring text;
+        if (size == 0 || size > static_cast<std::size_t>(INT_MAX))
+        {
+            return text;
+        }
+        const char* source = reinterpret_cast<const char*>(data);
+        const int length = MultiByteToWideChar(codePage, flags, source, static_cast<int>(size), nullptr, 0);
+        if (length <= 0)
+        {
+            return text;
+        }
+        text.resize(static_cast<std::size_t>(length));
+        MultiByteToWideChar(codePage, flags, source, static_cast<int>(size), text.data(), length);
+        return text;
+    }
+
+    /// @brief Decodes a clipboard block as text, up to its terminating zero.
+    ///
+    /// @return The text, or empty if the block does not look like text.
+    std::wstring DecodeCustomText(const std::vector<std::byte>& block)
+    {
+        const auto byte = [&block](std::size_t i) { return std::to_integer<unsigned>(block[i]); };
+        std::size_t size = block.size();
+        std::size_t start = 0;
+
+        // UTF-16: a BOM, or a first character from ASCII with its zero high
+        // byte, as JSON and XML begin.
+        const bool utf16Bom = size >= 2 && byte(0) == 0xFF && byte(1) == 0xFE;
+        if (utf16Bom || (size >= 2 && byte(0) != 0 && byte(0) < 0x80 && byte(1) == 0))
+        {
+            start = utf16Bom ? 2 : 0;
+            std::wstring text;
+            text.reserve((size - start) / 2);
+            for (std::size_t i = start; i + 1 < size; i += 2)
+            {
+                const wchar_t c = static_cast<wchar_t>(byte(i) | (byte(i + 1) << 8));
+                if (c == L'\0')
+                {
+                    break;
+                }
+                text.push_back(c);
+            }
+            return LooksLikeText(text) ? text : std::wstring();
+        }
+
+        // 8 bit: up to the zero, which also cuts off the block's padding.
+        if (size >= 3 && byte(0) == 0xEF && byte(1) == 0xBB && byte(2) == 0xBF)
+        {
+            start = 3;
+        }
+        const auto zero = std::find(block.begin() + static_cast<std::ptrdiff_t>(start), block.end(), std::byte{ 0 });
+        size = static_cast<std::size_t>(zero - block.begin()) - start;
+        std::wstring text = DecodeMultiByte(CP_UTF8, MB_ERR_INVALID_CHARS, block.data() + start, size);
+        if (text.empty() && start == 0)
+        {
+            text = DecodeMultiByte(CP_ACP, 0, block.data(), size);
+        }
+        return LooksLikeText(text) ? text : std::wstring();
+    }
+}
+
+ClipboardCustomText GetClipboardCustomText()
+{
+    ClipboardCustomText result;
+
+    // Standard formats mean an ordinary application, which brings its text,
+    // image or files the usual way; CF_LOCALE comes along with anything.
+    std::vector<UINT> registered;
+    for (UINT format = EnumClipboardFormats(0); format != 0; format = EnumClipboardFormats(format))
+    {
+        if (format >= 0xC000 && format <= 0xFFFF)
+        {
+            registered.push_back(format);
+        }
+        else if (format != CF_LOCALE)
+        {
+            return result;
+        }
+    }
+
+    for (const UINT format : registered)
+    {
+        HANDLE data = GetClipboardData(format);
+        if (data == nullptr)
+        {
+            continue;
+        }
+        const SIZE_T size = GlobalSize(data);
+        if (size == 0 || size > kMaxCustomTextBytes)
+        {
+            continue;
+        }
+        std::wstring text = DecodeCustomText(CopyBlock(data));
+        if (text.empty())
+        {
+            continue;
+        }
+        wchar_t name[128]{};
+        result.format = (GetClipboardFormatNameW(format, name, ARRAYSIZE(name)) > 0 ? std::wstring(name) : L"?") +
+                        L" (" + std::to_wstring(format) + L")";
+        result.text = std::move(text);
+        break;
+    }
+    return result;
 }
 
 ClipboardFileContent GetClipboardFileContent()

@@ -33,6 +33,30 @@
 [[nodiscard]] std::vector<std::uint8_t> GetClipboardRtf();
 
 /**
+ * @brief Text an application put on the clipboard only in a format of its own.
+ */
+struct ClipboardCustomText
+{
+    std::wstring text;    ///< The decoded text; empty if none was found.
+    std::wstring format;  ///< Name and id of the format, e.g. "MyApp_Config (50519)".
+};
+
+/**
+ * @brief Reads text from a registered clipboard format, which must be open.
+ *
+ * Some applications (configuration tools, Delphi programs ...) copy JSON,
+ * XML or the like only in a format they registered themselves, without
+ * @c CF_UNICODETEXT. Only looked at when the clipboard holds no standard
+ * format besides @c CF_LOCALE, so text, images and files of ordinary
+ * applications are never shadowed. The first registered format whose data
+ * decodes as text (UTF-16 or UTF-8 with or without BOM, otherwise the ANSI
+ * code page) without control characters wins.
+ *
+ * @return The text and its format, or empty if no such format is there.
+ */
+[[nodiscard]] ClipboardCustomText GetClipboardCustomText();
+
+/**
  * @brief Names of all formats on the clipboard, which must be open.
  *
  * Only for the log: when an application's content is not shown, this tells

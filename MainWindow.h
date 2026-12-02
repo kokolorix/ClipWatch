@@ -588,6 +588,7 @@ private:
     bool            m_hasSelection = false;      ///< Mirrors the content's selection state.
     bool            m_codeHasSelection = false;  ///< Mirrors the CodeWindow's selection state.
     std::wstring    m_clipboardText;             ///< Text read last.
+    std::wstring    m_clipboardTextFormat;       ///< Registered format m_clipboardText came from; empty for CF_UNICODETEXT.
     std::shared_ptr<const TextData> m_textData;  ///< Base64 data in m_clipboardText; @c nullptr if none.
     ClipboardFiles  m_files;                     ///< Files read last.
     std::size_t     m_textBlocks = 0;            ///< Blocks of the text section, at the start of the content.
