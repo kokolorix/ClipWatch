@@ -184,7 +184,9 @@ installer. You run one EXE.
   in Explorer**: a file with its text, picture or properties, a folder with
   its tree, several with Ctrl or Shift held. Entries of archives are
   unpacked into a temporary folder for that. A line of the search shows its
-  file with the match selected. The window pauses, as with Copy.
+  file with the match selected. The window pauses, as with Copy. **Ctrl+F**
+  in the tree opens the find bar of the file shown; with no text shown it
+  goes to the explorer's search field.
 - **Ctrl+C** puts the selection on the clipboard as files, ready to be
   pasted in Explorer. The context menu also copies the path, shows the item
   in File Explorer, removes a root and reads the tree again (F5).
@@ -418,7 +420,7 @@ ClipWatch notices a newer build and offers to switch to it.
 | Ctrl+Shift+Q | XPath filter: open, focus, close (in it: Ctrl+Space suggests, Enter keeps the expression, Escape back to the text) |
 | Ctrl+Shift+X | XPath of the XML element or JSON value at the caret into the filter |
 | Ctrl+Shift+T | Translate the selection, or the whole text, with Claude |
-| Ctrl+Shift+E | Explorer: open, focus, close (in it: Ctrl+C copies the selection as files, Ctrl+F searches, F5 reads the tree again) |
+| Ctrl+Shift+E | Explorer: open, focus, close (in it: Ctrl+C copies the selection as files, Ctrl+F in its fields goes to the search, in the tree it finds in the shown file, F5 reads the tree again) |
 | Ctrl+B / Ctrl+J / Ctrl+Alt+B | Left / bottom / right dock edge on or off |
 | Alt+Z | Word wrap |
 | Ctrl+F, F3, Shift+F3 | Find, next, previous |
