@@ -2376,6 +2376,15 @@ void MainWindow::OpenExplorer(bool focus)
         }
         m_explorerWindow = window;
         SaveDocks();  // open, for the next window
+
+        // A file copied before: its folder, the file selected (ExplorerWindow::OpenAtClipboardFiles).
+        if (ExplorerWindow* explorer = ExplorerWindow::From(window);
+            explorer != nullptr && ClipboardHasFiles() && !IsOwnWindow(GetClipboardOwner()) && OpenClipboard(m_hwnd))
+        {
+            const ClipboardFiles files = GetClipboardFiles();
+            CloseClipboard();
+            explorer->OpenAtClipboardFiles(files.paths);
+        }
     }
     else
     {

@@ -764,7 +764,12 @@ darunter eine Statuszeile und der Baum (`WC_TREEVIEW` mit den kleinen
 Systemicons). Die Wurzeln sind die zuletzt kopierten Ordner und Archive:
 `MainWindow::UpdateExplorerRoots` reicht die Dateien der Zwischenablage an
 `ShowClipboardFiles` weiter, auch bei pausierter Überwachung, aber nicht,
-wenn die Zwischenablage einem eigenen Fenster gehört. Ordner werden beim
+wenn die Zwischenablage einem eigenen Fenster gehört. Beim Öffnen ruft
+`MainWindow::OpenExplorer` `OpenAtClipboardFiles` auf: Liegen nur Dateien in
+der Zwischenablage, öffnet `SelectPath` die Ordner bis zur ersten und markiert
+sie; liegt sie unter keiner Wurzel, wird ihr Ordner zur Wurzel, sofern die
+Wurzeln in dieser Sitzung nicht von Hand gewählt wurden (`s_rootsChosen`).
+Ordner werden beim
 Aufklappen gelesen, Archive über `Zip::ReadDirectory` und `Zip::BuildTree`
 (einmal gelesen, zwischengespeichert).
 

@@ -18,7 +18,10 @@
  * - The rest is a tree. Its roots are the folders and archives copied
  *   last (a clipboard change with at least one folder or archive replaces
  *   them), dropped onto the explorer, or chosen with Open folder (context
- *   menu); they are kept in the settings (ExplorerSettings). Folders and
+ *   menu); they are kept in the settings (ExplorerSettings). When the
+ *   explorer opens with only files on the clipboard, the first one is
+ *   selected, its folder made the root if it is not below one, unless the
+ *   roots were chosen by hand in this session. Folders and
  *   ZIP archives (also docx, jar, nupkg, ...) open on demand; their entries
  *   are read without unpacking. Without filter and search the tree shows
  *   everything; with one of them only what matches, opened up to it. The
@@ -126,6 +129,17 @@ public:
      */
     void ShowClipboardFiles(const std::vector<std::filesystem::path>& paths);
 
+    /**
+     * @brief Shows the files of the clipboard when the explorer opens.
+     *
+     * Folders or archives among them become the roots, as ShowClipboardFiles
+     * does. Only files: the first one is selected in the tree. If it is not
+     * below one of the roots, its folder becomes the only root. Neither
+     * happens if the roots were chosen by hand in this session (Open folder,
+     * dropped), except for selecting a file that is already below a root.
+     */
+    void OpenAtClipboardFiles(const std::vector<std::filesystem::path>& paths);
+
     /// @brief Replaces the roots; saved for the next start.
     void SetRoots(std::vector<std::filesystem::path> roots);
 
@@ -231,6 +245,8 @@ private:
     void RevealInExplorer();
     void ChooseFolder();
     void RemoveRoot(HTREEITEM item);
+    /// @brief Opens the folders down to @p path and selects it, if it is below a root and the tree shows all items.
+    bool SelectPath(const std::filesystem::path& path);
     void SaveSettings() const;
 
     [[nodiscard]] std::wstring Text(HWND control) const;

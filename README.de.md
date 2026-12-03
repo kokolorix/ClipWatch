@@ -180,7 +180,10 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   und Archive (eine Änderung der Zwischenablage mit mindestens einem Ordner
   oder Archiv ersetzt sie), darauf gezogene Ordner oder solche, die mit
   **Open folder…** im Kontextmenü gewählt wurden; sie bleiben für den
-  nächsten Start.
+  nächsten Start. Liegt beim Öffnen des Explorers eine Datei in der
+  Zwischenablage, wird sie im Baum markiert, und ihr Ordner wird zur Wurzel,
+  wenn sie unter keiner liegt, außer die Wurzeln wurden seit dem Start von
+  ClipWatch von Hand gewählt (Open folder, hineingezogen).
 - Ordner und Archive öffnen sich bei Bedarf. **ZIP-Archive** (auch docx,
   xlsx, jar, nupkg, …) öffnen sich wie Ordner; ihre Einträge werden gelesen,
   ohne das Archiv zu entpacken.
