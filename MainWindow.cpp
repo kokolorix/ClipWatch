@@ -4093,7 +4093,10 @@ bool MainWindow::ReadClipboardContent(bool resetScroll)
     m_clipboardTextFormat.clear();
 
     // No plain text, but an application's own format holding text, e.g. JSON.
-    if (m_clipboardText.empty())
+    // Not the file lists of Visual Studio or VS Code: their projrefs or URIs
+    // as a second text block would keep the file's text out of the code view
+    // (and its find bar), which takes only a single text block.
+    if (m_clipboardText.empty() && !ClipboardHasFiles())
     {
         if (ClipboardCustomText custom = GetClipboardCustomText(); !custom.text.empty())
         {
