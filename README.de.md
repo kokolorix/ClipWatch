@@ -494,9 +494,12 @@ Ein Release-Build schreibt zudem `ClipWatch.version.json` daneben
 (`Tools/WriteBuildInfo.ps1`). Existiert
 `P:\Sachen\SW\Tools\ClipWatch\<Plattform>`, verteilt `Tools/Deploy.ps1`
 dorthin. Zuerst beendet es ein ClipWatch, das aus diesem Ordner läuft (es
-bittet um Schließen und beendet es nach 5 s hart). Dann kopiert es die EXE
-und die Log-Skripte, mit Wiederholungen, solange die Datei noch gesperrt
-ist, und den Marker zuletzt. Lässt sich eine Datei nicht schreiben, schlägt
+bittet um Schließen und beendet es nach 5 s hart). Dann kopiert es die EXE,
+ihre `ClipWatch.pdb` und die Log-Skripte, mit Wiederholungen, solange die
+Datei noch gesperrt ist, und den Marker zuletzt. Mit der PDB löst ein
+Debugger oder die Analyse eines Crash-Dumps die Symbole genau dieses Builds
+auf; fehlt sie, warnt der Build (`DEPLOY002`) und entfernt eine veraltete
+PDB aus dem Deploy-Ordner. Lässt sich eine Datei nicht schreiben, schlägt
 der Build fehl. Den Marker liest die Update-Prüfung, siehe
 [Updates](#updates).
 

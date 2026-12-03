@@ -461,8 +461,10 @@ A Release build also writes `ClipWatch.version.json` next to it
 (`Tools/WriteBuildInfo.ps1`). If `P:\Sachen\SW\Tools\ClipWatch\<platform>`
 exists, `Tools/Deploy.ps1` deploys there. It first ends a ClipWatch that runs
 from that folder (it asks it to close, and after 5 s kills it). Then it copies
-the exe and the log scripts, retrying while the file is still locked, and the
-marker last. A file that cannot be written fails the build. The update check
+the exe, its `ClipWatch.pdb` and the log scripts, retrying while the file is
+still locked, and the marker last. The PDB lets a debugger or a crash dump
+analysis resolve the symbols of exactly this build; if it is missing, the
+build warns (`DEPLOY002`) and removes a stale PDB from the deploy folder. A file that cannot be written fails the build. The update check
 reads the marker, see [Updates](#updates).
 
 ### XPath filter (optional)

@@ -937,8 +937,13 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
   `built`, `file`, `size` und `sha256`. Danach verteilt `Tools/Deploy.ps1`
   nach `P:\Sachen\SW\Tools\ClipWatch\$(Platform)`. Es beendet ein
   ClipWatch, dessen `Process.Path` die EXE dort ist (zuerst `taskkill /PID`
-  ohne `/F`, nach 5 s `Kill`), kopiert mit Wiederholungen und den Marker
-  zuletzt. Jede Datei, die sich nicht schreiben lässt, ergibt eine
+  ohne `/F`, nach 5 s `Kill`), kopiert EXE, `$(TargetName).pdb`
+  (`-PdbName`) und Log-Skripte mit Wiederholungen und den Marker zuletzt.
+  Die Release-Konfigurationen erzeugen die PDB ausdrücklich (`/Zi`,
+  `/DEBUG`, `ProgramDatabaseFile`) und setzen `/OPT:REF` und `/OPT:ICF`,
+  die `/DEBUG` sonst abschaltet. Fehlt die PDB, meldet das Skript
+  `warning DEPLOY002` und löscht eine alte PDB im Deploy-Ordner, die nicht
+  mehr zur EXE passt. Jede Datei, die sich nicht schreiben lässt, ergibt eine
   MSBuild-Meldung `error DEPLOY001` und lässt den Build fehlschlagen
   (`if errorlevel 1 exit /b 1`). Die Link-Zeit unterscheidet auch Builds desselben Commits und
   Dirty-Builds; die laufende Instanz liest sie aus ihrem eigenen Image
