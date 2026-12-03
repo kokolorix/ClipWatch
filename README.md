@@ -165,7 +165,10 @@ installer. You run one EXE.
   Visual Studio Code. Its roots are the folders and archives copied last
   (a clipboard change with at least one folder or archive replaces them),
   folders dropped onto it, or chosen with **Open folder…** in its context
-  menu; they are kept for the next start.
+  menu; they are kept for the next start. If a file is on the clipboard
+  when the explorer opens, it is selected in the tree, and its folder
+  becomes the root if it is not below one, unless you chose the roots
+  yourself (Open folder, dropped) since ClipWatch started.
 - Folders and archives open on demand. **ZIP archives** (also docx, xlsx,
   jar, nupkg, …) open like folders; their entries are read without unpacking
   the archive.

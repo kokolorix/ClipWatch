@@ -36,6 +36,9 @@ namespace
     /// Posted by the scanning thread; @c lParam owns a ScanBatch.
     constexpr UINT WM_APP_SCAN = WM_APP + 48;
 
+    /// Posted after a file was selected when the explorer opened: scrolls to it once the pane has its size.
+    constexpr UINT WM_APP_SHOW_SELECTION = WM_APP + 49;
+
     /// Child window identifiers.
     constexpr int kIdFilter = 100;
     constexpr int kIdSearch = 101;
@@ -70,6 +73,9 @@ namespace
     ExplorerSettings s_settings;
     bool s_settingsLoaded = false;
 
+    /// The roots were chosen by hand in this session (Open folder, dropped), not taken from the clipboard.
+    bool s_rootsChosen = false;
+
     void LoadSettings()
     {
         if (!s_settingsLoaded)
@@ -95,6 +101,46 @@ namespace
     {
         SetWindowPos(control, nullptr, x, y, std::max(0, width), std::max(0, height),
                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+    }
+
+    /// @brief @c true if @p a and @p b are the same name, case not counted, as the file system does.
+    [[nodiscard]] bool SameName(const std::wstring& a, const std::wstring& b) noexcept
+    {
+        return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()),
+                                    TRUE) == CSTR_EQUAL;
+    }
+
+    /**
+     * @brief The names from @p root down to @p path, if @p path is @p root or lies below it.
+     *
+     * Compared without case, as Windows does; an empty list means @p path is @p root.
+     */
+    [[nodiscard]] std::optional<std::vector<std::wstring>> PartsBelow(const fs::path& root, const fs::path& path)
+    {
+        const fs::path base = root.lexically_normal();
+        const fs::path full = path.lexically_normal();
+        auto at = full.begin();
+        for (const fs::path& part : base)
+        {
+            if (part.empty())
+            {
+                continue;  // the empty name after a trailing separator
+            }
+            if (at == full.end() || !SameName(part.wstring(), at->wstring()))
+            {
+                return std::nullopt;
+            }
+            ++at;
+        }
+        std::vector<std::wstring> parts;
+        for (; at != full.end(); ++at)
+        {
+            if (!at->empty())
+            {
+                parts.push_back(at->wstring());
+            }
+        }
+        return parts;
     }
 
     [[nodiscard]] bool SkippedFolder(const wchar_t* name) noexcept
@@ -817,6 +863,105 @@ void ExplorerWindow::ShowClipboardFiles(const std::vector<fs::path>& paths)
     }
     LOG_DETAILED_MESSAGE(Debug, L"Explorer shows the clipboard files", std::to_wstring(paths.size()) + L" item(s)");
     SetRoots(paths);
+    s_rootsChosen = false;
+}
+
+void ExplorerWindow::OpenAtClipboardFiles(const std::vector<fs::path>& paths)
+{
+    if (paths.empty())
+    {
+        return;
+    }
+    const bool browsable = std::any_of(paths.begin(), paths.end(),
+                                       [](const fs::path& path)
+                                       {
+                                           std::error_code error;
+                                           return fs::is_directory(path, error) || Zip::HasArchiveExtension(path);
+                                       });
+    if (browsable)
+    {
+        // As if the explorer had been open when they were copied, unless roots were chosen by hand.
+        if (!s_rootsChosen)
+        {
+            ShowClipboardFiles(paths);
+        }
+        return;
+    }
+
+    // Only files: the first one is shown where it is. In one of the roots the
+    // roots stay; otherwise its folder becomes the root, unless the roots were
+    // chosen by hand.
+    const fs::path& file = paths.front();
+    if (SelectPath(file))
+    {
+        return;
+    }
+    const fs::path folder = file.parent_path();
+    std::error_code error;
+    if (s_rootsChosen || folder.empty() || !fs::is_directory(folder, error))
+    {
+        return;
+    }
+    LOG_DETAILED_MESSAGE(Debug, L"Explorer opens the folder of the clipboard file", file.wstring());
+    SetRoots({ folder });
+    SelectPath(file);
+}
+
+bool ExplorerWindow::SelectPath(const fs::path& path)
+{
+    if (m_scanMode)
+    {
+        return false;  // filter or search: the tree shows hits, not the folders
+    }
+    for (HTREEITEM root = TreeView_GetRoot(m_tree); root != nullptr; root = TreeView_GetNextSibling(m_tree, root))
+    {
+        const Node* node = NodeOf(root);
+        if (node == nullptr || !node->root)
+        {
+            continue;
+        }
+        const auto parts = PartsBelow(node->file, path);
+        if (!parts || (!parts->empty() && node->kind != Kind::Folder))
+        {
+            continue;
+        }
+
+        // Down the folders, each opened on the way.
+        HTREEITEM item = root;
+        for (const std::wstring& part : *parts)
+        {
+            Populate(item);
+            HTREEITEM found = nullptr;
+            for (HTREEITEM child = TreeView_GetChild(m_tree, item); child != nullptr;
+                 child = TreeView_GetNextSibling(m_tree, child))
+            {
+                const Node* entry = NodeOf(child);
+                if (entry != nullptr && (entry->kind == Kind::Folder || entry->kind == Kind::File ||
+                                         entry->kind == Kind::Archive) &&
+                    SameName(entry->file.filename().wstring(), part))
+                {
+                    found = child;
+                    break;
+                }
+            }
+            if (found == nullptr)
+            {
+                return false;  // gone, or one of the folders that are skipped
+            }
+            TreeView_Expand(m_tree, item, TVE_EXPAND);
+            item = found;
+        }
+
+        m_selecting = true;
+        ClearExtraSelection();
+        TreeView_SelectItem(m_tree, item);
+        TreeView_EnsureVisible(m_tree, item);
+        m_anchor = item;
+        m_selecting = false;
+        PostMessageW(m_hwnd, WM_APP_SHOW_SELECTION, 0, 0);
+        return true;
+    }
+    return false;
 }
 
 void ExplorerWindow::RemoveRoot(HTREEITEM item)
@@ -1368,6 +1513,7 @@ void ExplorerWindow::ChooseFolder()
     if (!roots.empty())
     {
         SetRoots(std::move(roots));
+        s_rootsChosen = true;
     }
 }
 
@@ -1856,6 +2002,13 @@ LRESULT ExplorerWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
         OnScanBatch(std::unique_ptr<ScanBatch>(reinterpret_cast<ScanBatch*>(lParam)));
         return 0;
 
+    case WM_APP_SHOW_SELECTION:
+        if (const HTREEITEM item = TreeView_GetSelection(m_tree))
+        {
+            TreeView_EnsureVisible(m_tree, item);
+        }
+        return 0;
+
     case WM_COMMAND:
     {
         const int id = LOWORD(wParam);
@@ -1910,6 +2063,7 @@ LRESULT ExplorerWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
         if (!roots.empty())
         {
             SetRoots(std::move(roots));
+            s_rootsChosen = true;
         }
         return 0;
     }
