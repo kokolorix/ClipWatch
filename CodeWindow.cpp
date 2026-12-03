@@ -263,17 +263,37 @@ int CodeWindow::PointSize() const
     return std::max(8, MulDiv(pixels, 72, static_cast<int>(GetDpiForSystem())));
 }
 
+HFONT CodeWindow::CreateMessageFont() const
+{
+    NONCLIENTMETRICSW metrics{};
+    metrics.cbSize = sizeof(metrics);
+    if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, GetDpiForWindow(m_hwnd)))
+    {
+        return CreateFontIndirectW(&metrics.lfMessageFont);
+    }
+    return nullptr;
+}
+
+void CodeWindow::UpdateFindFont()
+{
+    // The controls stay; creating them again would leave the old ones behind
+    // with the same ids, and GetDlgItem finds those first.
+    HFONT font = CreateMessageFont();
+    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext,
+                          kIdStatus, kIdClose, kIdGoToEdit, kIdGoToStatus, kIdGoToClose })
+    {
+        SendMessageW(GetDlgItem(m_hwnd, id), WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    }
+    DeleteFindFont();  // no control uses it any more
+    m_findFont = font;
+}
+
 void CodeWindow::CreateFindBar()
 {
     HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(m_hwnd, GWLP_HINSTANCE));
 
     DeleteFindFont();
-    NONCLIENTMETRICSW metrics{};
-    metrics.cbSize = sizeof(metrics);
-    if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, GetDpiForWindow(m_hwnd)))
-    {
-        m_findFont = CreateFontIndirectW(&metrics.lfMessageFont);
-    }
+    m_findFont = CreateMessageFont();
 
     auto control = [&](const wchar_t* className, const wchar_t* text, DWORD style, int id, DWORD exStyle = 0)
     {
@@ -755,8 +775,7 @@ void CodeWindow::UpdateFonts()
             StyleFromRuns(*sci, m_text, m_runs);
         }
     }
-    CreateFindBar();
-    ShowFindControls(m_findVisible);
+    UpdateFindFont();
     UpdateLineNumberWidth();
     ApplyFoldedLevels();  // the new lexer starts unfolded
     Layout();
