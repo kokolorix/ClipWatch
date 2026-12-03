@@ -20,6 +20,10 @@
  *   SelectContent) and "..." for the whole context menu. Dragging a gripper
  *   moves its end; near the top or bottom edge the text scrolls along.
  *
+ * - two fingers zoom (pinch), as Ctrl+wheel does: the font size follows
+ *   their distance, the line between them stays under them; moving both
+ *   scrolls. Lifting one ends it; the other is then ignored until it lifts.
+ *
  * Keys, the mouse and losing the focus end the touch selection: grippers and
  * bar disappear, the selection stays.
  */
@@ -193,7 +197,7 @@ bool CodeWindow::OnPointer(UINT message, WPARAM wParam, LPARAM lParam)
     const UINT32 id = GET_POINTERID_WPARAM(wParam);
     if (message == WM_POINTERCAPTURECHANGED)
     {
-        if (m_touch == TouchState::None || id != m_touchPointer)
+        if (m_touch == TouchState::None || (id != m_touchPointer && !(m_touch == TouchState::Pinching && id == m_pinchPointer)))
         {
             return false;
         }
@@ -227,9 +231,25 @@ bool CodeWindow::OnPointer(UINT message, WPARAM wParam, LPARAM lParam)
     {
     case WM_POINTERDOWN:
     {
+        if (m_touch == TouchState::Pending || m_touch == TouchState::Panning)
+        {
+            // A second finger: pinch to zoom. Selecting and dragging a gripper ignore it.
+            KillTimer(m_hwnd, kLongPressTimer);
+            HideTouchBar();
+            m_touch = TouchState::Pinching;
+            m_pinchPointer = id;
+            m_pinchLast = point;
+            m_pinchDistance = std::hypot(static_cast<double>(point.x - m_touchLast.x),
+                                         static_cast<double>(point.y - m_touchLast.y));
+            m_pinchSize = std::max(PointSize() + Zoom(), 2);
+            const double height = static_cast<double>(m_editor(SCI_TEXTHEIGHT, 0));
+            m_pinchLine = static_cast<double>(m_editor(SCI_GETFIRSTVISIBLELINE)) +
+                          (height > 0 ? (point.y + m_touchLast.y) / 2.0 / height : 0.0);
+            return true;
+        }
         if (m_touch != TouchState::None)
         {
-            return true;  // a second finger
+            return true;  // a second finger while selecting, or a third one
         }
         StopInertia();
         m_touchPointer = id;
@@ -261,6 +281,15 @@ bool CodeWindow::OnPointer(UINT message, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_POINTERUPDATE:
+        if (m_touch == TouchState::Pinching)
+        {
+            if (id == m_touchPointer || id == m_pinchPointer)
+            {
+                (id == m_touchPointer ? m_touchLast : m_pinchLast) = point;
+                PinchTo(m_touchLast, m_pinchLast);
+            }
+            return true;
+        }
         if (m_touch == TouchState::None || id != m_touchPointer)
         {
             return true;
@@ -329,6 +358,19 @@ bool CodeWindow::OnPointer(UINT message, WPARAM wParam, LPARAM lParam)
 
     case WM_POINTERUP:
     {
+        if (m_touch == TouchState::Pinching)
+        {
+            // One finger left: the pinch ends, the other one does nothing more.
+            if (id == m_touchPointer || id == m_pinchPointer)
+            {
+                m_touch = TouchState::None;
+                if (m_touchSelection)
+                {
+                    ShowTouchBar();
+                }
+            }
+            return true;
+        }
         if (m_touch == TouchState::None || id != m_touchPointer)
         {
             return true;
@@ -536,6 +578,33 @@ void CodeWindow::OnTouchTimer()
         if (m_touchSelection)
         {
             ShowTouchBar();
+        }
+    }
+}
+
+void CodeWindow::PinchTo(POINT first, POINT second)
+{
+    // The font size in the ratio of the distances, in whole points as Scintilla zooms.
+    const double distance = std::hypot(static_cast<double>(second.x - first.x), static_cast<double>(second.y - first.y));
+    if (m_pinchDistance > 0 && distance > 0)
+    {
+        const int size = static_cast<int>(std::lround(m_pinchSize * distance / m_pinchDistance));
+        const int zoom = std::clamp(size - PointSize(), kMinZoom, kMaxZoom);
+        if (zoom != Zoom())
+        {
+            SetZoom(zoom);  // SCN_ZOOM tells the parent, as for Ctrl+wheel
+        }
+    }
+
+    // The line that was under the midpoint stays under it.
+    const double height = static_cast<double>(m_editor(SCI_TEXTHEIGHT, 0));
+    if (height > 0)
+    {
+        const double middle = (first.y + second.y) / 2.0;
+        const auto line = std::max<sptr_t>(0, static_cast<sptr_t>(std::lround(m_pinchLine - middle / height)));
+        if (line != m_editor(SCI_GETFIRSTVISIBLELINE))
+        {
+            m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(line));
         }
     }
 }

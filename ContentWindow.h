@@ -13,6 +13,8 @@
  * - Dragging over an image spans a rectangle on it.
  * - Ctrl+wheel zooms the images around the mouse pointer, in steps from
  *   5 % to 3200 %; ZoomImages does the same for the menu and the keyboard.
+ *   Two fingers zoom them too (pinch, WM_GESTURE), continuously between
+ *   the same limits, around the point between the fingers.
  *   Dragging with the middle button moves the view. A short label shows
  *   the new factor. Pictures from SVG are rendered anew once zooming
  *   pauses, so they stay sharp.
@@ -187,6 +189,13 @@ private:
 
     void OnPaint();
     void ZoomImagesAt(int steps, POINT client);
+
+    /// @brief Sets the image zoom to @p zoom (0 fits), the spot at @p client staying in place.
+    void ZoomImagesTo(double zoom, POINT client);
+
+    /// @brief Pinch on a touch screen: GID_ZOOM zooms the images; other gestures are Windows'.
+    /// @return @c true if handled.
+    bool OnGesture(HGESTUREINFO handle);
     void RotateImageAt(int quarterTurns, POINT client);
     void ShowZoomLabel(std::wstring text);
     [[nodiscard]] RECT ZoomLabelRect(HDC hdc) const;
@@ -212,5 +221,7 @@ private:
     POINT       m_panScroll{};         ///< Scroll position (x, y) when a pan started.
 
     int          m_zoomWheelRemainder = 0;  ///< Ctrl+wheel delta not yet zoomed.
+    double       m_pinchDistance = 0;       ///< Between the fingers when the pinch began; 0 if none.
+    double       m_pinchScale = 0;          ///< Display scale of the image under them then.
     std::wstring m_zoomLabel;               ///< Shown factor after zooming; empty when hidden.
 };

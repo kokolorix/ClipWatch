@@ -52,7 +52,8 @@ installer. You run one EXE.
   editable), **Select all**, **Line**, **Sentence**, **Paragraph**, the
   **String** or **Element** around it and **…** for the whole context menu.
   A tap on the selection shows or hides the bar; keys, the mouse or a tap
-  elsewhere end it. Mouse and pen work as before. Select line, sentence and
+  elsewhere end it. Two fingers zoom the font (pinch), as Ctrl+wheel does;
+  the line between them stays under them. Mouse and pen work as before. Select line, sentence and
   paragraph are in the context menu too.
 - **Format:** JSON and XML are re-indented and CSV/TSV is shown as a table.
   Comments, key order and number formatting stay as they were. Text that is not
@@ -128,7 +129,8 @@ installer. You run one EXE.
   **Ctrl+wheel** zooms around the mouse pointer (5 % to 3200 %, enlarged
   pixels stay sharp squares), **Ctrl++ / Ctrl+-** zoom too while the image
   area has the focus, **Ctrl+0** fits the images to the width again; drag
-  with the middle button to move a zoomed image. SVG is rendered anew at
+  with the middle button to move a zoomed image. On a touch screen two
+  fingers zoom (pinch) smoothly around the spot between them. SVG is rendered anew at
   each zoom and stays sharp. **Ctrl+R / Ctrl+Shift+R** (View menu, toolbar
   button *Rotate* or the context menu) rotate the image by 90° clockwise /
   counter-clockwise, e.g. a photo taken sideways; copying, Copy as Base64
