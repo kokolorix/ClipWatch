@@ -1394,6 +1394,12 @@ bool ExplorerWindow::HandleCommand(int id)
         }
         return true;
     case IDM_FIND:
+        // From the tree, Ctrl+F finds in the file shown for the selection;
+        // the main window falls back to the search field if no text is shown.
+        if (focus == m_tree)
+        {
+            return false;
+        }
         FocusSearch();
         return true;
     case IDM_WEB_RELOAD:  // F5

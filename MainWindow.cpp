@@ -4647,6 +4647,11 @@ void MainWindow::OnCommand(int id)
         {
             m_code->ShowFind();
         }
+        else if (ExplorerWindow* explorer = FocusIn(kToolExplorer) ? ExplorerWindow::From(m_explorerWindow) : nullptr)
+        {
+            // Ctrl+F in the explorer's tree with no text shown (a folder, an image): its search.
+            explorer->FocusSearch();
+        }
         else
         {
             MessageBeep(MB_OK);

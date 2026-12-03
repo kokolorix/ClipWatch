@@ -200,7 +200,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   kopiert worden**: eine Datei mit Text, Bild oder Eigenschaften, ein Ordner
   mit seinem Baum, mehrere mit Ctrl oder Shift. Einträge von Archiven werden
   dafür in einen temporären Ordner entpackt. Eine Zeile der Suche zeigt ihre
-  Datei mit markiertem Treffer. Das Fenster pausiert, wie bei Copy.
+  Datei mit markiertem Treffer. Das Fenster pausiert, wie bei Copy. **Ctrl+F**
+  im Baum öffnet die Suchleiste der gezeigten Datei; ist kein Text zu sehen,
+  springt es ins Suchfeld des Explorers.
 - **Ctrl+C** legt die Auswahl als Dateien in die Zwischenablage, bereit zum
   Einfügen im Explorer. Das Kontextmenü kopiert auch den Pfad, zeigt das
   Element im Datei-Explorer, entfernt eine Wurzel und liest den Baum neu
@@ -450,7 +452,7 @@ ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
 | Ctrl+Shift+Q | XPath-Filter: öffnen, Fokus, schließen (darin: Ctrl+Space schlägt vor, Enter merkt den Ausdruck, Escape zurück zum Text) |
 | Ctrl+Shift+X | XPath des XML-Elements oder JSON-Werts am Cursor in den Filter |
 | Ctrl+Shift+T | Auswahl oder ganzen Text mit Claude übersetzen |
-| Ctrl+Shift+E | Explorer: öffnen, Fokus, schließen (darin: Ctrl+C kopiert die Auswahl als Dateien, Ctrl+F sucht, F5 liest den Baum neu) |
+| Ctrl+Shift+E | Explorer: öffnen, Fokus, schließen (darin: Ctrl+C kopiert die Auswahl als Dateien, Ctrl+F in seinen Feldern springt in die Suche, im Baum sucht es in der gezeigten Datei, F5 liest den Baum neu) |
 | Ctrl+B / Ctrl+J / Ctrl+Alt+B | Linken / unteren / rechten Dock-Rand ein- oder ausschalten |
 | Alt+Z | Zeilenumbruch |
 | Ctrl+F, F3, Shift+F3 | Suchen, nächster, voriger Treffer |
