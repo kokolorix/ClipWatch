@@ -418,6 +418,9 @@ private:
     void OnContextMenu(POINT screen);
     void OnStatusBarClick(POINT client);
     void CreateFindBar();
+    /// @brief Gives the existing search and go-to-line controls the current message font.
+    void UpdateFindFont();
+    [[nodiscard]] HFONT CreateMessageFont() const;
     void ApplyFindBarTheme();
     void DeleteFindFont() noexcept;
     [[nodiscard]] int PointSize() const;
