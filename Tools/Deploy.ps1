@@ -9,8 +9,10 @@
          (its windows are asked to close), after a few seconds by force.
          Only a process whose executable is the one in the deploy folder,
          not one started from the build output or elsewhere.
-      2. Copies ClipWatch.exe and the log viewer scripts, retrying while the
-         file is still locked by the process that is just ending.
+      2. Copies ClipWatch.exe, its PDB and the log viewer scripts, retrying
+         while the file is still locked by the process that is just ending.
+         The PDB is needed to read a crash dump or a stack trace of exactly
+         this build; a missing PDB is reported as a warning, not an error.
       3. Copies ClipWatch.version.json last: the marker must never announce
          an executable that is not there yet.
 
@@ -23,6 +25,10 @@
 
 .PARAMETER ExeName
     File name of the executable, $(TargetFileName).
+
+.PARAMETER PdbName
+    File name of the program database, $(TargetName).pdb. Optional: without
+    it no PDB is deployed.
 
 .PARAMETER DeployDir
     The deploy folder, e.g. P:\Sachen\SW\Tools\ClipWatch\x64.
@@ -39,6 +45,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $ExeName,
 
+    [string] $PdbName = '',
+
     [Parameter(Mandatory = $true)]
     [string] $DeployDir
 )
@@ -52,6 +60,14 @@ function Write-BuildError
 
     # MSBuild's message format, so the error shows up in the Error List and fails the build.
     Write-Host ('Deploy.ps1 : error DEPLOY001 : {0}' -f $Message)
+}
+
+function Write-BuildWarning
+{
+    param([string] $Message)
+
+    # MSBuild's message format, so the warning shows up in the Error List.
+    Write-Host ('Deploy.ps1 : warning DEPLOY002 : {0}' -f $Message)
 }
 
 <#
@@ -183,6 +199,23 @@ if (-not (Stop-DeployedClipWatch -ExePath $exeTarget))
 }
 
 $ok = Copy-WithRetry -Source $exeSource -Destination $exeTarget
+$pdbDeployed = $false
+if ($ok -and $PdbName -ne '')
+{
+    # Next to the executable, so a debugger or a dump analysis finds it.
+    $pdbSource = Join-Path $TargetDir $PdbName
+    if (Test-Path -LiteralPath $pdbSource -PathType Leaf)
+    {
+        $ok = Copy-WithRetry -Source $pdbSource -Destination (Join-Path $DeployDir $PdbName)
+        $pdbDeployed = $ok
+    }
+    else
+    {
+        Write-BuildWarning ("'{0}' is missing, the executable is deployed without its PDB." -f $pdbSource)
+        # A PDB of an earlier build does not match the new executable.
+        Remove-Item -LiteralPath (Join-Path $DeployDir $PdbName) -Force -ErrorAction SilentlyContinue
+    }
+}
 foreach ($script in @('Debug-Log.cmd', 'Debug-Log.ps1'))
 {
     $source = Join-Path $TargetDir $script
@@ -202,5 +235,10 @@ if (-not (Copy-WithRetry -Source $markerSource -Destination (Join-Path $DeployDi
     exit 1
 }
 
-Write-Host ("Deploy: {0} and {1} copied to {2}." -f $ExeName, $markerName, $DeployDir)
+$copied = $ExeName
+if ($pdbDeployed)
+{
+    $copied += ', ' + $PdbName
+}
+Write-Host ("Deploy: {0} and {1} copied to {2}." -f $copied, $markerName, $DeployDir)
 exit 0

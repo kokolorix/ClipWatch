@@ -170,10 +170,16 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- The PDB is deployed with the executable, see Tools/Deploy.ps1. -->
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ProgramDatabaseFile>$(OutDir)$(TargetName).pdb</ProgramDatabaseFile>
+      <!-- /DEBUG turns these off by default; keep the Release image as small as without a PDB. -->
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
     </Link>
     <Manifest>
       <EnableSegmentHeap>true</EnableSegmentHeap>
@@ -210,10 +216,16 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- The PDB is deployed with the executable, see Tools/Deploy.ps1. -->
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ProgramDatabaseFile>$(OutDir)$(TargetName).pdb</ProgramDatabaseFile>
+      <!-- /DEBUG turns these off by default; keep the Release image as small as without a PDB. -->
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
     </Link>
     <Manifest>
       <EnableSegmentHeap>true</EnableSegmentHeap>
@@ -241,7 +253,7 @@ xcopy /Y /D /Q "$(ProjectDir)Debug-Log.cmd" "$(TargetDir)" &gt;nul
 xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\WriteBuildInfo.ps1" -ExePath "$(TargetPath)" -VersionHeader "$(ProjectDir)Version.h" -OutputPath "$(TargetDir)ClipWatch.version.json"
 if errorlevel 1 exit /b 1
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\Deploy.ps1" -TargetDir "$(TargetDir)." -ExeName "$(TargetFileName)" -DeployDir "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\Deploy.ps1" -TargetDir "$(TargetDir)." -ExeName "$(TargetFileName)" -PdbName "$(TargetName).pdb" -DeployDir "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
 if errorlevel 1 exit /b 1
       </Command>
       <Message Condition="'$(Configuration)'=='Release'">Copying the log viewer scripts next to the executable, writing ClipWatch.version.json and deploy to pCloud</Message>
