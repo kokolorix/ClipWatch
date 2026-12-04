@@ -503,8 +503,6 @@ if errorlevel 1 exit /b 1
     </Image>
   </ItemGroup>
   <ItemGroup>
-    <None Include="Debug-Log.cmd" />
-    <None Include="Debug-Log.ps1" />
     <None Include="README.de.md" />
     <None Include="README.md" />
     <None Include="Tools\GenerateVersion.ps1" />
