@@ -296,7 +296,6 @@ BEGIN
     BEGIN
         MENUITEM "Log &folder",          IDM_LOG_FOLDER
         MENUITEM "&Open log",            IDM_LOG_OPEN
-        MENUITEM "&HTML view",           IDM_LOG_HTML
         MENUITEM SEPARATOR
         MENUITEM "&Claude usage and costs", IDM_CLAUDE_USAGE
         MENUITEM "Check for &updates...", IDM_CHECK_UPDATES

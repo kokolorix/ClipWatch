@@ -4950,10 +4950,6 @@ void MainWindow::OnCommand(int id)
         LOG_DETAILED_MESSAGE(Debug, L"Help: open log", Log::FilePath().wstring());
         Log::OpenLog(m_hwnd);
         break;
-    case IDM_LOG_HTML:
-        LOG_MESSAGE(Debug, L"Help: open HTML view");
-        Log::OpenHtmlView(m_hwnd);
-        break;
     case IDM_EXIT:
         CloseAll();
         break;

@@ -513,7 +513,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 }
 ```
 
-**Help → Open log** and **Help → HTML view** open the current log.
+**Help → Open log** opens the current log.
 
 ## Project layout
 

@@ -550,7 +550,7 @@ zum Beispiel als lesbarer Text:
 }
 ```
 
-**Help → Open log** und **Help → HTML view** öffnen das aktuelle Log.
+**Help → Open log** öffnet das aktuelle Log.
 
 ## Aufbau
 
