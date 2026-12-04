@@ -446,6 +446,7 @@ private:
         Panning,         ///< Moved: scrolls the text.
         Selecting,       ///< Held still, the word selected: moving extends by words.
         DraggingHandle,  ///< On a gripper: moves that end of the selection.
+        Pinching,        ///< A second finger (m_pinchPointer) came down: the distance zooms.
     };
 
     /**
@@ -462,6 +463,9 @@ private:
     /// @return Bit 0: the sideways scroll hit an end, bit 1: the vertical one.
     unsigned PanBy(double dx, double dy);
     void StopInertia();
+
+    /// @brief Pinch: zoom by the fingers' distance, the line between them kept in place.
+    void PinchTo(POINT first, POINT second);
 
     /// @brief Long press drag: the selection by words from the pressed word to @p point.
     void ExtendSelectionTo(POINT point);
@@ -679,6 +683,11 @@ private:
     sptr_t     m_wordStart = 0;        ///< The word the long press selected.
     sptr_t     m_wordEnd = 0;
     POINT      m_handleGrab{};         ///< Finger minus the gripped position's point.
+    UINT32     m_pinchPointer = 0;     ///< The second finger while pinching.
+    POINT      m_pinchLast{};          ///< Where it was at the last update.
+    double     m_pinchDistance = 0;    ///< Between the fingers when the pinch began, pixels.
+    double     m_pinchSize = 0;        ///< Zoomed font size in points then.
+    double     m_pinchLine = 0;        ///< Display line (with fraction) under the midpoint then; stays there.
     POINT      m_lastTap{};            ///< Where the last tap clicked, for double taps.
     double     m_lastTapTime = -1e9;   ///< When (see m_touchTime).
     RECT       m_handleRects[2]{};     ///< The grippers as painted last.

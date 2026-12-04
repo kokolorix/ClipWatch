@@ -308,6 +308,16 @@ void ContentWindow::ZoomImages(int steps)
 
 void ContentWindow::ZoomImagesAt(int steps, POINT client)
 {
+    const std::optional<std::size_t> block = m_view.ImageNear(ToContent(client));
+    if (!block)
+    {
+        return;
+    }
+    ZoomImagesTo(steps == 0 ? 0.0 : NextZoomLevel(m_view.DisplayScale(*block), steps), client);
+}
+
+void ContentWindow::ZoomImagesTo(double zoom, POINT client)
+{
     const POINT point = ToContent(client);
     const std::optional<std::size_t> block = m_view.ImageNear(point);
     if (!block)
@@ -329,9 +339,8 @@ void ContentWindow::ZoomImagesAt(int steps, POINT client)
     const auto [insideX, ax] = anchor(point.x, before.left, before.right);
     const auto [insideY, ay] = anchor(point.y, before.top, before.bottom);
 
-    const double current = m_view.DisplayScale(*block);
     const double previous = m_view.ImageZoom();
-    m_view.SetImageZoom(steps == 0 ? 0.0 : NextZoomLevel(current, steps));
+    m_view.SetImageZoom(zoom);
     if (m_view.ImageZoom() != previous)
     {
         UpdateLayout();
@@ -356,6 +365,41 @@ void ContentWindow::ZoomImagesAt(int steps, POINT client)
     const int percent = static_cast<int>(std::lround(m_view.DisplayScale(*block) * 100.0));
     ShowZoomLabel(m_view.ImageZoom() > 0.0 ? std::format(L"{} %", percent)
                                           : std::format(L"Fit to width ({} %)", percent));
+}
+
+bool ContentWindow::OnGesture(HGESTUREINFO handle)
+{
+    GESTUREINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetGestureInfo(handle, &info) || info.dwID != GID_ZOOM)
+    {
+        return false;
+    }
+
+    // ullArguments is the distance between the fingers, ptsLocation the point between them.
+    POINT center{ info.ptsLocation.x, info.ptsLocation.y };
+    ScreenToClient(m_hwnd, &center);
+    const double distance = static_cast<double>(info.ullArguments);
+    if ((info.dwFlags & GF_BEGIN) != 0)
+    {
+        m_pinchDistance = 0;
+        if (const std::optional<std::size_t> block = m_view.ImageNear(ToContent(center)); block && distance > 0)
+        {
+            m_pinchDistance = distance;
+            m_pinchScale = m_view.DisplayScale(*block);
+        }
+    }
+    else if (m_pinchDistance > 0 && distance > 0)
+    {
+        // Continuous, not in the steps of the wheel; SetImageZoom clamps.
+        ZoomImagesTo(m_pinchScale * distance / m_pinchDistance, center);
+    }
+    if ((info.dwFlags & GF_END) != 0)
+    {
+        m_pinchDistance = 0;
+    }
+    CloseGestureInfoHandle(handle);
+    return true;
 }
 
 void ContentWindow::RotateImage(int quarterTurns)
@@ -874,6 +918,14 @@ LRESULT ContentWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     }
+
+    case WM_GESTURE:
+        // Pinch zooms the images; panning with a finger stays as Windows does it.
+        if (m_view.HasImages() && OnGesture(reinterpret_cast<HGESTUREINFO>(lParam)))
+        {
+            return 0;
+        }
+        break;
 
     case WM_CONTEXTMENU:
         OnContextMenu(POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });

@@ -53,7 +53,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Text auch **Cut** und **Paste**), **Select all**, **Line**, **Sentence**,
   **Paragraph**, den umgebenden **String** bzw. das **Element** und **…** für
   das ganze Kontextmenü. Tippen auf die Markierung blendet die Leiste ein und
-  aus; Tasten, die Maus oder Tippen daneben beenden sie. Maus und Stift
+  aus; Tasten, die Maus oder Tippen daneben beenden sie. Zwei Finger zoomen
+  die Schrift (Pinch), wie Ctrl+Mausrad; die Zeile zwischen den Fingern
+  bleibt unter ihnen. Maus und Stift
   verhalten sich wie bisher. Zeile, Satz und Absatz markieren gibt es auch im
   Kontextmenü.
 - **Format:** JSON und XML werden eingerückt, CSV/TSV erscheint als Tabelle.
@@ -140,7 +142,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   Pixel bleiben scharfe Quadrate), **Ctrl++ / Ctrl+-** zoomen ebenso, wenn
   der Bildbereich den Fokus hat, **Ctrl+0** passt die Bilder wieder an die
   Breite an; mit gedrückter mittlerer Maustaste verschiebt man ein
-  gezoomtes Bild. SVG wird bei jedem Zoom neu gerendert und bleibt scharf.
+  gezoomtes Bild. Auf dem Touchscreen zoomen zwei Finger (Pinch) stufenlos
+  um die Stelle zwischen ihnen. SVG wird bei jedem Zoom neu gerendert und
+  bleibt scharf.
   **Ctrl+R / Ctrl+Shift+R** (Menü View, Toolbar-Knopf *Rotate* oder
   Kontextmenü) drehen das Bild um 90° im / gegen den Uhrzeigersinn, etwa ein
   quer aufgenommenes Foto; Kopieren, Als Base64 kopieren und ein gewählter

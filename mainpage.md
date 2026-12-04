@@ -225,7 +225,12 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   unverändert); *Reset zoom* zeigt den Faktor in Prozent relativ zur normalen
   Größe. Jede Änderung, auch per Mausrad, meldet `CodeWindow` mit
   `WM_CODE_ZOOM_CHANGED`; das Hauptfenster speichert sie (`view.zoom`), neue
-  Fenster und der nächste Start übernehmen sie.
+  Fenster und der nächste Start übernehmen sie. Auf dem Touchscreen zoomt
+  ein Pinch (siehe *Touch wie im Browser*). Im Bildbereich (`ContentWindow`,
+  der keine `WM_POINTER`-Meldungen behandelt) kommt der Pinch als
+  `WM_GESTURE`/`GID_ZOOM`: `ZoomImagesTo` setzt den Faktor stufenlos auf
+  Startfaktor × Abstand / Startabstand, um den Punkt zwischen den Fingern;
+  andere Gesten bleiben bei Windows.
 - **Suchleiste** (Ctrl+F, auch Toolbar *Find*): ein markiertes Wort wird zum
   Suchtext; gesucht wird beim Tippen. Schalter *Aa* (Groß/klein, Alt+C), *W*
   (ganzes Wort, Alt+W), *.\** (regulärer Ausdruck in ECMAScript-Syntax,
@@ -298,6 +303,16 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
     `WS_CLIPSIBLINGS` hat), über der Markierung, sonst darunter; was nicht
     passt, fällt weg und bleibt über **…** (das Kontextmenü) erreichbar. Sie
     nimmt keinen Fokus (`MA_NOACTIVATE`) und verschwindet beim Scrollen.
+  - Ein zweiter Finger, solange der erste noch tippt oder scrollt, beginnt
+    einen Pinch (`TouchState::Pinching`, `CodeWindow::PinchTo`): die
+    Schriftgröße (Punkte inklusive Zoom) folgt dem Verhältnis der
+    Fingerabstände, gerundet auf ganze Punkte und begrenzt auf −10 … +60;
+    `SCI_SETZOOM` löst `SCN_ZOOM` aus, gespeichert wird also wie beim
+    Mausrad. Die Bildschirmzeile unter dem Mittelpunkt beim Beginn bleibt
+    unter dem Mittelpunkt, zwei Finger zusammen verschieben also auch.
+    Hebt sich einer, endet der Pinch, der andere bleibt bis zum Loslassen
+    wirkungslos. Beim Markieren oder Ziehen eines Greifers wird ein zweiter
+    Finger ignoriert.
   - **Line**, **Sentence** und **Paragraph** (`CodeWindow::SelectLine`,
     `SelectSentence`, `SelectParagraph`, auch im Kontextmenü): die berührten
     Zeilen; der Satz bis zu „.“, „!“ oder „?“ vor Leerraum (also nicht in
