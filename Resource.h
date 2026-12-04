@@ -17,7 +17,6 @@
 // Help menu, log commands
 #define IDM_LOG_FOLDER			32771
 #define IDM_LOG_OPEN			32772
-#define IDM_LOG_HTML			32773
 
 // Window and edit commands
 #define IDM_NEW_WINDOW			32774

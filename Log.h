@@ -200,15 +200,10 @@ namespace Log
     /**
      * @brief Opens the log file itself.
      *
-     * Prefers LogViewPlus, falls back to Excel and finally to whatever is
-     * associated with the file.
+     * Prefers "LogViewer" (found on the PATH with "where"), then LogViewPlus,
+     * then Excel and finally whatever is associated with the file.
      */
     bool OpenLog(HWND owner);
-
-    /**
-     * @brief Opens the interactive HTML view through Debug-Log.cmd/.ps1.
-     */
-    bool OpenHtmlView(HWND owner);
 }
 
 /// @cond
