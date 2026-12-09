@@ -4937,7 +4937,11 @@ void MainWindow::OnCommand(int id)
         Updater::ShowDialog(m_hwnd);
         break;
     case IDM_ABOUT:
-        DialogBoxW(hInst, MAKEINTRESOURCEW(IDD_ABOUTBOX), m_hwnd, About);
+        // "Updates..." closes the About dialog first; an update and restart closes all windows.
+        if (DialogBoxW(hInst, MAKEINTRESOURCEW(IDD_ABOUTBOX), m_hwnd, About) == IDC_ABOUT_UPDATES)
+        {
+            Updater::ShowDialog(m_hwnd);
+        }
         break;
     case IDM_CLAUDE_USAGE:
         ShowClaudeUsage();

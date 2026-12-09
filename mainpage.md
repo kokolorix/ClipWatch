@@ -998,14 +998,17 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
   `ClipWatch.exe.old`. Ist die Datei auf der Platte noch nicht der neue
   Build, weil pCloud sie erst ersetzt, wenn kein Prozess sie mehr mappt,
   startet eine Kopie in `%TEMP%` (`ClipWatch-update-<pid>.exe` mit
-  `--launch "<Pfad>"`). Sie zeigt einen TaskDialog mit Marquee-Balken.
-  Alle 2 s liest sie `ClipWatch.version.json` im Ordner und schaut
-  sich die EXE an (`ArrivalWatch`): zuerst Größe und Schreibzeit über
-  `GetFileAttributesExW`, ohne Handle, damit pCloud die Datei ersetzen
-  kann; erst wenn die Größe passt und sich der Eintrag geändert hat, öffnet
-  sie die Datei einmal und vergleicht den SHA-256. Passt er, startet sie die
-  EXE mit `--updated 0 <linkTime>`. *Start now* oder 10 Minuten ohne Datei
-  starten die Datei, wie sie ist.
+  `--launch "<Pfad>"`, `%TEMP%` als aktueller Ordner, damit sie nichts im
+  Deploy-Ordner hält). `WaitForNewFile` pollt in einem eigenen Thread
+  (`PollForBuild`) einmal pro Sekunde das Verzeichnislisting
+  (`FindFirstFileExW`: Größe, Schreibzeit), das den Ordner öffnet, nicht die
+  Datei; auch `GetFileAttributesExW` würde die Datei öffnen, und pCloud
+  ersetzt keine offene Datei. Erst wenn sich der Eintrag geändert hat und
+  zwei Sekunden stabil ist, liest sie einmal die Link-Zeit. Ist sie mindestens
+  die erwartete, startet sie die EXE mit `--updated <eigene pid> <linkTime>`;
+  die neue Instanz wartet auf das Ende der Kopie und löscht sie. Nach 5 s
+  ohne neue Datei zeigt ein TaskDialog die Wartezeit, mit *Start the current
+  file now* und *Cancel* (startet nichts). Ein Zeitlimit gibt es nicht.
 
 ## Übersetzung mit Claude
 

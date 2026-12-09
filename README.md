@@ -375,7 +375,8 @@ installer. You run one EXE.
 ### Updates
 ClipWatch notices a newer build and offers to switch to it.
 
-- **Where it looks** is set per machine in **Help → Check for updates…**: a
+- **Where it looks** is set per machine in **Help → Check for updates…** (also
+  **Updates…** in **Help → About**, which shows when the running build was linked): a
   folder (e.g. the deploy folder on pCloud Drive, `P:\Sachen\SW\Tools\ClipWatch`
   or its `x64` subfolder), a **pCloud share link** of that folder, or nothing,
   which means the folder of the running `ClipWatch.exe`. If ClipWatch runs
@@ -394,13 +395,15 @@ ClipWatch notices a newer build and offers to switch to it.
   only restarts. Otherwise it copies or downloads the new `ClipWatch.exe`,
   checks size, SHA-256 and link time, swaps it in (the old one is renamed to
   `ClipWatch.exe.old` and removed after the restart) and restarts. The new
-  instance waits until the old one has saved its settings. If pCloud has not
-  replaced the file yet, a temporary copy shows a small *Waiting for the new
-  ClipWatch* window. Every 2 s it compares the file with what
-  `ClipWatch.version.json` in the folder announces: first size and time,
-  without opening the file, then the SHA-256. Once the file matches, it
-  starts ClipWatch as usual. **Start now** (or 10 minutes without the file)
-  starts the file as it is.
+  instance waits until the old one has saved its settings.
+- **Source = own folder on pCloud Drive:** pCloud replaces the executable only
+  once no process has it loaded or open. A copy in `%TEMP%` (with `%TEMP%` as
+  its current folder) therefore waits for the old process to end and watches
+  the file only through the directory listing (size, write time), without
+  opening it; only after a change that has held for two seconds does it read
+  the link time once. If that takes more than a few seconds, a dialog shows the
+  wait, with **Start the current file now** and **Cancel**. There is no time
+  limit. The new instance waits for the copy to end and deletes it.
 
 ## Keyboard shortcuts
 

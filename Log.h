@@ -26,8 +26,7 @@
  * @code
  * %LOCALAPPDATA%\ClipWatch\Logs\ClipWatch.exe-Debug.log
  * @endcode
- * as tab separated UTF-8 with the column layout the Debug-Log.ps1 viewer
- * expects. Each run starts a new file; the previous nine are kept as
+ * as tab separated UTF-8 with the column layout LogViewer reads. Each run starts a new file; the previous nine are kept as
  * -Debug1 to -Debug9.
  *
  * Instances running at the same time share the file: only the first one

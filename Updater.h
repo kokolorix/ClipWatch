@@ -12,7 +12,8 @@
  * builds of one commit, a dirty build after a clean one).
  *
  * @par Update source
- * Where to look is set per machine in Help > Check for updates and kept in
+ * Where to look is set per machine in Help > Check for updates (or About >
+ * Updates...) and kept in
  * the Windows Credential Manager (generic credential "ClipWatch/Update
  * source", see Credentials.h), the way the API key of the translation is:
  *
@@ -50,13 +51,17 @@
  * and closes all windows. The new process waits for the old one to end
  * (HandleStartup) and deletes @c ClipWatch.exe.old.
  *
- * If the file on disk is not yet the new build (pCloud replaces it only
- * once no process maps it), a copy in %TEMP% is started instead, with
- * @c --launch @c "<path>". It waits for the old process, then shows a small
- * window while it compares the file with ClipWatch.version.json in its
- * folder every 2 seconds: size and write time without opening the file,
- * then the SHA-256. Once they match it starts the file as usual. "Start now",
- * or 10 minutes without the file, starts the file as it is.
+ * @par Waiting for pCloud Drive
+ * If the file on disk is not yet the new build (the source is the own folder
+ * on pCloud Drive: pCloud replaces a file only when no process has it loaded
+ * or open), a copy in %TEMP% is started instead, with @c --launch @c "<path>"
+ * and %TEMP% as its current folder. It waits for the old process to end, then
+ * watches the file only through the directory listing of its folder (size,
+ * write time), which opens no handle on the file. Only when these have
+ * changed and stayed for two seconds does it read the link time, once per
+ * change. There is no time limit: after a few seconds a dialog shows the wait
+ * and offers to start the file as it is or to cancel. The started build waits
+ * for the copy to end and deletes it.
  */
 
 #pragma once
@@ -119,4 +124,7 @@ namespace Updater
 
     /// @brief The update dialog: source, state, Check now, Update and restart. Brings an open one to the front.
     void ShowDialog(HWND parent);
+
+    /// @brief A link time as "25.11.2026 01:10" in local time in the user's format; "unknown" for 0.
+    [[nodiscard]] std::wstring FormatLinkTime(std::uint32_t linkTime);
 }

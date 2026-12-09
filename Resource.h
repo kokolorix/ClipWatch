@@ -247,6 +247,8 @@
 #define IDC_ABOUT_COPY			1002
 #define IDC_ABOUT_DIRTY			1003
 #define IDC_ABOUT_SHORTCUTS		1007
+#define IDC_ABOUT_BUILT			1023
+#define IDC_ABOUT_UPDATES		1024
 
 // Main window children
 #define IDC_TOOLBAR				1004
@@ -265,7 +267,7 @@
 #define _APS_NO_MFC					132
 #define _APS_NEXT_RESOURCE_VALUE	132
 #define _APS_NEXT_COMMAND_VALUE		32910
-#define _APS_NEXT_CONTROL_VALUE		1023
+#define _APS_NEXT_CONTROL_VALUE		1025
 #define _APS_NEXT_SYMED_VALUE		110
 #endif
 #endif

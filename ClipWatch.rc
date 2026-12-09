@@ -371,22 +371,24 @@ END
 // Dialog
 //
 
-IDD_ABOUTBOX DIALOGEX 0, 0, 260, 290
+IDD_ABOUTBOX DIALOGEX 0, 0, 260, 294
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "About ClipWatch"
 FONT 8, "MS Shell Dlg"
 BEGIN
     ICON            IDI_CLIPWATCH,IDC_STATIC,14,14,21,20
-    LTEXT           "ClipWatch",IDC_ABOUT_VERSION,42,14,184,8,SS_NOPREFIX
-    LTEXT           "Copyright (c) 2026",IDC_STATIC,42,26,184,8
-    CONTROL         "",IDC_STATIC,"Static",SS_ETCHEDHORZ,14,42,232,1
-    LTEXT           "commit",IDC_STATIC,14,52,26,8
-    LTEXT           "",IDC_ABOUT_COMMIT,44,52,144,8,SS_NOPREFIX | SS_NOTIFY
-    PUSHBUTTON      "&Copy",IDC_ABOUT_COPY,198,49,48,14
-    LTEXT           "",IDC_ABOUT_DIRTY,14,68,232,8,SS_NOPREFIX
-    LTEXT           "Keyboard shortcuts",IDC_STATIC,14,84,232,8
-    CONTROL         "",IDC_ABOUT_SHORTCUTS,"SysListView32",WS_BORDER | WS_TABSTOP,14,95,232,168
-    DEFPUSHBUTTON   "OK",IDOK,196,270,50,14,WS_GROUP
+    LTEXT           "ClipWatch",IDC_ABOUT_VERSION,42,12,204,8,SS_NOPREFIX
+    LTEXT           "Copyright (c) 2026",IDC_STATIC,42,23,204,8
+    LTEXT           "",IDC_ABOUT_BUILT,42,34,204,8,SS_NOPREFIX
+    CONTROL         "",IDC_STATIC,"Static",SS_ETCHEDHORZ,14,48,232,1
+    LTEXT           "commit",IDC_STATIC,14,58,26,8
+    LTEXT           "",IDC_ABOUT_COMMIT,44,58,144,8,SS_NOPREFIX | SS_NOTIFY
+    PUSHBUTTON      "&Copy",IDC_ABOUT_COPY,198,55,48,14
+    LTEXT           "",IDC_ABOUT_DIRTY,14,74,232,8,SS_NOPREFIX
+    LTEXT           "Keyboard shortcuts",IDC_STATIC,14,88,232,8
+    CONTROL         "",IDC_ABOUT_SHORTCUTS,"SysListView32",WS_BORDER | WS_TABSTOP,14,99,232,168
+    PUSHBUTTON      "&Updates...",IDC_ABOUT_UPDATES,14,274,90,14
+    DEFPUSHBUTTON   "OK",IDOK,196,274,50,14,WS_GROUP
 END
 
 IDD_HOTKEY DIALOGEX 0, 0, 240, 112
@@ -427,7 +429,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSM
 CAPTION "Updates"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT           "ClipWatch looks for a newer build where the post-build step deploys it: ClipWatch.exe with ClipWatch.version.json next to it. The source is a folder (e.g. on pCloud Drive), a pCloud share link of that folder, or empty for the folder of the running ClipWatch.exe.",IDC_STATIC,7,7,286,34
+    LTEXT           "ClipWatch looks for a newer build where the post-build step deploys it (ClipWatch.exe plus ClipWatch.version.json). Source: a folder (e.g. on pCloud Drive), a pCloud share link of that folder, or empty for the folder of the running ClipWatch.exe.",IDC_STATIC,7,7,286,34
     LTEXT           "&Source:",IDC_STATIC,7,46,40,8
     EDITTEXT        IDC_UPDATE_SOURCE,50,44,243,13,ES_AUTOHSCROLL
     LTEXT           "Kept per machine in the Windows Credential Manager of your account, not in the settings file.",IDC_STATIC,50,59,243,16
