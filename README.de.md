@@ -408,7 +408,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
 
 - **Wo es sucht**, wird pro Maschine unter **Help → Check for updates…**
-  eingestellt: ein Ordner (z. B. der Deploy-Ordner auf pCloud Drive,
+  (auch **Updates…** in **Help → About**, das zeigt, wann der laufende Build
+  gelinkt wurde) eingestellt: ein Ordner (z. B. der Deploy-Ordner auf pCloud Drive,
   `P:\Sachen\SW\Tools\ClipWatch` oder sein Unterordner `x64`), ein
   **pCloud-Freigabelink** auf diesen Ordner, oder nichts, dann der Ordner der
   laufenden `ClipWatch.exe`. Läuft ClipWatch direkt aus dem synchronisierten
@@ -428,13 +429,16 @@ ClipWatch bemerkt einen neueren Build und bietet an, darauf zu wechseln.
   startet es nur neu. Sonst kopiert oder lädt es die neue `ClipWatch.exe`,
   prüft Größe, SHA-256 und Link-Zeit, tauscht sie aus (die alte wird zu
   `ClipWatch.exe.old` und nach dem Neustart gelöscht) und startet neu. Die
-  neue Instanz wartet, bis die alte ihre Einstellungen gespeichert hat. Hat
-  pCloud die Datei noch nicht ersetzt, zeigt eine temporäre Kopie ein kleines
-  Fenster *Waiting for the new ClipWatch*. Alle 2 s vergleicht sie die Datei
-  mit dem, was `ClipWatch.version.json` im Ordner ankündigt: zuerst Größe
-  und Zeit, ohne die Datei zu öffnen, dann den SHA-256. Sobald die Datei
-  passt, startet sie ClipWatch wie gewohnt. **Start now** (oder 10 Minuten
-  ohne Datei) startet die Datei, wie sie ist.
+  neue Instanz wartet, bis die alte ihre Einstellungen gespeichert hat.
+- **Quelle = eigener Ordner auf pCloud Drive:** pCloud ersetzt die EXE erst,
+  wenn kein Prozess sie mehr geladen oder geöffnet hat. Eine Kopie in
+  `%TEMP%` (mit `%TEMP%` als aktuellem Ordner) wartet deshalb auf das Ende
+  des alten Prozesses und beobachtet die Datei nur über das
+  Verzeichnislisting (Größe, Änderungszeit), ohne sie zu öffnen; erst nach
+  einer Änderung, die zwei Sekunden stabil bleibt, liest sie einmal die
+  Link-Zeit. Dauert es länger als ein paar Sekunden, zeigt ein Dialog die
+  Wartezeit, mit **Start the current file now** und **Cancel**. Ein Zeitlimit
+  gibt es nicht. Die neue Instanz wartet auf das Ende der Kopie und löscht sie.
 
 ## Tastenkürzel
 

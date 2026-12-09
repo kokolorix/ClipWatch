@@ -375,11 +375,21 @@ INT_PTR CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
         // and on the clipboard.
         CreateControlTooltip(hDlg, IDC_ABOUT_COMMIT, VER_WIDEN(VER_COMMIT_FULL));
 
+        // When this build was linked, from the PE header, as the update check compares it.
+        SetDlgItemTextW(hDlg, IDC_ABOUT_BUILT,
+                        (L"Built " + Updater::FormatLinkTime(Updater::Running().linkTime)).c_str());
+
 #if VER_DIRTY
         SetDlgItemTextW(hDlg, IDC_ABOUT_DIRTY,
                         L"Uncommitted changes - binary differs from "
                         VER_WIDEN(VER_COMMIT_SHORT) L".");
 #endif
+
+        if (Updater::IsUpdateAvailable())
+        {
+            SetDlgItemTextW(hDlg, IDC_ABOUT_UPDATES,
+                            (L"&Update to " + Updater::Available().version + L"...").c_str());
+        }
 
         FillShortcutList(GetDlgItem(hDlg, IDC_ABOUT_SHORTCUTS));
         Theme::ApplyToDialog(hDlg);
@@ -445,6 +455,9 @@ INT_PTR CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
             }
             return (INT_PTR)TRUE;
 
+        case IDC_ABOUT_UPDATES:
+            // The caller opens the update dialog once this one is closed:
+            // an update and restart closes all windows.
         case IDOK:
         case IDCANCEL:
             EndDialog(hDlg, LOWORD(wParam));
