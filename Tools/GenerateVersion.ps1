@@ -6,7 +6,8 @@
     Runs as the project's pre-build step. The base version comes from
     Version.txt, everything else is queried from git:
 
-      * the abbreviated commit hash (7 characters, as GitKraken shows it),
+      * the abbreviated commit hash (the first 6 characters, as GitKraken
+        shows it),
       * the full commit hash,
       * the current branch, or "detached" for a detached HEAD,
       * the number of commits reachable from HEAD, used as the fourth field
@@ -195,16 +196,10 @@ function Get-GitInformation
     $info.Full      = $full
     $info.Available = $true
 
-    $short = Invoke-Git ($common + @('rev-parse', '--short=7', 'HEAD'))
-    if (-not [string]::IsNullOrWhiteSpace($short))
-    {
-        $info.Short = $short
-    }
-    else
-    {
-        # Fall back to the first seven characters of the full hash.
-        $info.Short = $full.Substring(0, [Math]::Min(7, $full.Length))
-    }
+    # GitKraken always shows the first six characters of the hash. git's own
+    # abbreviation (rev-parse --short) would grow when six are ambiguous, so
+    # the hash is cut to a fixed width instead to look exactly the same.
+    $info.Short = $full.Substring(0, [Math]::Min(6, $full.Length))
 
     # symbolic-ref fails on a detached HEAD, which is exactly how it is told
     # apart from being on a branch.
@@ -295,7 +290,7 @@ function New-VersionHeader
         '/// Commits reachable from HEAD; the fourth version field.',
         ('#define VER_COMMIT_COUNT {0}' -f $Git.Count),
         '',
-        '/// Abbreviated commit hash, seven characters as GitKraken shows it.',
+        '/// Abbreviated commit hash, six characters as GitKraken shows it.',
         ('#define VER_COMMIT_SHORT "{0}"' -f $Git.Short),
         '',
         '/// Full commit hash.',
