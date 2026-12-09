@@ -243,20 +243,13 @@
       <Message>Generating Version.h and Version.doxyfile from Version.txt and git</Message>
     </PreBuildEvent>
     <PostBuildEvent>
-      <Command Condition="'$(Configuration)'=='Debug'">
-xcopy /Y /D /Q "$(ProjectDir)Debug-Log.cmd" "$(TargetDir)" &gt;nul
-xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
-      </Command>
-      <Message Condition="'$(Configuration)'=='Debug'">Copying the log viewer scripts next to the executable</Message>
       <Command Condition="'$(Configuration)'=='Release'">
-xcopy /Y /D /Q "$(ProjectDir)Debug-Log.cmd" "$(TargetDir)" &gt;nul
-xcopy /Y /D /Q "$(ProjectDir)Debug-Log.ps1" "$(TargetDir)" &gt;nul
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\WriteBuildInfo.ps1" -ExePath "$(TargetPath)" -VersionHeader "$(ProjectDir)Version.h" -OutputPath "$(TargetDir)ClipWatch.version.json"
 if errorlevel 1 exit /b 1
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(ProjectDir)Tools\Deploy.ps1" -TargetDir "$(TargetDir)." -ExeName "$(TargetFileName)" -PdbName "$(TargetName).pdb" -DeployDir "P:\Sachen\SW\Tools\$(ProjectName)\$(Platform)"
 if errorlevel 1 exit /b 1
       </Command>
-      <Message Condition="'$(Configuration)'=='Release'">Copying the log viewer scripts next to the executable, writing ClipWatch.version.json and deploy to pCloud</Message>
+      <Message Condition="'$(Configuration)'=='Release'">Writing ClipWatch.version.json and deploying to pCloud</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <!--

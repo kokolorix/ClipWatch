@@ -49,7 +49,7 @@ namespace
     /// Sub directory below %LOCALAPPDATA% holding the log files.
     constexpr wchar_t kLogFolder[] = LR"(ClipWatch\Logs)";
 
-    /// Column header, exactly what Debug-Log.ps1 expects.
+    /// Column header, the layout LogViewer reads.
     constexpr wchar_t kHeader[] =
         L"Zeit\tProzess\tThread\tLogLevel\tDuration(ms)\tMessage\tFunction\tLogSource\tDetail\tCallstack";
 

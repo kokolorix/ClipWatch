@@ -9,7 +9,7 @@
          (its windows are asked to close), after a few seconds by force.
          Only a process whose executable is the one in the deploy folder,
          not one started from the build output or elsewhere.
-      2. Copies ClipWatch.exe, its PDB and the log viewer scripts, retrying
+      2. Copies ClipWatch.exe and its PDB, retrying
          while the file is still locked by the process that is just ending.
          The PDB is needed to read a crash dump or a stack trace of exactly
          this build; a missing PDB is reported as a warning, not an error.
@@ -21,7 +21,7 @@
     without pCloud Drive still builds.
 
 .PARAMETER TargetDir
-    Build output folder with ClipWatch.exe, the scripts and the marker.
+    Build output folder with ClipWatch.exe, its PDB and the marker.
 
 .PARAMETER ExeName
     File name of the executable, $(TargetFileName).
@@ -214,14 +214,6 @@ if ($ok -and $PdbName -ne '')
         Write-BuildWarning ("'{0}' is missing, the executable is deployed without its PDB." -f $pdbSource)
         # A PDB of an earlier build does not match the new executable.
         Remove-Item -LiteralPath (Join-Path $DeployDir $PdbName) -Force -ErrorAction SilentlyContinue
-    }
-}
-foreach ($script in @('Debug-Log.cmd', 'Debug-Log.ps1'))
-{
-    $source = Join-Path $TargetDir $script
-    if ($ok -and (Test-Path -LiteralPath $source -PathType Leaf))
-    {
-        $ok = Copy-WithRetry -Source $source -Destination (Join-Path $DeployDir $script)
     }
 }
 if (-not $ok)
