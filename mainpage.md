@@ -211,7 +211,10 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   der Markierung mit Anzahl Zeichen und Zeilen
   (`Ln 4, Col 1 – Ln 5, Col 23   (55 characters, 2 lines)`), bei mehreren
   Markierungen (Rechteck, Ctrl+Klick) über alle zusammen; rechts die
-  Tabulatorbreite und die Sprache. Ein Klick auf *Tab size* öffnet die
+  Tabulatorbreite, die Sprache und ganz rechts der Zoom (`Zoom 120%`, wie im
+  LogViewer; bei 100 % grau). Ein Klick auf den Zoom setzt ihn zurück wie
+  Ctrl+0; die Anzeige folgt jeder Änderung über `SCN_ZOOM`, also auch
+  Ctrl+Mausrad und Pinch. Ein Klick auf *Tab size* öffnet die
   Breiten 1 bis 8 (wie *View → Tab size*, Standard 3); die Wahl meldet
   `CodeWindow` mit `WM_CODE_TAB_WIDTH_CHANGED`, das Hauptfenster speichert sie
   (`view.tabWidth`). Ein-/ausblenden über *View → Status bar*

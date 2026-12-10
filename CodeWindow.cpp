@@ -778,6 +778,7 @@ void CodeWindow::UpdateFonts()
     UpdateFindFont();
     UpdateLineNumberWidth();
     ApplyFoldedLevels();  // the new lexer starts unfolded
+    UpdateStatusBar();    // the zoom in percent is relative to the font size
     Layout();
 }
 
@@ -2204,12 +2205,18 @@ void CodeWindow::UpdateStatusBar()
 
     std::wstring tabWidth = std::format(L"Tab size: {}", m_editor(SCI_GETTABWIDTH));
     std::wstring language = LanguageName(m_language);
+    // As LogViewer shows it; relative to the normal font size, see ZoomPercent.
+    std::wstring zoom = std::format(L"Zoom {}%", ZoomPercent());
+    const bool zoomed = Zoom() != 0;
 
-    if (position != m_statusPosition || tabWidth != m_statusTabWidth || language != m_statusLanguage)
+    if (position != m_statusPosition || tabWidth != m_statusTabWidth || language != m_statusLanguage ||
+        zoom != m_statusZoom || zoomed != m_statusZoomed)
     {
         m_statusPosition = std::move(position);
         m_statusTabWidth = std::move(tabWidth);
         m_statusLanguage = std::move(language);
+        m_statusZoom = std::move(zoom);
+        m_statusZoomed = zoomed;
         const RECT bar = StatusBarRect();
         InvalidateRect(m_hwnd, &bar, FALSE);
     }
@@ -2226,6 +2233,7 @@ RECT CodeWindow::StatusBarRect() const
 void CodeWindow::PaintStatusBar(HDC hdc) const
 {
     m_tabWidthField = RECT{};
+    m_zoomField = RECT{};
     const RECT bar = StatusBarRect();
     if (IsRectEmpty(&bar))
     {
@@ -2264,18 +2272,27 @@ void CodeWindow::PaintStatusBar(HDC hdc) const
     // what is left and is shortened with an ellipsis if need be.
     RECT text{ pad, 1, area.right - pad, area.bottom };
     const int separatorInset = Scale(4, dpi);
-    for (const std::wstring* field : { &m_statusLanguage, &m_statusTabWidth })
+    for (const std::wstring* field : { &m_statusZoom, &m_statusLanguage, &m_statusTabWidth })
     {
         SIZE size{};
         GetTextExtentPoint32W(memory, field->c_str(), static_cast<int>(field->size()), &size);
         RECT fieldRect = text;
         fieldRect.left = std::max(text.left, text.right - size.cx);
+        // The zoom dimmed at 100 %, as in LogViewer: there is nothing to reset.
+        const bool dimmed = field == &m_statusZoom && !m_statusZoomed;
+        SetTextColor(memory, dimmed ? colours.grayText : colours.faceText);
         DrawTextW(memory, field->c_str(), static_cast<int>(field->size()), &fieldRect, kFormat | DT_RIGHT);
+        SetTextColor(memory, colours.faceText);
+
+        // The whole height and the padding count as the field.
+        const RECT hit{ bar.left + fieldRect.left - pad, bar.top, bar.left + fieldRect.right + pad, bar.bottom };
         if (field == &m_statusTabWidth)
         {
-            // The whole height and the padding count as the field.
-            m_tabWidthField = RECT{ bar.left + fieldRect.left - pad, bar.top, bar.left + fieldRect.right + pad,
-                                    bar.bottom };
+            m_tabWidthField = hit;
+        }
+        else if (field == &m_statusZoom)
+        {
+            m_zoomField = hit;
         }
 
         const int separatorX = fieldRect.left - pad;
@@ -2346,6 +2363,7 @@ void CodeWindow::OnNotify(const SCNotification& notification)
 
     case SCN_ZOOM:
         UpdateLineNumberWidth();
+        UpdateStatusBar();  // the zoom field, also for Ctrl+wheel and pinch
         SendMessageW(GetParent(m_hwnd), WM_CODE_ZOOM_CHANGED, static_cast<WPARAM>(Zoom()), 0);
         break;
 
@@ -2444,6 +2462,16 @@ int CodeWindow::ZoomPercent() const
 
 void CodeWindow::OnStatusBarClick(POINT client)
 {
+    // The zoom: back to 100 %, as Ctrl+0. SCN_ZOOM updates the field and tells the parent.
+    if (PtInRect(&m_zoomField, client))
+    {
+        if (Zoom() != 0)
+        {
+            SetZoom(0);
+        }
+        return;
+    }
+
     if (!PtInRect(&m_tabWidthField, client))
     {
         return;
@@ -3446,7 +3474,8 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_SETCURSOR:
-        // A hand over the tab width, which opens a menu; arrows to the sides
+        // A hand over the tab width, which opens a menu, and over the zoom,
+        // which resets it; arrows to the sides
         // over the border before the minimap.
         if (reinterpret_cast<HWND>(wParam) == m_hwnd && LOWORD(lParam) == HTCLIENT)
         {
@@ -3454,8 +3483,9 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             GetCursorPos(&point);
             ScreenToClient(m_hwnd, &point);
             const wchar_t* cursor = OnSplitter(point)                    ? IDC_SIZEWE
-                                    : PtInRect(&m_tabWidthField, point) ? IDC_HAND
-                                                                        : IDC_ARROW;
+                                    : PtInRect(&m_tabWidthField, point) || PtInRect(&m_zoomField, point)
+                                        ? IDC_HAND
+                                        : IDC_ARROW;
             SetCursor(LoadCursorW(nullptr, cursor));
             return TRUE;
         }

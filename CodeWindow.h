@@ -24,8 +24,9 @@
  *   (SetSymbols);
  * - a status bar below the text (SetStatusBar): the caret position, or where
  *   the selection starts and ends with the number of characters and lines it
- *   spans; on the right the tab width and the language. A click on the tab
- *   width offers the others (SetTabWidth);
+ *   spans; on the right the tab width, the language and the zoom ("Zoom 120%",
+ *   as in LogViewer). A click on the tab width offers the others
+ *   (SetTabWidth), a click on the zoom resets it to 100 %;
  * - touch as in a browser (CodeTouch.cpp): a finger scrolls the text, with
  *   inertia; a tap sets the caret; holding the finger still selects the word
  *   under it, with two large grippers to adjust the selection and a bar above
@@ -650,8 +651,11 @@ private:
     int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
     std::wstring m_statusPosition;     ///< Left: caret or selection.
     std::wstring m_statusTabWidth;     ///< Right: "Tab size: 4".
-    std::wstring m_statusLanguage;     ///< Far right: the language's name.
+    std::wstring m_statusLanguage;     ///< Right of the tab width: the language's name.
+    std::wstring m_statusZoom;         ///< Far right: "Zoom 120%".
+    bool         m_statusZoomed = false;  ///< The zoom is not 100 %; drawn in the normal text colour.
     mutable RECT m_tabWidthField{};    ///< Where the tab width was painted; clicks there open its menu.
+    mutable RECT m_zoomField{};        ///< Where the zoom was painted; a click there resets it.
 
     std::vector<Match> m_matches;  ///< All matches of the search, sorted.
     std::size_t m_current = static_cast<std::size_t>(-1);  ///< Selected match.

@@ -30,9 +30,10 @@ installer. You run one EXE.
   Its line filter (Alt+L) shows only the lines with a match, with the same
   options: match case, whole word, regular expression.
   A status bar shows the caret position, or where the selection starts and
-  ends with the number of characters and lines it spans, plus the tab size and
-  the language. Status bar and tab size (1–8, default 3) are set in the
-  **View** menu; a click on the tab size in the status bar changes it too.
+  ends with the number of characters and lines it spans, plus the tab size,
+  the language and the zoom (e.g. "Zoom 120%"). Status bar and tab size (1–8,
+  default 3) are set in the **View** menu; a click on the tab size in the
+  status bar changes it too, a click on the zoom resets it to 100 %.
   **View → Show symbol** makes the invisible visible, as in Notepad++: spaces
   and tabs, line ends (CR, LF, CRLF), non-printing Unicode characters (NBSP,
   zero width space, LRM/RLM, BOM … as small labels), control characters and
