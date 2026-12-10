@@ -1585,7 +1585,7 @@ void MainWindow::CreateToolbar()
                    BTNS_CHECK | BTNS_AUTOSIZE, L"Format"),
             button(image(kImageWrap), IDM_WORD_WRAP, TBSTATE_ENABLED | TBSTATE_CHECKED,
                    BTNS_CHECK | BTNS_AUTOSIZE, L"Wrap"),
-            button(image(kImageFind), IDM_FIND, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Find"),
+            button(image(kImageFind), IDM_FIND, 0, BTNS_CHECK | BTNS_AUTOSIZE, L"Find"),
             button(image(kImageFold), IDM_TOOLBAR_FOLD_MENU, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_AUTOSIZE, L"Fold"),
             button(image(kImageRotate), IDM_ROTATE_RIGHT, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Rotate"),
             button(image(kImageExplorer), IDM_EXPLORER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Explorer"),
@@ -1629,7 +1629,7 @@ void MainWindow::CreateToolbar()
         button(image(kImageWrap), IDM_WORD_WRAP, TBSTATE_ENABLED | TBSTATE_CHECKED,
                BTNS_CHECK | BTNS_AUTOSIZE, L"Wrap"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
-        button(image(kImageFind), IDM_FIND, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Find"),
+        button(image(kImageFind), IDM_FIND, 0, BTNS_CHECK | BTNS_AUTOSIZE, L"Find"),
         button(image(kImageRotate), IDM_ROTATE_RIGHT, 0, BTNS_BUTTON | BTNS_AUTOSIZE, L"Rotate"),
         button(0, 0, TBSTATE_ENABLED, BTNS_SEP, nullptr),
         button(image(kImageExplorer), IDM_EXPLORER, TBSTATE_ENABLED, BTNS_CHECK | BTNS_AUTOSIZE, L"Explorer"),
@@ -1834,6 +1834,7 @@ void MainWindow::UpdateTouchMode(bool force)
     s_touch = touch;
     TouchMenu::SetTouchMode(touch);
     LOG_MESSAGE(Info, touch ? L"Touch mode on" : L"Touch mode off");
+    CodeWindow::ApplyTouchMode();  // the search bars of all code windows, also those of the translations
     for (MainWindow* window : s_windows)
     {
         window->ApplyTouchMode();
@@ -2953,6 +2954,9 @@ void MainWindow::SyncCommandState()
         SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_MONITOR, MAKELPARAM(m_monitoring ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_COPY, MAKELPARAM(canCopy ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_FIND, MAKELPARAM(m_codeShown ? TRUE : FALSE, 0));
+        // Pressed while the search bar is open; a click on it closes the bar again.
+        const bool findOpen = m_codeShown && m_code != nullptr && m_code->FindVisible();
+        SendMessageW(m_toolbar, TB_CHECKBUTTON, IDM_FIND, MAKELPARAM(findOpen ? TRUE : FALSE, 0));
         SendMessageW(m_toolbar, TB_ENABLEBUTTON, IDM_ROTATE_RIGHT, MAKELPARAM(canRotate ? TRUE : FALSE, 0));
         // Navigation only while a web page is shown; hidden, not greyed, otherwise.
         for (const int command : { IDM_WEB_BACK, IDM_WEB_FORWARD, IDM_WEB_RELOAD, kWebSeparator })
@@ -5151,6 +5155,20 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             SyncCommandState();
             return 0;
         }
+        // The Find button opens the search bar, and closes it while open; Ctrl+F and the menu only open it.
+        if (reinterpret_cast<HWND>(lParam) == m_toolbar && LOWORD(wParam) == IDM_FIND)
+        {
+            if (m_codeShown && m_code->FindVisible())
+            {
+                m_code->HideFind();
+            }
+            else
+            {
+                OnCommand(IDM_FIND);
+            }
+            SyncCommandState();
+            return 0;
+        }
         if (reinterpret_cast<HWND>(lParam) == m_toolbar && LOWORD(wParam) == IDM_EXPLORER)
         {
             if (m_explorerWindow != nullptr)
@@ -5313,6 +5331,11 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
     case WM_CODE_SELECTION_CHANGED:
         m_codeHasSelection = wParam != FALSE;
+        SyncCommandState();
+        return 0;
+
+    case WM_CODE_FIND_CHANGED:
+        // Opened or closed by Ctrl+F, Escape, its close button: the Find button follows.
         SyncCommandState();
         return 0;
 

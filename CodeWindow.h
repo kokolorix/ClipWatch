@@ -87,12 +87,17 @@ constexpr UINT WM_CODE_SCROLLED = WM_APP + 26;
 /// translation and its source select the matching lines with it.
 constexpr UINT WM_CODE_SELECTION_MOVED = WM_APP + 27;
 
+/// Sent to the parent when the search bar opened or closed (see
+/// CodeWindow::FindVisible); @c wParam is @c TRUE while it is open. The
+/// main window shows it on the Find button of its toolbar.
+constexpr UINT WM_CODE_FIND_CHANGED = WM_APP + 28;
+
 /// Sent to the parent when the user clicked the language in the status bar,
 /// if CodeWindow::SetLanguageMenu enabled it; @c lParam points to a @c POINT in
 /// screen coordinates, the top left corner of the field, where the menu's
 /// bottom left corner goes. The parent shows its language menu and sets the
 /// chosen language with SetContent as usual.
-constexpr UINT WM_CODE_LANGUAGE_MENU = WM_APP + 28;
+constexpr UINT WM_CODE_LANGUAGE_MENU = WM_APP + 29;
 
 /**
  * @brief The code child window; one instance per window handle.
@@ -338,6 +343,19 @@ public:
     /// @brief Opens the search bar, with the selected word as the search text.
     void ShowFind();
 
+    /// @brief Closes the search bar and gives the focus back to the text.
+    void HideFind();
+
+    /// @brief @c true while the search bar is open.
+    [[nodiscard]] bool FindVisible() const noexcept { return m_findVisible; }
+
+    /**
+     * @brief Gives the search and go-to-line bars of all code windows the
+     *        size for the current mode (TouchMenu::TouchMode): larger text
+     *        and taller rows for the finger.
+     */
+    static void ApplyTouchMode();
+
     /// @brief Selects the next (or previous) match; opens the bar without search text.
     void FindNext(bool forward);
 
@@ -434,9 +452,12 @@ private:
     /// @brief Zoom in, out, and the factors 50 to 200 %, above the zoom field.
     void ShowZoomMenu();
     void CreateFindBar();
-    /// @brief Gives the existing search and go-to-line controls the current message font.
+    /// @brief Gives the existing search and go-to-line controls the current message font (larger in touch mode).
     void UpdateFindFont();
-    [[nodiscard]] HFONT CreateMessageFont() const;
+    /// @brief The message font of Windows at @p percent of its size; the caller deletes it.
+    [[nodiscard]] HFONT CreateMessageFont(int percent = 100) const;
+    /// @brief The font of the search and go-to-line controls: the message font, larger in touch mode.
+    [[nodiscard]] HFONT CreateBarFont() const;
     void ApplyFindBarTheme();
     void DeleteFindFont() noexcept;
     [[nodiscard]] int PointSize() const;
@@ -534,7 +555,6 @@ private:
     void OnTouchBarCommand(UINT id);
     static LRESULT CALLBACK TouchBarProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 
-    void HideFind();
     void Search(bool selectMatch);
     void SelectMatch(std::size_t index);
     void UpdateFindStatus();
@@ -589,8 +609,8 @@ private:
     void ShowFindControls(bool show);
     void NotifySelection();
 
-    /// @brief Height of a line of text in the bar font, in pixels.
-    [[nodiscard]] int BarTextHeight() const;
+    /// @brief Height of a line of text in @p font, in pixels.
+    [[nodiscard]] int TextHeight(HFONT font) const;
 
     /// @brief The status bar's part of the client area; empty before the first layout.
     [[nodiscard]] RECT StatusBarRect() const;
@@ -630,7 +650,9 @@ private:
     HWND  m_findEdit = nullptr;    ///< Search text; the other search controls follow it.
     HWND  m_findStatus = nullptr;
     HWND  m_findTips = nullptr;
-    HFONT m_findFont = nullptr;    ///< Font of the search bar and the status bar.
+    HFONT m_findFont = nullptr;    ///< Font of the status bar and the touch bar.
+    HFONT m_barFont = nullptr;     ///< Font of the search and go-to-line controls; larger in touch mode.
+    bool  m_barTouch = false;      ///< The bars have the touch size, see ApplyTouchMode.
     bool  m_findVisible = false;
     HWND  m_gotoEdit = nullptr;    ///< Line number of the go-to-line bar.
     HWND  m_gotoStatus = nullptr;

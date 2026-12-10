@@ -240,13 +240,18 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   `WM_GESTURE`/`GID_ZOOM`: `ZoomImagesTo` setzt den Faktor stufenlos auf
   Startfaktor × Abstand / Startabstand, um den Punkt zwischen den Fingern;
   andere Gesten bleiben bei Windows.
-- **Suchleiste** (Ctrl+F, auch Toolbar *Find*): ein markiertes Wort wird zum
+- **Suchleiste** (Ctrl+F, auch Toolbar *Find*; der Toolbar-Button ist
+  gedrückt, solange sie offen ist, und schließt sie beim nächsten Klick,
+  `WM_CODE_FIND_CHANGED` hält ihn aktuell): ein markiertes Wort wird zum
   Suchtext; gesucht wird beim Tippen. Schalter *Aa* (Groß/klein, Alt+C), *W*
   (ganzes Wort, Alt+W), *.\** (regulärer Ausdruck in ECMAScript-Syntax,
   Alt+R). Alle Treffer werden markiert, angezeigt wird „n of m“; Enter bzw.
   F3 springt zum nächsten, Shift+Enter bzw. Shift+F3 zum vorigen Treffer
   (zyklisch, zugeklappte Blöcke öffnen sich), Escape schließt. Ein ungültiger
   Ausdruck wird rot gemeldet. Mehr als 100 000 Treffer werden nicht gezählt.
+  Im Touch-Modus (`CodeWindow::ApplyTouchMode`) haben Such- und
+  Gehe-zu-Zeile-Leiste eine um 35 % größere Schrift (`m_barFont`) und
+  mindestens 40 px (96 DPI) hohe Zeilen mit quadratischen Schaltern.
 - **Zeilenfilter** (Schalter *≡* in der Suchleiste, Alt+L): zeigt nur noch
   die Zeilen mit mindestens einem Treffer, mit denselben Optionen wie die
   Suche; ein mehrzeiliger Treffer eines regulären Ausdrucks behält alle seine
@@ -524,6 +529,9 @@ class CodeWindow {
   +SetMiniMapWidth(width)$
   +SetSymbols(options)
   +ShowFind()
+  +HideFind()
+  +FindVisible() : bool
+  +ApplyTouchMode()$
   +FindNext(forward)
   +SetFoldedLevels(levels)
   +FoldableLevels() : unsigned
