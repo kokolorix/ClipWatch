@@ -59,6 +59,16 @@ namespace
     /// The search controls after the edit field, in layout order.
     constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext };
 
+    /// All controls of the search and go-to-line bars.
+    constexpr int kBarControls[] = { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious,
+                                     kIdNext, kIdStatus, kIdClose, kIdGoToEdit, kIdGoToStatus, kIdGoToClose };
+
+    /// Touch mode: size of the text of the search and go-to-line bars, in percent of the message font.
+    constexpr int kTouchBarFontPercent = 135;
+
+    /// Touch mode: minimum height of a row of the bars at 96 DPI, a target for the finger.
+    constexpr int kTouchBarRowHeight = 40;
+
     /// Width of the minimap at 96 DPI, shared by all code windows; see CodeWindow::SetMiniMapWidth.
     int s_miniMapWidth = CodeWindow::kDefaultMiniMapWidth;
 
@@ -243,10 +253,13 @@ void CodeWindow::OnDestroy()
 
 void CodeWindow::DeleteFindFont() noexcept
 {
-    if (m_findFont != nullptr)
+    for (HFONT* font : { &m_findFont, &m_barFont })
     {
-        DeleteObject(m_findFont);
-        m_findFont = nullptr;
+        if (*font != nullptr)
+        {
+            DeleteObject(*font);
+            *font = nullptr;
+        }
     }
 }
 
@@ -263,15 +276,21 @@ int CodeWindow::PointSize() const
     return std::max(8, MulDiv(pixels, 72, static_cast<int>(GetDpiForSystem())));
 }
 
-HFONT CodeWindow::CreateMessageFont() const
+HFONT CodeWindow::CreateMessageFont(int percent) const
 {
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof(metrics);
     if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, GetDpiForWindow(m_hwnd)))
     {
+        metrics.lfMessageFont.lfHeight = MulDiv(metrics.lfMessageFont.lfHeight, percent, 100);
         return CreateFontIndirectW(&metrics.lfMessageFont);
     }
     return nullptr;
+}
+
+HFONT CodeWindow::CreateBarFont() const
+{
+    return CreateMessageFont(m_barTouch ? kTouchBarFontPercent : 100);
 }
 
 void CodeWindow::UpdateFindFont()
@@ -279,13 +298,28 @@ void CodeWindow::UpdateFindFont()
     // The controls stay; creating them again would leave the old ones behind
     // with the same ids, and GetDlgItem finds those first.
     HFONT font = CreateMessageFont();
-    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext,
-                          kIdStatus, kIdClose, kIdGoToEdit, kIdGoToStatus, kIdGoToClose })
+    HFONT barFont = CreateBarFont();
+    for (const int id : kBarControls)
     {
-        SendMessageW(GetDlgItem(m_hwnd, id), WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        SendMessageW(GetDlgItem(m_hwnd, id), WM_SETFONT, reinterpret_cast<WPARAM>(barFont), TRUE);
     }
-    DeleteFindFont();  // no control uses it any more
+    DeleteFindFont();  // no control uses them any more
     m_findFont = font;
+    m_barFont = barFont;
+}
+
+void CodeWindow::ApplyTouchMode()
+{
+    const bool touch = TouchMenu::TouchMode();
+    for (CodeWindow* window : s_codeWindows)
+    {
+        if (window->m_barTouch != touch)
+        {
+            window->m_barTouch = touch;
+            window->UpdateFindFont();
+            window->Layout();
+        }
+    }
 }
 
 void CodeWindow::CreateFindBar()
@@ -293,13 +327,15 @@ void CodeWindow::CreateFindBar()
     HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(m_hwnd, GWLP_HINSTANCE));
 
     DeleteFindFont();
+    m_barTouch = TouchMenu::TouchMode();
     m_findFont = CreateMessageFont();
+    m_barFont = CreateBarFont();
 
     auto control = [&](const wchar_t* className, const wchar_t* text, DWORD style, int id, DWORD exStyle = 0)
     {
         HWND hwnd = CreateWindowExW(exStyle, className, text, WS_CHILD | style, 0, 0, 0, 0, m_hwnd,
                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, nullptr);
-        SendMessageW(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(m_findFont), FALSE);
+        SendMessageW(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(m_barFont), FALSE);
         return hwnd;
     };
 
@@ -352,8 +388,7 @@ void CodeWindow::CreateFindBar()
 
 void CodeWindow::ApplyFindBarTheme()
 {
-    for (const int id : { kIdFindEdit, kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext,
-                          kIdStatus, kIdClose, kIdGoToEdit, kIdGoToStatus, kIdGoToClose })
+    for (const int id : kBarControls)
     {
         Theme::ApplyToControl(GetDlgItem(m_hwnd, id));
     }
@@ -401,21 +436,25 @@ void CodeWindow::Layout()
     const int height = client.bottom;
     const UINT dpi = GetDpiForWindow(m_hwnd);
 
-    const int textHeight = BarTextHeight();
+    const int textHeight = TextHeight(m_findFont);
     m_statusHeight = m_statusBarVisible
                          ? std::min(height, textHeight + Scale(kStatusVerticalPadding, dpi) + 1)  // + top line
                          : 0;
 
+    // Touch mode: larger text (m_barFont), taller rows and square buttons as large targets for the finger.
     int top = 0;
-    const int pad = Scale(4, dpi);
-    const int rowHeight = textHeight + Scale(8, dpi);
+    const int barTextHeight = TextHeight(m_barFont);
+    const int pad = Scale(m_barTouch ? 6 : 4, dpi);
+    const int rowHeight = m_barTouch ? std::max(barTextHeight + Scale(12, dpi), Scale(kTouchBarRowHeight, dpi))
+                                     : barTextHeight + Scale(8, dpi);
     const int button = rowHeight;
-    const int gap = Scale(2, dpi);
+    const int gap = Scale(m_barTouch ? 4 : 2, dpi);
     if (m_findVisible)
     {
         // One row: search field, option toggles, previous/next, status, close.
         int x = pad;
-        const int editWidth = std::clamp(width / 3, Scale(160, dpi), Scale(360, dpi));
+        const int editWidth = m_barTouch ? std::clamp(width / 3, Scale(200, dpi), Scale(420, dpi))
+                                         : std::clamp(width / 3, Scale(160, dpi), Scale(360, dpi));
         MoveWindow(m_findEdit, x, pad, editWidth, rowHeight, TRUE);
         x += editWidth + gap * 2;
         for (const int id : kFindButtons)
@@ -436,7 +475,7 @@ void CodeWindow::Layout()
     {
         // Line number, status, close.
         const int y = top + pad;
-        const int editWidth = Scale(110, dpi);
+        const int editWidth = Scale(m_barTouch ? 140 : 110, dpi);
         MoveWindow(m_gotoEdit, pad, y, editWidth, rowHeight, TRUE);
         const int x = pad + editWidth + gap * 4;
         const int closeX = std::max(x, width - pad - button);
@@ -471,12 +510,12 @@ void CodeWindow::Layout()
     UpdateMiniMapView();
 }
 
-int CodeWindow::BarTextHeight() const
+int CodeWindow::TextHeight(HFONT font) const
 {
     TEXTMETRICW metrics{};
     if (HDC hdc = GetDC(m_hwnd))
     {
-        HGDIOBJ previous = SelectObject(hdc, m_findFont);
+        HGDIOBJ previous = SelectObject(hdc, font);
         GetTextMetricsW(hdc, &metrics);
         SelectObject(hdc, previous);
         ReleaseDC(m_hwnd, hdc);
@@ -2605,6 +2644,7 @@ void CodeWindow::ShowFind()
         m_findVisible = true;
         ShowFindControls(true);
         Layout();
+        SendMessageW(GetParent(m_hwnd), WM_CODE_FIND_CHANGED, TRUE, 0);
     }
 
     // A selected word (or short phrase) becomes the search text.
@@ -2630,6 +2670,7 @@ void CodeWindow::HideFind()
         m_findVisible = false;
         ShowFindControls(false);
         Layout();
+        SendMessageW(GetParent(m_hwnd), WM_CODE_FIND_CHANGED, FALSE, 0);
     }
 
     for (const Sci* sci : { &m_editor, &m_miniMap })
