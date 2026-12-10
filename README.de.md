@@ -28,8 +28,10 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   [Scintilla](https://www.scintilla.org)-Ansicht mit Zeilennummern, Falten,
   Minimap (Breite am Rand ziehbar), Klammer-Markierung, Hervorhebung des markierten Worts, Zoom,
   Statuszeile (Cursorposition bzw. Anfang und Ende der Markierung mit Anzahl
-  Zeichen und Zeilen, Tabulatorbreite, Sprache, Zoom wie „Zoom 120%“, ein Klick
-  darauf setzt ihn auf 100 % zurück; ein-/ausblendbar über
+  Zeichen und Zeilen, Tabulatorbreite, Sprache, Zoom wie „Zoom 120%“; ein Klick
+  auf die Sprache wählt eine andere, einer auf den Zoom bietet Vergrößern,
+  Verkleinern und 50/75/100/150/200 %, ein Doppelklick setzt ihn auf 100 %
+  zurück; ein-/ausblendbar über
   **View → Status bar**) und
   Suchleiste, auch mit regulären Ausdrücken; ihr Zeilenfilter (Alt+L) zeigt
   mit denselben Optionen nur noch die Zeilen mit Treffern. Die Tabulatorbreite (1–8,
