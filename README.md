@@ -339,7 +339,7 @@ installer. You run one EXE.
   are one button with a flyout. The docks (Left, Bottom, Right) are buttons
   of their own while there is room, else one **Panels** button with a
   flyout; what still does not fit goes into **More**. The splitters of the
-  docks are wider, with a grip in the middle, and follow the finger. Context menus open as flyouts with large rows.
+  docks are wider, with a grip in the middle, and follow the finger. The find and go-to-line bars get larger text, fields and buttons. Context menus open as flyouts with large rows.
   *Automatic* switches with the tablet posture of Windows, e.g. when the
   keyboard of a Surface is detached. Alt and F10 open the panel.
 - **Settings page** (**File → Settings**, Ctrl+,): all options in the style
