@@ -24,8 +24,12 @@
  *   (SetSymbols);
  * - a status bar below the text (SetStatusBar): the caret position, or where
  *   the selection starts and ends with the number of characters and lines it
- *   spans; on the right the tab width and the language. A click on the tab
- *   width offers the others (SetTabWidth);
+ *   spans; on the right the tab width, the language and the zoom ("Zoom 120%",
+ *   as in LogViewer). A click on the tab width offers the others
+ *   (SetTabWidth), one on the language the parent's language menu
+ *   (SetLanguageMenu, WM_CODE_LANGUAGE_MENU), one on the zoom a menu with
+ *   zoom in/out and fixed factors; a double click on the zoom resets it to
+ *   100 %;
  * - touch as in a browser (CodeTouch.cpp): a finger scrolls the text, with
  *   inertia; a tap sets the caret; holding the finger still selects the word
  *   under it, with two large grippers to adjust the selection and a bar above
@@ -87,6 +91,13 @@ constexpr UINT WM_CODE_SELECTION_MOVED = WM_APP + 27;
 /// CodeWindow::FindVisible); @c wParam is @c TRUE while it is open. The
 /// main window shows it on the Find button of its toolbar.
 constexpr UINT WM_CODE_FIND_CHANGED = WM_APP + 28;
+
+/// Sent to the parent when the user clicked the language in the status bar,
+/// if CodeWindow::SetLanguageMenu enabled it; @c lParam points to a @c POINT in
+/// screen coordinates, the top left corner of the field, where the menu's
+/// bottom left corner goes. The parent shows its language menu and sets the
+/// chosen language with SetContent as usual.
+constexpr UINT WM_CODE_LANGUAGE_MENU = WM_APP + 29;
 
 /**
  * @brief The code child window; one instance per window handle.
@@ -323,6 +334,9 @@ public:
     /// @brief Offers "XPath of element to filter" (IDM_XPATH_OF_ELEMENT) in the context menu.
     void SetXPathCommand(bool enabled) noexcept { m_xpathCommand = enabled; }
 
+    /// @brief A click on the language in the status bar sends WM_CODE_LANGUAGE_MENU; MainWindow does for its text.
+    void SetLanguageMenu(bool enabled) noexcept { m_languageMenu = enabled; }
+
     /// @brief Offers Translate with Claude (IDM_TRANSLATE) in the context menu; MainWindow does for its text.
     void SetTranslateCommand(bool enabled) noexcept { m_translateCommand = enabled; }
 
@@ -435,6 +449,8 @@ private:
     void SyncMiniMap();
     void OnContextMenu(POINT screen);
     void OnStatusBarClick(POINT client);
+    /// @brief Zoom in, out, and the factors 50 to 200 %, above the zoom field.
+    void ShowZoomMenu();
     void CreateFindBar();
     /// @brief Gives the existing search and go-to-line controls the current message font (larger in touch mode).
     void UpdateFindFont();
@@ -507,6 +523,8 @@ private:
     /// Timers of the code window for touch; 1 is the minimap's.
     static constexpr UINT_PTR kLongPressTimer = 2;
     static constexpr UINT_PTR kTouchTimer = 3;  ///< Inertia, or scrolling at the edge.
+    /// A click on the zoom field: its menu opens once no double click followed.
+    static constexpr UINT_PTR kZoomMenuTimer = 4;
 
     /// @brief Shows the grippers and the touch bar for the selection.
     void EnterTouchSelection();
@@ -665,6 +683,7 @@ private:
     bool  m_edited = false;        ///< See Edited.
     bool  m_loading = false;       ///< SetContent is replacing the text; not an edit.
     bool  m_xpathCommand = false;  ///< See SetXPathCommand.
+    bool  m_languageMenu = false;  ///< See SetLanguageMenu.
     bool  m_translateCommand = false;  ///< See SetTranslateCommand.
     unsigned m_contentVersion = 1; ///< See ContentVersion.
     std::pair<sptr_t, sptr_t> m_placedSelection{ -1, -1 };  ///< Anchor and caret as SelectLines or SetContent put them.
@@ -672,8 +691,12 @@ private:
     int          m_statusHeight = 0;   ///< Height of the status bar, set by Layout.
     std::wstring m_statusPosition;     ///< Left: caret or selection.
     std::wstring m_statusTabWidth;     ///< Right: "Tab size: 4".
-    std::wstring m_statusLanguage;     ///< Far right: the language's name.
+    std::wstring m_statusLanguage;     ///< Right of the tab width: the language's name.
+    std::wstring m_statusZoom;         ///< Far right: "Zoom 120%".
+    bool         m_statusZoomed = false;  ///< The zoom is not 100 %; drawn in the normal text colour.
     mutable RECT m_tabWidthField{};    ///< Where the tab width was painted; clicks there open its menu.
+    mutable RECT m_languageField{};    ///< Where the language was painted; see SetLanguageMenu.
+    mutable RECT m_zoomField{};        ///< Where the zoom was painted; a click opens its menu, a double click resets it.
 
     std::vector<Match> m_matches;  ///< All matches of the search, sorted.
     std::size_t m_current = static_cast<std::size_t>(-1);  ///< Selected match.

@@ -137,6 +137,7 @@ bool CodeWindow::Register(HINSTANCE instance)
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize        = sizeof(windowClass);
+    windowClass.style         = CS_DBLCLKS;  // a double click on the zoom resets it
     windowClass.lpfnWndProc   = WindowProc;
     windowClass.hInstance     = instance;
     windowClass.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
@@ -242,6 +243,7 @@ void CodeWindow::OnDestroy()
     KillTimer(m_hwnd, kMiniMapSyncTimer);
     KillTimer(m_hwnd, kLongPressTimer);
     KillTimer(m_hwnd, kTouchTimer);
+    KillTimer(m_hwnd, kZoomMenuTimer);
     std::erase(s_codeWindows, this);
     if (m_findTips != nullptr)
     {
@@ -817,6 +819,7 @@ void CodeWindow::UpdateFonts()
     UpdateFindFont();
     UpdateLineNumberWidth();
     ApplyFoldedLevels();  // the new lexer starts unfolded
+    UpdateStatusBar();    // the zoom in percent is relative to the font size
     Layout();
 }
 
@@ -2243,12 +2246,18 @@ void CodeWindow::UpdateStatusBar()
 
     std::wstring tabWidth = std::format(L"Tab size: {}", m_editor(SCI_GETTABWIDTH));
     std::wstring language = LanguageName(m_language);
+    // As LogViewer shows it; relative to the normal font size, see ZoomPercent.
+    std::wstring zoom = std::format(L"Zoom {}%", ZoomPercent());
+    const bool zoomed = Zoom() != 0;
 
-    if (position != m_statusPosition || tabWidth != m_statusTabWidth || language != m_statusLanguage)
+    if (position != m_statusPosition || tabWidth != m_statusTabWidth || language != m_statusLanguage ||
+        zoom != m_statusZoom || zoomed != m_statusZoomed)
     {
         m_statusPosition = std::move(position);
         m_statusTabWidth = std::move(tabWidth);
         m_statusLanguage = std::move(language);
+        m_statusZoom = std::move(zoom);
+        m_statusZoomed = zoomed;
         const RECT bar = StatusBarRect();
         InvalidateRect(m_hwnd, &bar, FALSE);
     }
@@ -2265,6 +2274,8 @@ RECT CodeWindow::StatusBarRect() const
 void CodeWindow::PaintStatusBar(HDC hdc) const
 {
     m_tabWidthField = RECT{};
+    m_languageField = RECT{};
+    m_zoomField = RECT{};
     const RECT bar = StatusBarRect();
     if (IsRectEmpty(&bar))
     {
@@ -2303,18 +2314,31 @@ void CodeWindow::PaintStatusBar(HDC hdc) const
     // what is left and is shortened with an ellipsis if need be.
     RECT text{ pad, 1, area.right - pad, area.bottom };
     const int separatorInset = Scale(4, dpi);
-    for (const std::wstring* field : { &m_statusLanguage, &m_statusTabWidth })
+    for (const std::wstring* field : { &m_statusZoom, &m_statusLanguage, &m_statusTabWidth })
     {
         SIZE size{};
         GetTextExtentPoint32W(memory, field->c_str(), static_cast<int>(field->size()), &size);
         RECT fieldRect = text;
         fieldRect.left = std::max(text.left, text.right - size.cx);
+        // The zoom dimmed at 100 %, as in LogViewer: there is nothing to reset.
+        const bool dimmed = field == &m_statusZoom && !m_statusZoomed;
+        SetTextColor(memory, dimmed ? colours.grayText : colours.faceText);
         DrawTextW(memory, field->c_str(), static_cast<int>(field->size()), &fieldRect, kFormat | DT_RIGHT);
+        SetTextColor(memory, colours.faceText);
+
+        // The whole height and the padding count as the field.
+        const RECT hit{ bar.left + fieldRect.left - pad, bar.top, bar.left + fieldRect.right + pad, bar.bottom };
         if (field == &m_statusTabWidth)
         {
-            // The whole height and the padding count as the field.
-            m_tabWidthField = RECT{ bar.left + fieldRect.left - pad, bar.top, bar.left + fieldRect.right + pad,
-                                    bar.bottom };
+            m_tabWidthField = hit;
+        }
+        else if (field == &m_statusLanguage)
+        {
+            m_languageField = hit;
+        }
+        else if (field == &m_statusZoom)
+        {
+            m_zoomField = hit;
         }
 
         const int separatorX = fieldRect.left - pad;
@@ -2385,6 +2409,7 @@ void CodeWindow::OnNotify(const SCNotification& notification)
 
     case SCN_ZOOM:
         UpdateLineNumberWidth();
+        UpdateStatusBar();  // the zoom field, also for Ctrl+wheel and pinch
         SendMessageW(GetParent(m_hwnd), WM_CODE_ZOOM_CHANGED, static_cast<WPARAM>(Zoom()), 0);
         break;
 
@@ -2483,6 +2508,23 @@ int CodeWindow::ZoomPercent() const
 
 void CodeWindow::OnStatusBarClick(POINT client)
 {
+    // The zoom: its menu, but only once it is clear that no double click
+    // (back to 100 %) follows; an open menu would swallow the second click.
+    if (PtInRect(&m_zoomField, client))
+    {
+        SetTimer(m_hwnd, kZoomMenuTimer, GetDoubleClickTime(), nullptr);
+        return;
+    }
+
+    // The language: the parent's menu, which knows the automatic choice.
+    if (m_languageMenu && PtInRect(&m_languageField, client))
+    {
+        POINT screen{ m_languageField.left, m_languageField.top };
+        ClientToScreen(m_hwnd, &screen);
+        SendMessageW(GetParent(m_hwnd), WM_CODE_LANGUAGE_MENU, 0, reinterpret_cast<LPARAM>(&screen));
+        return;
+    }
+
     if (!PtInRect(&m_tabWidthField, client))
     {
         return;
@@ -2515,6 +2557,60 @@ void CodeWindow::OnStatusBarClick(POINT client)
     {
         SetTabWidth(chosen);
         SendMessageW(GetParent(m_hwnd), WM_CODE_TAB_WIDTH_CHANGED, static_cast<WPARAM>(chosen), 0);
+    }
+}
+
+void CodeWindow::ShowZoomMenu()
+{
+    // The factors in points, as Scintilla zooms; the nearest one, so 75 % of
+    // a 9 point font is 78 %, which the status bar then shows.
+    static constexpr int kPercents[] = { 50, 75, 100, 150, 200 };
+    constexpr UINT kZoomIn = 1;
+    constexpr UINT kZoomOut = 2;
+    constexpr UINT kFactorBase = 100;  // + the percent
+    const int normal = std::max(PointSize(), 1);
+    auto pointsFor = [normal](int percent)
+    { return std::clamp((normal * (percent - 100) + (percent >= 100 ? 50 : -50)) / 100, kMinZoom, kMaxZoom); };
+
+    HMENU menu = CreatePopupMenu();
+    if (menu == nullptr)
+    {
+        return;
+    }
+    const int zoom = Zoom();
+    AppendMenuW(menu, MF_STRING | (zoom < kMaxZoom ? MF_ENABLED : MF_GRAYED), kZoomIn, L"Zoom &in\tCtrl++");
+    AppendMenuW(menu, MF_STRING | (zoom > kMinZoom ? MF_ENABLED : MF_GRAYED), kZoomOut, L"Zoom &out\tCtrl+-");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    for (const int percent : kPercents)
+    {
+        std::wstring text = std::format(L"&{}%", percent);
+        if (percent == 100)
+        {
+            text += L"\tCtrl+0";
+        }
+        AppendMenuW(menu, MF_STRING, kFactorBase + static_cast<UINT>(percent), text.c_str());
+        if (pointsFor(percent) == zoom)
+        {
+            CheckMenuRadioItem(menu, kFactorBase + kPercents[0], kFactorBase + kPercents[std::size(kPercents) - 1],
+                               kFactorBase + static_cast<UINT>(percent), MF_BYCOMMAND);
+        }
+    }
+
+    // Above the field, like the tab width's menu.
+    POINT screen{ m_zoomField.left, m_zoomField.top };
+    ClientToScreen(m_hwnd, &screen);
+    const UINT chosen = TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_BOTTOMALIGN |
+                                                        TPM_LEFTBUTTON,
+                                              screen.x, screen.y, m_hwnd);
+    DestroyMenu(menu);
+    // SCN_ZOOM updates the field and tells the parent, as for Ctrl+wheel.
+    if (chosen == kZoomIn || chosen == kZoomOut)
+    {
+        SetZoom(zoom + (chosen == kZoomIn ? 1 : -1));
+    }
+    else if (chosen > kFactorBase)
+    {
+        SetZoom(pointsFor(static_cast<int>(chosen - kFactorBase)));
     }
 }
 
@@ -3434,6 +3530,12 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             SyncMiniMap();
             return 0;
         }
+        if (wParam == kZoomMenuTimer)
+        {
+            KillTimer(m_hwnd, kZoomMenuTimer);
+            ShowZoomMenu();
+            return 0;
+        }
         if (wParam == kLongPressTimer)
         {
             OnLongPress();
@@ -3450,9 +3552,21 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         Focus();
         return 0;
 
+    case WM_LBUTTONDBLCLK:
     case WM_LBUTTONDOWN:
     {
         const POINT point{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+        // A double click on the zoom: back to 100 %, as Ctrl+0, instead of its menu.
+        // Elsewhere the second click counts as a single one, as before CS_DBLCLKS.
+        if (message == WM_LBUTTONDBLCLK && PtInRect(&m_zoomField, point))
+        {
+            KillTimer(m_hwnd, kZoomMenuTimer);
+            if (Zoom() != 0)
+            {
+                SetZoom(0);
+            }
+            return 0;
+        }
         if (OnSplitter(point))
         {
             BeginSplitterDrag(point);
@@ -3487,7 +3601,8 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_SETCURSOR:
-        // A hand over the tab width, which opens a menu; arrows to the sides
+        // A hand over the tab width, the language and the zoom, which open
+        // menus; arrows to the sides
         // over the border before the minimap.
         if (reinterpret_cast<HWND>(wParam) == m_hwnd && LOWORD(lParam) == HTCLIENT)
         {
@@ -3495,8 +3610,10 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             GetCursorPos(&point);
             ScreenToClient(m_hwnd, &point);
             const wchar_t* cursor = OnSplitter(point)                    ? IDC_SIZEWE
-                                    : PtInRect(&m_tabWidthField, point) ? IDC_HAND
-                                                                        : IDC_ARROW;
+                                    : PtInRect(&m_tabWidthField, point) || PtInRect(&m_zoomField, point) ||
+                                              (m_languageMenu && PtInRect(&m_languageField, point))
+                                        ? IDC_HAND
+                                        : IDC_ARROW;
             SetCursor(LoadCursorW(nullptr, cursor));
             return TRUE;
         }

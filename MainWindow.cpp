@@ -1404,6 +1404,7 @@ bool MainWindow::OnCreate()
         m_code->SetFoldedLevels(m_foldedLevels);
         m_code->SetZoom(m_zoom);
         m_code->SetXPathCommand(true);
+        m_code->SetLanguageMenu(true);
         m_code->SetTranslateCommand(true);
         m_content->SetCodeHosting(true);
     }
@@ -2004,6 +2005,34 @@ void MainWindow::ShowMenuPanel()
 
     const HWND hwnd = m_hwnd;
     const UINT command = TouchMenu::ShowPanel(m_menu, hwnd, options);
+    if (command != 0 && IsWindow(hwnd))
+    {
+        SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(command, 0), 0);
+    }
+}
+
+void MainWindow::ShowLanguageMenu(POINT screen)
+{
+    // A copy of the Language menu as the menu bar would show it now: the
+    // chosen language checked, "Automatic" naming the detected one.
+    HMENU languages = m_menu != nullptr ? TouchUi::FindSubMenuWith(m_menu, IDM_LANGUAGE_AUTO) : nullptr;
+    if (languages == nullptr)
+    {
+        return;
+    }
+    SendMessageW(m_hwnd, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(m_menu), 0);
+    HMENU menu = CreatePopupMenu();
+    if (menu == nullptr)
+    {
+        return;
+    }
+    AppendMenuCopy(menu, languages);
+
+    const HWND hwnd = m_hwnd;
+    const UINT command = TouchMenu::TrackPopup(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_BOTTOMALIGN |
+                                                         TPM_LEFTBUTTON,
+                                               screen.x, screen.y, hwnd);
+    DestroyMenu(menu);
     if (command != 0 && IsWindow(hwnd))
     {
         SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(command, 0), 0);
@@ -5418,6 +5447,14 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_CODE_TAB_WIDTH_CHANGED:
         // Chosen in the status bar; the CodeWindow has it already.
         SetTabWidth(static_cast<int>(wParam));
+        return 0;
+
+    case WM_CODE_LANGUAGE_MENU:
+        // The language clicked in the status bar.
+        if (lParam != 0)
+        {
+            ShowLanguageMenu(*reinterpret_cast<const POINT*>(lParam));
+        }
         return 0;
 
     case WM_WEB_PREVIEW_CHANGED:

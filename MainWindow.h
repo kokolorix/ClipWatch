@@ -303,6 +303,10 @@ private:
     /// @brief Fold, Panels and More of the touch toolbar: shows their flyout and carries out what is chosen.
     void ShowToolbarFlyout(int command);
 
+    /// @brief The Language menu above the language in the code view's status bar (WM_CODE_LANGUAGE_MENU).
+    /// @param screen Where the menu's bottom left corner goes, in screen coordinates.
+    void ShowLanguageMenu(POINT screen);
+
     /**
      * @brief Help > Claude usage and costs: the cost page of the Claude Console in a new window's web view.
      *
