@@ -181,6 +181,11 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
     und Symbol.
   - Ordner zeigen, wie viele Dateien und Unterordner sie enthalten und wie
     groß diese zusammen sind.
+  - Junctions, symbolische Links (auf Dateien und Ordner), Volume-Mountpoints
+    und App-Ausführungsaliase zeigen Link-Typ und Ziel, direkt aus dem Link
+    gelesen, ohne ihm zu folgen.
+  - Die Shell-Eigenschaften stehen direkt unter der Haupttabelle; der Inhalt
+    (Ordnerbaum, Archivbaum, PDF-Seiten, Hexdump) folgt darunter.
 - **Zwischenablage in Datei speichern** (Ctrl+S) und **Ordner der kopierten
   Dateien öffnen** (Ctrl+E).
 

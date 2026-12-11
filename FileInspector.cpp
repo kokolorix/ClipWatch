@@ -17,6 +17,7 @@
 #include <shlwapi.h>
 #include <propsys.h>
 #include <propvarutil.h>
+#include <winioctl.h>  // FSCTL_GET_REPARSE_POINT
 #include <winver.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -1073,10 +1074,230 @@ namespace
     }
 
     // ------------------------------------------------------------------
+    // Links (reparse points)
+    // ------------------------------------------------------------------
+
+    /// @brief Reads an unsigned value of type @p T at @p offset; 0 when out of range.
+    template <typename T>
+    T ReadAt(const Bytes& bytes, std::size_t offset)
+    {
+        T value{};
+        if (offset + sizeof(T) <= bytes.size())
+        {
+            std::memcpy(&value, bytes.data() + offset, sizeof(T));
+        }
+        return value;
+    }
+
+    /// @brief A UTF-16 name from a reparse buffer, @p offset and @p length in bytes.
+    std::wstring ReadName(const Bytes& bytes, std::size_t offset, std::size_t length)
+    {
+        if (offset + length > bytes.size())
+        {
+            return {};
+        }
+        std::wstring name(length / sizeof(wchar_t), L'\0');
+        std::memcpy(name.data(), bytes.data() + offset, name.size() * sizeof(wchar_t));
+        while (!name.empty() && name.back() == L'\0')
+        {
+            name.pop_back();
+        }
+        return name;
+    }
+
+    /// @brief An NT path ("\??\C:\x", "\??\UNC\server\share") as a Win32 path.
+    std::wstring FromNtPath(std::wstring path)
+    {
+        if (path.starts_with(L"\\??\\UNC\\"))
+        {
+            return L"\\\\" + path.substr(8);
+        }
+        if (path.starts_with(L"\\??\\") || path.starts_with(L"\\\\?\\"))
+        {
+            return path.substr(4);
+        }
+        return path;
+    }
+
+    /// @brief The drive letters and folders a volume ("Volume{GUID}\") is mounted at.
+    std::wstring VolumeMountPaths(const std::wstring& volume)
+    {
+        const std::wstring name = L"\\\\?\\" + volume + (volume.ends_with(L'\\') ? L"" : L"\\");
+        std::vector<wchar_t> buffer(1024);
+        DWORD length = 0;
+        if (!GetVolumePathNamesForVolumeNameW(name.c_str(), buffer.data(), static_cast<DWORD>(buffer.size()),
+                                              &length))
+        {
+            return {};
+        }
+        std::wstring paths;
+        for (const wchar_t* path = buffer.data(); *path != L'\0'; path += wcslen(path) + 1)
+        {
+            if (!paths.empty())
+            {
+                paths += L", ";
+            }
+            paths += path;
+        }
+        return paths;
+    }
+
+    /**
+     * @brief Link type and target of a junction, symbolic link, volume mount
+     *        point or app execution alias; the kind of other reparse points.
+     *
+     * The reparse data is read with FSCTL_GET_REPARSE_POINT on the link
+     * itself (FILE_FLAG_OPEN_REPARSE_POINT), so the link is not followed and
+     * a missing target or an offline share costs no time. The shell
+     * properties do not carry any of this.
+     */
+    void AddLinkDetails(const fs::path& path, DWORD attributes, Properties& properties)
+    {
+        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
+        {
+            return;
+        }
+
+        const HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                          OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                                          nullptr);
+        if (handle == INVALID_HANDLE_VALUE)
+        {
+            Add(properties, L"Link type", L"Reparse point (" + ErrorText(GetLastError()) + L")");
+            return;
+        }
+        const UniqueHandle link(handle);
+
+        Bytes buffer(MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
+        DWORD returned = 0;
+        if (!DeviceIoControl(link.get(), FSCTL_GET_REPARSE_POINT, nullptr, 0, buffer.data(),
+                             static_cast<DWORD>(buffer.size()), &returned, nullptr))
+        {
+            Add(properties, L"Link type", L"Reparse point (" + ErrorText(GetLastError()) + L")");
+            return;
+        }
+        buffer.resize(returned);
+
+        // REPARSE_DATA_BUFFER (ntifs.h): tag, data length, reserved, then the
+        // tag specific data from offset 8.
+        constexpr std::size_t kData = 8;
+        const DWORD tag = ReadAt<DWORD>(buffer, 0);
+        const bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+
+        // Substitute and print name as in the mount point and symlink layouts.
+        auto names = [&](std::size_t pathBuffer)
+        {
+            const std::wstring substitute = ReadName(buffer, pathBuffer + ReadAt<USHORT>(buffer, kData),
+                                                     ReadAt<USHORT>(buffer, kData + 2));
+            const std::wstring print = ReadName(buffer, pathBuffer + ReadAt<USHORT>(buffer, kData + 4),
+                                                ReadAt<USHORT>(buffer, kData + 6));
+            return std::pair{substitute, print};
+        };
+
+        switch (tag)
+        {
+        case IO_REPARSE_TAG_MOUNT_POINT:
+        {
+            const auto [substitute, print] = names(kData + 8);
+            const std::wstring target = FromNtPath(substitute);
+            if (target.starts_with(L"Volume{"))
+            {
+                Add(properties, L"Link type", L"Volume mount point");
+                Add(properties, L"Link target", L"\\\\?\\" + target);
+                Add(properties, L"Volume mounted at", VolumeMountPaths(target));
+            }
+            else
+            {
+                Add(properties, L"Link type", L"Junction");
+                Add(properties, L"Link target", print.empty() ? target : print);
+            }
+            break;
+        }
+        case IO_REPARSE_TAG_SYMLINK:
+        {
+            constexpr ULONG kSymlinkRelative = 0x00000001;  // SYMLINK_FLAG_RELATIVE
+            const auto [substitute, print] = names(kData + 12);
+            const bool relative = (ReadAt<ULONG>(buffer, kData + 8) & kSymlinkRelative) != 0;
+            const std::wstring target = print.empty() ? FromNtPath(substitute) : print;
+            Add(properties, L"Link type", directory ? L"Symbolic link (folder)" : L"Symbolic link (file)");
+            Add(properties, L"Link target", target);
+            if (relative)
+            {
+                Add(properties, L"Resolves to", (path.parent_path() / target).lexically_normal().wstring());
+            }
+            break;
+        }
+        case IO_REPARSE_TAG_APPEXECLINK:
+        {
+            // Version, then package id, app user model id and target path,
+            // each null terminated.
+            Add(properties, L"Link type", L"App execution alias");
+            std::size_t offset = kData + 4;
+            std::wstring fields[3];
+            for (std::wstring& field : fields)
+            {
+                while (offset + sizeof(wchar_t) <= buffer.size())
+                {
+                    const wchar_t c = ReadAt<wchar_t>(buffer, offset);
+                    offset += sizeof(wchar_t);
+                    if (c == L'\0')
+                    {
+                        break;
+                    }
+                    field += c;
+                }
+            }
+            Add(properties, L"Link target", fields[2]);
+            Add(properties, L"Package", fields[0]);
+            Add(properties, L"App ID", fields[1]);
+            break;
+        }
+        case IO_REPARSE_TAG_LX_SYMLINK:
+        {
+            // Version, then the UTF-8 target without terminator.
+            Add(properties, L"Link type", L"WSL symbolic link");
+            if (buffer.size() > kData + 4)
+            {
+                const auto* text = reinterpret_cast<const char*>(buffer.data() + kData + 4);
+                const int length = static_cast<int>(buffer.size() - kData - 4);
+                std::wstring target(MultiByteToWideChar(CP_UTF8, 0, text, length, nullptr, 0), L'\0');
+                MultiByteToWideChar(CP_UTF8, 0, text, length, target.data(), static_cast<int>(target.size()));
+                Add(properties, L"Link target", target);
+            }
+            break;
+        }
+        default:
+        {
+            std::wstring kind;
+            if ((tag & 0xFFFF0FFF) == IO_REPARSE_TAG_CLOUD)
+            {
+                kind = L"cloud file placeholder";
+            }
+            else if (tag == IO_REPARSE_TAG_DEDUP)
+            {
+                kind = L"deduplicated file";
+            }
+            else if (tag == IO_REPARSE_TAG_WOF)
+            {
+                kind = L"compressed by Windows (WOF)";
+            }
+            else if (tag == IO_REPARSE_TAG_AF_UNIX)
+            {
+                kind = L"Unix domain socket";
+            }
+            Add(properties, L"Link type", kind.empty() ? std::format(L"Reparse point (tag 0x{:08X})", tag)
+                                                       : std::format(L"Reparse point, {}", kind));
+            break;
+        }
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Shell and version information
     // ------------------------------------------------------------------
 
-    /// @brief Explorer's type name, associated program and MIME type.
+    /// @brief Explorer's type name, link type and target, associated program and MIME type.
     void AddShellType(const fs::path& path, DWORD attributes, Properties& properties)
     {
         SHFILEINFOW info{};
@@ -1084,6 +1305,7 @@ namespace
         {
             Add(properties, L"Type", info.szTypeName);
         }
+        AddLinkDetails(path, attributes, properties);
 
         const std::wstring extension = path.extension().wstring();
         if (extension.empty() || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
@@ -1437,7 +1659,7 @@ namespace
         }
     }
 
-    /// @brief Size on disk, link target and hard link count of a file.
+    /// @brief Size on disk and hard link count of a file.
     void AddStorageDetails(const fs::path& path, HANDLE file, DWORD attributes, Properties& properties)
     {
         if ((attributes & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE)) != 0)
@@ -1447,16 +1669,6 @@ namespace
             if (low != INVALID_FILE_SIZE || GetLastError() == NO_ERROR)
             {
                 Add(properties, L"Size on disk", FormatSize((static_cast<std::uint64_t>(high) << 32) | low));
-            }
-        }
-
-        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-        {
-            std::error_code error;
-            const fs::path target = fs::read_symlink(path, error);
-            if (!error)
-            {
-                Add(properties, L"Link target", target.wstring());
             }
         }
 
@@ -2064,6 +2276,14 @@ namespace
         AddBasics(data, true, properties);
         blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
 
+        // The shell properties above the contents: a large tree pushes
+        // anything below it out of sight.
+        if (Properties shell = ShellProperties(path, stop); !shell.empty())
+        {
+            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Shell properties"));
+            blocks.push_back(ContentBlock::MakeProperties(std::move(shell)));
+        }
+
         if (scan.rootError == NO_ERROR)
         {
             if (root.files.empty() && root.folders.empty())
@@ -2087,12 +2307,6 @@ namespace
                 blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, summary));
                 blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Monospace, RenderTree(root)));
             }
-        }
-
-        if (Properties shell = ShellProperties(path, stop); !shell.empty())
-        {
-            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Shell properties"));
-            blocks.push_back(ContentBlock::MakeProperties(std::move(shell)));
         }
     }
 
@@ -2139,6 +2353,33 @@ namespace
         {
             DescribeDirectory(path, data, stop, blocks);
             return;
+        }
+
+        // A symbolic link to a file reports size 0; the content is the target's.
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && data.nFileSizeHigh == 0 &&
+            data.nFileSizeLow == 0)
+        {
+            const HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                              OPEN_EXISTING, 0, nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
+            {
+                const DWORD error = GetLastError();
+                Properties properties;
+                AddShellType(path, data.dwFileAttributes, properties);
+                AddBasics(data, true, properties);
+                blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+                blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note,
+                                                        L"The link target cannot be opened: " + ErrorText(error)));
+                return;
+            }
+            const UniqueHandle target(handle);
+            LARGE_INTEGER targetSize{};
+            if (GetFileSizeEx(target.get(), &targetSize))
+            {
+                data.nFileSizeLow = targetSize.LowPart;
+                data.nFileSizeHigh = static_cast<DWORD>(targetSize.HighPart);
+            }
         }
 
         const std::uint64_t size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
@@ -2325,6 +2566,10 @@ namespace
         }
 
         blocks.push_back(ContentBlock::MakeProperties(std::move(properties)));
+        // The shell properties go here, right below the table and above the
+        // contents (pages, archive tree, hex dump). They are read once the
+        // file is closed, see below.
+        const std::size_t shellAt = blocks.size();
         blocks.insert(blocks.end(), std::make_move_iterator(pdf.blocks.begin()),
                       std::make_move_iterator(pdf.blocks.end()));
 
@@ -2338,8 +2583,10 @@ namespace
 
         if (Properties shell = ShellProperties(path, stop); !shell.empty())
         {
-            blocks.push_back(ContentBlock::MakeText(ContentBlock::Style::Note, L"Shell properties"));
-            blocks.push_back(ContentBlock::MakeProperties(std::move(shell)));
+            ContentBlock section[] = {ContentBlock::MakeText(ContentBlock::Style::Note, L"Shell properties"),
+                                      ContentBlock::MakeProperties(std::move(shell))};
+            blocks.insert(blocks.begin() + static_cast<std::ptrdiff_t>(shellAt),
+                          std::make_move_iterator(std::begin(section)), std::make_move_iterator(std::end(section)));
         }
 
         if (!head.empty())
