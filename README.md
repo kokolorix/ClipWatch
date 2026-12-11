@@ -160,7 +160,8 @@ installer. You run one EXE.
   - Other files show their type, associated program, MIME type, version
     resource and shell properties. The format is recognized by its signature
     (PE, ELF, ZIP-based formats, WAV, MP4/HEIF…), and the first bytes are shown
-    as a hex dump.
+    as a hex dump. Shortcuts (`.lnk`) also show their target, arguments, start
+    folder, comment, shortcut key, window mode and icon.
   - Folders show how many files and subfolders they contain and their total
     size.
 - **Save clipboard to file** (Ctrl+S) and **Open folder of clipboard files**

@@ -31,8 +31,10 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   - **Andere Dateien**: Pfad, Explorer-Typ, zugeordnetes Programm,
     MIME-Typ, Zeitstempel, Attribute, das an der Signatur erkannte Format
     (mit Details zu PE/EXE/DLL, ELF, ZIP-basierten Formaten, WAV, MP4/HEIF),
-    Versionsressource, alle sichtbaren Shell-Eigenschaften und ein Hexdump
-    der ersten 256 Bytes.
+    Versionsressource, bei Verknüpfungen (`.lnk`) die Angaben aus
+    `IShellLinkW` (Ziel, Argumente, Arbeitsverzeichnis, Kommentar,
+    Tastenkombination, Fenstermodus, Symbol, „Als Administrator ausführen“),
+    alle sichtbaren Shell-Eigenschaften und ein Hexdump der ersten 256 Bytes.
   - **Ordner**: Anzahl Dateien und Unterordner, Größe der enthaltenen Dateien.
 - Zeigt alles untereinander im Client-Bereich des Hauptfensters an; Bilder
   werden auf die Fensterbreite verkleinert, nie vergrößert.

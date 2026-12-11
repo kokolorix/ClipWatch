@@ -176,7 +176,9 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   - Andere Dateien zeigen Typ, zugeordnetes Programm, MIME-Typ,
     Versionsressource und Shell-Eigenschaften. Das Format wird an der Signatur
     erkannt (PE, ELF, ZIP-basierte Formate, WAV, MP4/HEIF …), dazu kommt ein
-    Hexdump der ersten Bytes.
+    Hexdump der ersten Bytes. Verknüpfungen (`.lnk`) zeigen zusätzlich Ziel,
+    Argumente, Arbeitsverzeichnis, Kommentar, Tastenkombination, Fenstermodus
+    und Symbol.
   - Ordner zeigen, wie viele Dateien und Unterordner sie enthalten und wie
     groß diese zusammen sind.
 - **Zwischenablage in Datei speichern** (Ctrl+S) und **Ordner der kopierten

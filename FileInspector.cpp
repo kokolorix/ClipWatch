@@ -11,6 +11,7 @@
 #include "RtfPreview.h"
 #include "SvgPreview.h"
 #include "SyntaxHighlighter.h"
+#include <commctrl.h>   // HOTKEYF_*
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -1195,6 +1196,130 @@ namespace
         }
     }
 
+    /// @brief "Ctrl+Alt+K" for the hotkey word of a shell link (virtual key low, HOTKEYF_* high).
+    std::wstring FormatHotkey(WORD hotkey)
+    {
+        const UINT key = LOBYTE(hotkey);
+        const BYTE modifiers = HIBYTE(hotkey);
+        if (key == 0)
+        {
+            return {};
+        }
+
+        std::wstring text;
+        if ((modifiers & HOTKEYF_CONTROL) != 0) text += L"Ctrl+";
+        if ((modifiers & HOTKEYF_ALT) != 0)     text += L"Alt+";
+        if ((modifiers & HOTKEYF_SHIFT) != 0)   text += L"Shift+";
+
+        LONG scanCode = static_cast<LONG>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC)) << 16;
+        if ((modifiers & HOTKEYF_EXT) != 0)
+        {
+            scanCode |= 1L << 24;
+        }
+        wchar_t name[64]{};
+        if (scanCode != 0 && GetKeyNameTextW(scanCode, name, ARRAYSIZE(name)) > 0)
+        {
+            text += name;
+        }
+        else
+        {
+            text += std::format(L"VK 0x{:02X}", key);
+        }
+        return text;
+    }
+
+    /// @brief The "Run" setting of a shell link.
+    std::wstring ShowCommandName(int showCommand)
+    {
+        switch (showCommand)
+        {
+        case SW_SHOWNORMAL:      return L"Normal window";
+        case SW_SHOWMINNOACTIVE:
+        case SW_SHOWMINIMIZED:
+        case SW_MINIMIZE:        return L"Minimized";
+        case SW_SHOWMAXIMIZED:   return L"Maximized";
+        default:                 return std::format(L"Show command {}", showCommand);
+        }
+    }
+
+    /**
+     * @brief What a Windows shortcut (.lnk) holds: target, arguments, start
+     *        folder, comment, hotkey, window mode and icon.
+     *
+     * The shell properties only carry the target, so the link is loaded
+     * through IShellLinkW. It is not resolved, so a missing target or an
+     * offline share costs no time.
+     */
+    void AddShortcutDetails(const fs::path& path, Properties& properties)
+    {
+        ComPtr<IShellLinkW> link;
+        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))))
+        {
+            return;
+        }
+        ComPtr<IPersistFile> file;
+        if (FAILED(link.As(&file)) || FAILED(file->Load(path.c_str(), STGM_READ)))
+        {
+            return;
+        }
+
+        // Arguments may be far longer than MAX_PATH (up to the command line limit).
+        std::vector<wchar_t> buffer(32768);
+        auto text = [&](auto get) -> std::wstring
+        {
+            buffer[0] = L'\0';
+            return get(buffer.data(), static_cast<int>(buffer.size())) == S_OK ? std::wstring(buffer.data())
+                                                                               : std::wstring();
+        };
+
+        std::wstring target = text([&](wchar_t* out, int size) { return link->GetPath(out, size, nullptr, SLGP_RAWPATH); });
+        if (target.empty())
+        {
+            // Links to shell items without a file path (control panel, libraries, ...).
+            PIDLIST_ABSOLUTE idList = nullptr;
+            if (link->GetIDList(&idList) == S_OK && idList != nullptr)
+            {
+                PWSTR name = nullptr;
+                if (SUCCEEDED(SHGetNameFromIDList(idList, SIGDN_DESKTOPABSOLUTEEDITING, &name)) && name != nullptr)
+                {
+                    target = name;
+                }
+                CoTaskMemFree(name);
+                CoTaskMemFree(idList);
+            }
+        }
+        Add(properties, L"Shortcut target", target);
+        Add(properties, L"Arguments", text([&](wchar_t* out, int size) { return link->GetArguments(out, size); }));
+        Add(properties, L"Start in", text([&](wchar_t* out, int size) { return link->GetWorkingDirectory(out, size); }));
+        Add(properties, L"Comment", text([&](wchar_t* out, int size) { return link->GetDescription(out, size); }));
+
+        WORD hotkey = 0;
+        if (SUCCEEDED(link->GetHotkey(&hotkey)))
+        {
+            Add(properties, L"Shortcut key", FormatHotkey(hotkey));
+        }
+
+        int showCommand = SW_SHOWNORMAL;
+        if (SUCCEEDED(link->GetShowCmd(&showCommand)))
+        {
+            Add(properties, L"Run", ShowCommandName(showCommand));
+        }
+
+        int iconIndex = 0;
+        const std::wstring icon = text([&](wchar_t* out, int size) { return link->GetIconLocation(out, size, &iconIndex); });
+        if (!icon.empty())
+        {
+            Add(properties, L"Icon", std::format(L"{},{}", icon, iconIndex));
+        }
+
+        ComPtr<IShellLinkDataList> data;
+        DWORD flags = 0;
+        if (SUCCEEDED(link.As(&data)) && SUCCEEDED(data->GetFlags(&flags)) && (flags & SLDF_RUNAS_USER) != 0)
+        {
+            Add(properties, L"Run as administrator", L"Yes");
+        }
+    }
+
     /**
      * @brief All viewable properties the shell knows for a file.
      *
@@ -2179,6 +2304,10 @@ namespace
         if (Matches(head, 0, "MZ"sv))
         {
             AddVersionInfo(path, properties);
+        }
+        if (Matches(head, 0, "L\x00\x00\x00\x01\x14\x02\x00"sv))
+        {
+            AddShortcutDetails(path, properties);
         }
         if (readError != NO_ERROR)
         {
