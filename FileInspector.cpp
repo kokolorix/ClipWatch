@@ -1142,6 +1142,15 @@ namespace
         return paths;
     }
 
+    // Reparse tags not every SDK's user mode headers declare (some live only
+    // in ntifs.h), so they are spelled out here.
+    constexpr DWORD kTagAppExecLink = 0x8000001B;  ///< IO_REPARSE_TAG_APPEXECLINK
+    constexpr DWORD kTagLxSymlink = 0xA000001D;    ///< IO_REPARSE_TAG_LX_SYMLINK
+    constexpr DWORD kTagAfUnix = 0x80000023;       ///< IO_REPARSE_TAG_AF_UNIX
+    constexpr DWORD kTagCloud = 0x9000001A;        ///< IO_REPARSE_TAG_CLOUD (with mask 0xFFFF0FFF)
+    constexpr DWORD kTagDedup = 0x80000013;        ///< IO_REPARSE_TAG_DEDUP
+    constexpr DWORD kTagWof = 0x80000017;          ///< IO_REPARSE_TAG_WOF
+
     /**
      * @brief Link type and target of a junction, symbolic link, volume mount
      *        point or app execution alias; the kind of other reparse points.
@@ -1228,7 +1237,7 @@ namespace
             }
             break;
         }
-        case IO_REPARSE_TAG_APPEXECLINK:
+        case kTagAppExecLink:
         {
             // Version, then package id, app user model id and target path,
             // each null terminated.
@@ -1253,7 +1262,7 @@ namespace
             Add(properties, L"App ID", fields[1]);
             break;
         }
-        case IO_REPARSE_TAG_LX_SYMLINK:
+        case kTagLxSymlink:
         {
             // Version, then the UTF-8 target without terminator.
             Add(properties, L"Link type", L"WSL symbolic link");
@@ -1270,19 +1279,19 @@ namespace
         default:
         {
             std::wstring kind;
-            if ((tag & 0xFFFF0FFF) == IO_REPARSE_TAG_CLOUD)
+            if ((tag & 0xFFFF0FFF) == kTagCloud)
             {
                 kind = L"cloud file placeholder";
             }
-            else if (tag == IO_REPARSE_TAG_DEDUP)
+            else if (tag == kTagDedup)
             {
                 kind = L"deduplicated file";
             }
-            else if (tag == IO_REPARSE_TAG_WOF)
+            else if (tag == kTagWof)
             {
                 kind = L"compressed by Windows (WOF)";
             }
-            else if (tag == IO_REPARSE_TAG_AF_UNIX)
+            else if (tag == kTagAfUnix)
             {
                 kind = L"Unix domain socket";
             }
