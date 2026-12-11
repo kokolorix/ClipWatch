@@ -164,6 +164,11 @@ installer. You run one EXE.
     folder, comment, shortcut key, window mode and icon.
   - Folders show how many files and subfolders they contain and their total
     size.
+  - Junctions, symbolic links (to files and folders), volume mount points and
+    app execution aliases show their link type and target, read from the link
+    itself without following it.
+  - The shell properties come right below the main table; the contents (folder
+    tree, archive tree, PDF pages, hex dump) follow below them.
 - **Save clipboard to file** (Ctrl+S) and **Open folder of clipboard files**
   (Ctrl+E).
 

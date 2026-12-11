@@ -36,6 +36,14 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
     Tastenkombination, Fenstermodus, Symbol, „Als Administrator ausführen“),
     alle sichtbaren Shell-Eigenschaften und ein Hexdump der ersten 256 Bytes.
   - **Ordner**: Anzahl Dateien und Unterordner, Größe der enthaltenen Dateien.
+  - **Links** (Junction, symbolischer Link, Volume-Mountpoint,
+    App-Ausführungsalias): Link-Typ und Ziel aus `FSCTL_GET_REPARSE_POINT`
+    auf den Link selbst (`FILE_FLAG_OPEN_REPARSE_POINT`), ohne ihm zu folgen
+    (`AddLinkDetails`). Ein symbolischer Link auf eine Datei zeigt den Inhalt
+    des Ziels; ist das Ziel nicht erreichbar, steht der Fehler da.
+  - Die Shell-Eigenschaften stehen direkt unter der Haupttabelle, der Inhalt
+    (Ordnerbaum, ZIP-Baum, PDF-Seiten, Hexdump) darunter, damit ein großer
+    Ordnerbaum sie nicht aus dem Blick schiebt.
 - Zeigt alles untereinander im Client-Bereich des Hauptfensters an; Bilder
   werden auf die Fensterbreite verkleinert, nie vergrößert.
 
