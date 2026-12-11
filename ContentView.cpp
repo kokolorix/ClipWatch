@@ -398,6 +398,15 @@ void ContentView::ApplyLanguage(std::size_t block)
         }
     }
 
+    if (m_formatting && language == Language::None)
+    {
+        // One long line of delimited items, e.g. a PATH: one item per line.
+        if (std::optional<std::wstring> formatted = FormatDelimitedLine(content.text))
+        {
+            m_texts[block] = std::move(*formatted);
+        }
+    }
+
     // Code reads better in a fixed pitch font, and the italic variant of
     // Consolas has the same advances, so the measured positions still hold.
     content.style = language != Language::None ? ContentBlock::Style::Monospace : content.plainStyle;

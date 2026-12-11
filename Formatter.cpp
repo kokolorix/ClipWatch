@@ -1,10 +1,12 @@
 /**
  * @file Formatter.cpp
- * @brief Implementation of the JSON/XML formatters and the CSV parser.
+ * @brief Implementation of the JSON/XML formatters, the delimited line
+ *        splitter and the CSV parser.
  */
 
 #include "pch.h"
 #include "Formatter.h"
+#include <algorithm>
 #include <cwctype>
 
 namespace
@@ -504,6 +506,124 @@ std::optional<std::wstring> FormatXml(std::wstring_view t)
             line(node.raw);
             break;
         }
+    }
+    return out;
+}
+
+namespace
+{
+    /// @brief Splits @p line at @p delimiter, outside double quotes.
+    std::vector<std::wstring_view> SplitOutsideQuotes(std::wstring_view line, wchar_t delimiter)
+    {
+        std::vector<std::wstring_view> items;
+        bool quoted = false;
+        std::size_t start = 0;
+        for (std::size_t i = 0; i < line.size(); ++i)
+        {
+            if (line[i] == L'"')
+            {
+                quoted = !quoted;
+            }
+            else if (line[i] == delimiter && !quoted)
+            {
+                items.push_back(line.substr(start, i + 1 - start));  // with its delimiter
+                start = i + 1;
+            }
+        }
+        items.push_back(line.substr(start));
+        return items;
+    }
+
+    /// @brief Number of items that are not empty once trimmed of blanks and
+    ///        the delimiter itself.
+    std::size_t CountItems(const std::vector<std::wstring_view>& items, wchar_t delimiter)
+    {
+        std::size_t count = 0;
+        for (std::wstring_view item : items)
+        {
+            if (!item.empty() && item.back() == delimiter)
+            {
+                item.remove_suffix(1);
+            }
+            count += Trim(item).empty() ? 0 : 1;
+        }
+        return count;
+    }
+
+    /// @brief @c true if comma separated items look like a list, not prose:
+    ///        short items of a few words, no sentences.
+    bool LooksLikeCommaList(std::wstring_view line, const std::vector<std::wstring_view>& items)
+    {
+        if (line.find(L". ") != std::wstring_view::npos || line.find(L"? ") != std::wstring_view::npos ||
+            line.find(L"! ") != std::wstring_view::npos)
+        {
+            return false;
+        }
+        for (const std::wstring_view item : items)
+        {
+            const std::wstring_view trimmed = Trim(item);
+            if (trimmed.size() > 80 || std::count(trimmed.begin(), trimmed.end(), L' ') > 3)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+std::optional<std::wstring> FormatDelimitedLine(std::wstring_view text)
+{
+    if (!text.empty() && text.front() == L'\xFEFF')
+    {
+        text.remove_prefix(1);
+    }
+    const std::wstring_view line = Trim(text);
+    if (line.empty() || line.find_first_of(L"\r\n") != std::wstring_view::npos)
+    {
+        return std::nullopt;
+    }
+
+    constexpr std::size_t kMinItems = 3;
+    wchar_t best = 0;
+    std::vector<std::wstring_view> bestItems;
+    std::size_t bestCount = 0;
+    for (const wchar_t delimiter : { L';', L'|', L',' })
+    {
+        std::vector<std::wstring_view> items = SplitOutsideQuotes(line, delimiter);
+        const std::size_t count = CountItems(items, delimiter);
+        if (count < kMinItems || count <= bestCount)
+        {
+            continue;
+        }
+        if (delimiter == L',' && !LooksLikeCommaList(line, items))
+        {
+            continue;
+        }
+        best = delimiter;
+        bestItems = std::move(items);
+        bestCount = count;
+    }
+    if (best == 0)
+    {
+        return std::nullopt;
+    }
+
+    std::wstring out;
+    out.reserve(line.size() + bestItems.size() * 2);
+    for (std::size_t i = 0; i < bestItems.size(); ++i)
+    {
+        // Blanks after the previous delimiter go; an empty item (";;") stays
+        // as a line of its own, the one after the last delimiter does not.
+        const std::wstring_view trimmed = Trim(bestItems[i]);
+        if (trimmed.empty() && i + 1 == bestItems.size())
+        {
+            break;
+        }
+        if (!out.empty())
+        {
+            out += kNewLine;
+        }
+        out += trimmed;
     }
     return out;
 }

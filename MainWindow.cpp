@@ -1079,7 +1079,7 @@ namespace
         case IDM_MONITOR:    return L"Follow clipboard changes (Ctrl+M)";
         case IDM_NEW_WINDOW: return L"Open another window (Ctrl+N)";
         case IDM_COPY:       return L"Copy the selection and show it in a new window (Ctrl+C)";
-        case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, Base64 and rich text as pages or image (Ctrl+Shift+F)";
+        case IDM_FORMAT:     return L"Indent JSON and XML, show CSV as a table, split a delimited line (e.g. PATH) into lines, Base64 and rich text as pages or image (Ctrl+Shift+F)";
         case IDM_WORD_WRAP:  return L"Wrap long lines at the window width (Alt+Z)";
         case IDM_FIND:       return L"Find in the text (Ctrl+F)";
         case IDM_XPATH_FILTER: return L"XPath filter: open or close it, docked beside the text or floating (Ctrl+Shift+Q)";
