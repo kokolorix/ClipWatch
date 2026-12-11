@@ -59,6 +59,8 @@ installer. You run one EXE.
   the line between them stays under them. Mouse and pen work as before. Select line, sentence and
   paragraph are in the context menu too.
 - **Format:** JSON and XML are re-indented and CSV/TSV is shown as a table.
+  A single line of plain text with `;`, `|` or `,` separated items, such as
+  a `PATH` variable, is shown with one item per line.
   Comments, key order and number formatting stay as they were. Text that is not
   well-formed is shown unchanged.
 - **Fold levels:** toolbar buttons 1–5 (Alt+1 … Alt+5) fold every block at one

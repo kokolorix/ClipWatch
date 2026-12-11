@@ -62,6 +62,8 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
   verhalten sich wie bisher. Zeile, Satz und Absatz markieren gibt es auch im
   Kontextmenü.
 - **Format:** JSON und XML werden eingerückt, CSV/TSV erscheint als Tabelle.
+  Eine einzelne Zeile Plain text mit durch `;`, `|` oder `,` getrennten
+  Einträgen, etwa eine `PATH`-Variable, erscheint mit einem Eintrag pro Zeile.
   Kommentare, Reihenfolge der Keys und Zahlenschreibweise bleiben erhalten.
   Nicht wohlgeformter Text wird unverändert gezeigt.
 - **Ebenen falten:** Die Toolbar-Knöpfe 1–5 (Alt+1 … Alt+5) klappen alle
