@@ -506,9 +506,17 @@ namespace
         if (const WICBitmapTransformOptions transform = OrientationTransform(orientation);
             transform != WICBitmapTransformRotate0)
         {
+            // The flip rotator pulls its source pixel by pixel, a codec
+            // delivers whole scanlines: on the decoder directly, a rotation
+            // by 90 or 270 degrees decodes the image again for every output
+            // row and takes minutes for a photo (see the remarks on
+            // IWICBitmapFlipRotator). So the pixels are decoded into memory
+            // once and rotated there.
+            ComPtr<IWICBitmap> buffered;
             ComPtr<IWICBitmapFlipRotator> rotator;
-            if (SUCCEEDED(factory->CreateBitmapFlipRotator(&rotator)) &&
-                SUCCEEDED(rotator->Initialize(source.Get(), transform)))
+            if (SUCCEEDED(factory->CreateBitmapFromSource(source.Get(), WICBitmapCacheOnLoad, &buffered)) &&
+                SUCCEEDED(factory->CreateBitmapFlipRotator(&rotator)) &&
+                SUCCEEDED(rotator->Initialize(buffered.Get(), transform)))
             {
                 source = rotator;
             }
