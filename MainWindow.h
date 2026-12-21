@@ -202,6 +202,13 @@ public:
     /// @brief Closes all windows, which ends the application.
     static void CloseAll();
 
+    /**
+     * @brief Switches the automatic update checks on or off and keeps it in the settings file.
+     *
+     * Help > Check for updates automatically, the settings page and the update dialog end here.
+     */
+    static void SetCheckForUpdates(bool on);
+
     /// @brief @c true if a window is on the screen: visible and not minimized.
     [[nodiscard]] static bool AnyWindowShown() noexcept;
 

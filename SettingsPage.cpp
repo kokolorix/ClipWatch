@@ -125,6 +125,9 @@ namespace
             } },
             { L"About", {
                 { Kind::Action, Refresh, L"Check for updates", nullptr, { IDM_CHECK_UPDATES } },
+                { Kind::Toggle, 0, L"Check for updates automatically",
+                  L"Asks GitHub for a newer release 20 s after the start and every six hours",
+                  { IDM_CHECK_UPDATES_AUTO } },
                 { Kind::Action, Info, L"About ClipWatch", L"Version and keyboard shortcuts", { IDM_ABOUT } },
             } },
         };

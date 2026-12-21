@@ -71,7 +71,7 @@ enum class TouchMode
  *           "foldedLevels": [ 2, 3 ], "toolbarLabels": true, "zoom": 2,
  *           "theme": "system", "singleInstance": false,
  *           "startInTray": false, "hotkey": "Win+Shift+V", "hotkeyEnabled": true,
- *           "trayNotifications": true,
+ *           "trayNotifications": true, "checkForUpdates": true,
  *           "closeToTray": false,
  *           "minimizeToTray": false, "pdfPreviewPages": 5,
  *           "guidBraces": false, "guidUppercase": true, "hiddenDocks": [ "bottom" ],
@@ -96,6 +96,7 @@ struct ViewSettings
     bool startInTray = false;     ///< The first window starts hidden, only the tray icon is shown.
     Hotkey hotkey;                ///< Global hotkey; stored as text (GlobalHotkey::Format) and "hotkeyEnabled".
     bool trayNotifications = true;  ///< A balloon at the tray icon reports clipboard changes while hidden.
+    bool checkForUpdates = true;  ///< Help > Check for updates automatically; see Updater::SetAutomatic.
     bool closeToTray = false;     ///< Closing the last window hides it; only Exit ends ClipWatch.
     bool minimizeToTray = false;  ///< A minimized window goes to the tray instead of the taskbar.
     unsigned pdfPreviewPages = 5;  ///< Pages of a copied PDF file shown as pictures, 0 for none; see PdfPreview.h.

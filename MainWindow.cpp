@@ -3197,6 +3197,7 @@ void MainWindow::UpdateApplicationMenuItems(HMENU menu)
     SetMenuItemInfoW(menu, IDM_GLOBAL_HOTKEY, FALSE, &hotkeyItem);
 
     // A newer build found by the update check shows in the Help menu.
+    CheckMenuItem(menu, IDM_CHECK_UPDATES_AUTO, MF_BYCOMMAND | (Updater::IsAutomatic() ? MF_CHECKED : MF_UNCHECKED));
     std::wstring updateText = Updater::IsUpdateAvailable()
                                   ? L"&Update to " + Updater::Available().version + L" available..."
                                   : std::wstring(L"Check for &updates...");
@@ -3306,6 +3307,25 @@ void MainWindow::SetMonitoring(bool monitoring)
     SyncCommandState();
 }
 
+void MainWindow::SetCheckForUpdates(bool on)
+{
+    Updater::SetAutomatic(on);
+    s_settings.checkForUpdates = on;
+    LOG_MESSAGE(Debug, on ? L"Automatic update checks on" : L"Automatic update checks off");
+    if (!s_windows.empty())
+    {
+        s_windows.front()->RememberViewSettings();
+    }
+    else if (!SaveViewSettings(s_settings))
+    {
+        LOG_DETAILED_MESSAGE(Warning, L"View settings could not be saved", GetSettingsFilePath().wstring());
+    }
+    for (MainWindow* window : s_windows)
+    {
+        window->SyncCommandState();
+    }
+}
+
 void MainWindow::RememberViewSettings()
 {
     s_settings.formatting = m_formatting;
@@ -3321,6 +3341,7 @@ void MainWindow::RememberViewSettings()
     s_settings.zoom = m_zoom;
     s_settings.theme = Theme::Mode();
     s_settings.hiddenDocks = m_docks.HiddenSides();
+    s_settings.checkForUpdates = Updater::IsAutomatic();
     if (!SaveViewSettings(s_settings))
     {
         LOG_DETAILED_MESSAGE(Warning, L"View settings could not be saved", GetSettingsFilePath().wstring());
@@ -4968,6 +4989,9 @@ void MainWindow::OnCommand(int id)
         break;
     case IDM_CHECK_UPDATES:
         Updater::ShowDialog(m_hwnd);
+        break;
+    case IDM_CHECK_UPDATES_AUTO:
+        SetCheckForUpdates(!Updater::IsAutomatic());
         break;
     case IDM_ABOUT:
         // "Updates..." closes the About dialog first; an update and restart closes all windows.

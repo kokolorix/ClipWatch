@@ -14,6 +14,10 @@
     <Project Path="docs/docs.vcxproj" Id="18801f69-98ee-48d7-ad35-cc254d1babd7">
       <Build Project="false" />
     </Project>
+    <!-- GitHub release: built on request only, see release/Release.vcxproj. -->
+    <Project Path="release/Release.vcxproj" Id="41a73b02-ac41-420b-bea6-3311fc6c115f">
+      <Build Project="false" />
+    </Project>
   </Folder>
   <Project Path="ClipWatch.vcxproj" Id="ee23803e-110c-4f40-aa51-a402384f3abc" />
 </Solution>

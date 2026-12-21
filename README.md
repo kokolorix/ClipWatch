@@ -384,25 +384,38 @@ installer. You run one EXE.
   | Global hotkey… | Changes or disables the hotkey. |
 
 ### Updates
-ClipWatch notices a newer build and offers to switch to it.
+ClipWatch notices a newer release or build and offers to switch to it.
 
 - **Where it looks** is set per machine in **Help → Check for updates…** (also
-  **Updates…** in **Help → About**, which shows when the running build was linked): a
-  folder (e.g. the deploy folder on pCloud Drive, `P:\Sachen\SW\Tools\ClipWatch`
-  or its `x64` subfolder), a **pCloud share link** of that folder, or nothing,
-  which means the folder of the running `ClipWatch.exe`. If ClipWatch runs
-  straight from the synced pCloud Drive folder, leave it empty. The source is
-  kept in the Windows Credential Manager (`ClipWatch/Update source`, per
-  machine), not in `window.json`.
-- **What it compares:** the Release build writes `ClipWatch.version.json` next
+  **Updates…** in **Help → About**, which shows when the running build was linked).
+  Empty (or `github`) means the **latest release on GitHub**
+  ([kokolorix/ClipWatch](https://github.com/kokolorix/ClipWatch/releases)).
+  Instead, the source can be a folder (e.g. the deploy folder on pCloud Drive,
+  `P:\Sachen\SW\Tools\ClipWatch` or its `x64` subfolder; enter the folder
+  ClipWatch runs from to update from there), a **pCloud share link** of that
+  folder or the URL of a `ClipWatch.version.json`. The source is kept in the
+  Windows Credential Manager (`ClipWatch/Update source`, per machine), not in
+  `window.json`.
+- **GitHub releases:** a release is newer when the version in its tag
+  (`Version1.0.0.240`) is larger than the running one. **Update and restart**
+  downloads the ZIP for the running platform (x64 or ARM64), checks it against
+  the SHA-256 GitHub publishes and against the marker in it (size, SHA-256,
+  link time, processor), replaces `ClipWatch.exe`, `ClipWatch.pdb` and
+  `ClipWatch.version.json` (each via `.new`/`.old`) and restarts. **Release
+  page** opens the release in the browser, for the notes or a download by
+  hand, e.g. when ClipWatch runs from a folder it may not write to.
+- **What it compares (folder, link):** the Release build writes `ClipWatch.version.json` next
   to the executable (version, branch, commit, link time, SHA-256). A build with
   a later link time is newer, even with the same version number. Without the
   marker, a local folder still works: the version is then read from the
   `ClipWatch.exe` there.
-- **When:** 20 s after the start, then every 10 minutes for a folder and every
-  hour for a link. A newer build is reported once in a tray balloon (click it
-  to open the dialog), and the Help and tray menus show *Update to …*.
-- **Update and restart:** if the source is the folder ClipWatch runs from, it
+- **When:** 20 s after the start, then every six hours for GitHub, every
+  10 minutes for a folder and every hour for a link. A newer build is reported
+  once in a tray balloon (click it to open the dialog), and the Help and tray
+  menus show *Update to …*. The periodic checks can be turned off in the
+  update dialog, under **Help → Check for updates automatically** or on the
+  settings page (`checkForUpdates` in `window.json`).
+- **Update and restart from a folder or a link:** if the source is the folder ClipWatch runs from, it
   only restarts. Otherwise it copies or downloads the new `ClipWatch.exe`,
   checks size, SHA-256 and link time, swaps it in (the old one is renamed to
   `ClipWatch.exe.old` and removed after the restart) and restarts. The new
@@ -488,6 +501,28 @@ analysis resolve the symbols of exactly this build; if it is missing, the
 build warns (`DEPLOY002`) and removes a stale PDB from the deploy folder. A file that cannot be written fails the build. The update check
 reads the marker, see [Updates](#updates).
 
+### GitHub release
+The helper project **Release** (`release/Release.vcxproj`, in the solution's
+*Tools* folder) is built on request only: right click → Build. It builds
+`ClipWatch.vcxproj` in Release for x64 and ARM64, whatever configuration is
+selected, then `Tools/PublishRelease.ps1` packs each platform into
+`ClipWatch.Version.<version>.<platform>.zip` (folder `<platform>/` with
+`ClipWatch.exe`, `ClipWatch.pdb` and `ClipWatch.version.json`, the layout the
+update expects), creates the tag `Version<version>` on the built commit and the
+release *Version &lt;version&gt;* with `release/ReleaseNotes.md` as its text
+(`{version}` is replaced) and the ZIPs as its assets. The ZIPs stay in
+`ClipWatch\release\`.
+
+1. Write `release/ReleaseNotes.md`, commit and push.
+2. Build the project **Release**.
+
+A dirty tree, a commit that is not on GitHub yet or an existing tag stops it.
+It needs the [GitHub CLI](https://cli.github.com), signed in with
+`gh auth login`. `msbuild release\Release.vcxproj -p:ReleaseDraft=true`
+creates a draft, which the update check does not see until it is published.
+`saxonc-core-he.dll` is not packed; an update leaves a copy next to
+`ClipWatch.exe` alone.
+
 ### XPath filter (optional)
 SaxonC is about 100 MB and not in the repository. Unpack the SDK to
 `ThirdParty/saxonc/` as described in `ThirdParty/README.md` and build for
@@ -548,7 +583,7 @@ can be edited by hand. For example, the hotkey is stored as readable text:
 | `Clipboard.*`, `ClipboardImage.*`, `FileInspector.*`, `PdfPreview.*`, `RtfPreview.*`, `SvgPreview.*`, `Markdown.*`, `WebPreview.*`, `Base64.*`, `MediaType.*` | Reading and writing the clipboard, images, file inspection, PDF and RTF pages, SVG, Markdown to HTML, the web page view (WebView2), Base64 |
 | `TouchMenu.*`, `SettingsPage.*`, `TouchUi.*` | Touch mode: menu panel and flyouts, the settings page, their shared drawing and scrolling |
 | `TrayIcon.*`, `GlobalHotkey.*`, `SingleInstance.*` | Tray icon and balloons, global hotkey and its dialog, single instance |
-| `Updater.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1`, `Tools/Deploy.ps1` | Update check, update dialog and restart; values in the Credential Manager; the version marker and the deploy of the post-build step |
+| `Updater.*`, `GitHubRelease.*`, `Credentials.*`, `Tools/WriteBuildInfo.ps1`, `Tools/Deploy.ps1`, `Tools/PublishRelease.ps1`, `release/` | Update check (GitHub release, folder, pCloud link), update dialog and restart; values in the Credential Manager; the version marker and the deploy of the post-build step; publishing a GitHub release |
 | `WindowState.*`, `Json.*`, `Theme.*`, `Log.*` | Settings, JSON parser, light/dark theme, logging |
 | `ThirdParty/` | Scintilla 5.5.2, Lexilla 5.5.4 and lunasvg 3.5.0 (sources, licenses, projects) |
 

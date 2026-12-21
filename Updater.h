@@ -11,14 +11,33 @@
  * larger stamp is a newer build, even when the version is the same (two
  * builds of one commit, a dirty build after a clean one).
  *
+ * @par GitHub releases
+ * Without another source ClipWatch asks
+ * @c api.github.com/repos/kokolorix/ClipWatch/releases/latest for the newest
+ * release that is neither a draft nor a pre-release (GitHubRelease.h). A
+ * release is newer when the version in its tag (@c Version1.0.0.240) is
+ * larger than the running one, field by field. Its assets are one ZIP per
+ * platform, @c ClipWatch.Version.<version>.<platform>.zip, with the folder
+ * @c <platform>/ holding ClipWatch.exe, ClipWatch.pdb and
+ * ClipWatch.version.json, packed by Tools/PublishRelease.ps1 (helper project
+ * release/Release.vcxproj).
+ *
+ * The update downloads the ZIP for the running platform, checks its size and
+ * SHA-256 against what GitHub publishes, reads it with Zip (ZipArchive.h)
+ * from a file in %TEMP%, checks the executable against the marker in the ZIP
+ * (size, SHA-256, link time) and against the own processor, writes every
+ * file as @c <name>.new next to the running one and only then swaps them in
+ * via @c <name>.old. The executable decides: a PDB that cannot be replaced
+ * (held open by a debugger) is only logged. Taken over from WinAlign and
+ * LogViewer.
+ *
  * @par Update source
  * Where to look is set per machine in Help > Check for updates (or About >
  * Updates...) and kept in
  * the Windows Credential Manager (generic credential "ClipWatch/Update
  * source", see Credentials.h), the way the API key of the translation is:
  *
- * - empty: the folder of the running ClipWatch.exe. When it runs straight
- *   from the synced pCloud Drive folder, that is all it takes;
+ * - empty or @c github: the GitHub releases, see above;
  * - a folder, e.g. @c P:\\Sachen\\SW\\Tools\\ClipWatch or its @c x64 subfolder;
  * - a pCloud public link (share link) to such a folder, for machines that
  *   run a copy and have no pCloud Drive: read through the public API of
@@ -30,16 +49,20 @@
  * subfolder of the own platform (@c x64, @c ARM64, @c Win32), like the deploy
  * folders of the post-build step. Without a marker a local folder still
  * works: the version and the link time are then read from the
- * ClipWatch.exe found there.
+ * ClipWatch.exe found there. To update from the folder of the running
+ * executable (before, an empty source meant that), enter that folder.
  *
  * @par Checks
- * The first check runs 20 seconds after the start, the next ones every
- * 10 minutes for a folder and every hour for a link; Help > Check for
- * updates checks at once. A check runs on a thread of its own. A newer
+ * The first check runs 20 seconds after the start, the next ones every six
+ * hours for GitHub (60 requests an hour are allowed without signing in),
+ * every 10 minutes for a folder and every hour for a link; Help > Check for
+ * updates checks at once. Help > Check for updates automatically, the
+ * settings page and the update dialog switch the periodic checks off
+ * (ViewSettings::checkForUpdates). A check runs on a thread of its own. A newer
  * build is reported once in a balloon at the tray icon (a click opens the
  * dialog), in the Help menu and in the tray menu.
  *
- * @par Update and restart
+ * @par Update and restart from a folder or a link
  * If the source is the folder of the running executable, the file there is
  * already the new one (or about to be, as pCloud syncs it): ClipWatch only
  * restarts. Otherwise the new executable is copied or downloaded to
@@ -113,13 +136,24 @@ namespace Updater
     /// @brief The running build.
     [[nodiscard]] const BuildInfo& Running();
 
+    /// @brief @c true if checks run by themselves (20 s after the start, then periodically).
+    [[nodiscard]] bool IsAutomatic() noexcept;
+
+    /**
+     * @brief Switches the periodic checks on or off; the dialog checks either way.
+     *
+     * Only the running state: MainWindow::SetCheckForUpdates keeps it in the settings file.
+     * Call before Start() for the state at startup.
+     */
+    void SetAutomatic(bool on) noexcept;
+
     /// @brief @c true once a check found a newer build than the running one.
     [[nodiscard]] bool IsUpdateAvailable() noexcept;
 
     /// @brief The newer build; meaningful if IsUpdateAvailable().
     [[nodiscard]] const BuildInfo& Available();
 
-    /// @brief The update source of this machine, as stored; empty for the folder of the running executable.
+    /// @brief The update source of this machine, as stored; empty for the GitHub releases.
     [[nodiscard]] std::wstring StoredSource();
 
     /// @brief The update dialog: source, state, Check now, Update and restart. Brings an open one to the front.

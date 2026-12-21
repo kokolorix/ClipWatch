@@ -153,6 +153,9 @@
     <ClInclude Include="Credentials.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="GitHubRelease.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="Updater.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -192,6 +195,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Credentials.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="GitHubRelease.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Updater.cpp">
