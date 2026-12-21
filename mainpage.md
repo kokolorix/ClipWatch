@@ -448,7 +448,8 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 |---|---|
 | [ClipWatch.cpp](@ref ClipWatch.cpp) | Einstiegspunkt `wWinMain` mit Nachrichtenschleife und der About-Dialog. |
 | TrayIcon.h / .cpp | Klasse `TrayIcon`: Icon im Infobereich; Klick zeigt bzw. verbirgt alle Fenster, Menü mit *Exit*. |
-| Updater.h / .cpp | Namespace `Updater`: Update-Prüfung in einem Worker-Thread (Ordner, pCloud-Freigabelink über `showpublink`/`getpublinkdownload`, https-URL), Meldung per Tray-Balloon und Menü, Dialog *Updates* (`IDD_UPDATE`), Austausch der EXE und Neustart mit `--updated`. |
+| Updater.h / .cpp | Namespace `Updater`: Update-Prüfung in einem Worker-Thread (neuestes GitHub-Release, Ordner, pCloud-Freigabelink über `showpublink`/`getpublinkdownload`, https-URL), Meldung per Tray-Balloon und Menü, Dialog *Updates* (`IDD_UPDATE`), Austausch der EXE (bei GitHub aus dem ZIP des Releases) und Neustart mit `--updated`. |
+| GitHubRelease.h / .cpp | Namespace `GitHubRelease`: Antwort von `releases/latest` lesen, Version aus dem Tag, ZIP der Plattform wählen, Versionen feldweise vergleichen. Aus WinAlign und LogViewer übernommen. |
 | Credentials.h / .cpp | Namespace `Credentials`: generische Anmeldeinformationen pro Maschine (`CRED_PERSIST_LOCAL_MACHINE`), hier die Update-Quelle `ClipWatch/Update source`. |
 | SingleInstance.h / .cpp | Namespace `SingleInstance`: benannter Mutex pro Sitzung; ein zweiter Start bittet bei *Allow only one instance* die laufende Instanz, ihre Fenster zu zeigen, und endet. |
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
@@ -975,7 +976,34 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
 
 ## Updates
 
-`Updater` erkennt einen neueren Build und ersetzt auf Wunsch den laufenden.
+`Updater` erkennt ein neueres Release oder einen neueren Build und ersetzt
+auf Wunsch den laufenden. Der Weg über GitHub-Releases ist aus WinAlign und
+LogViewer übernommen.
+
+- **GitHub:** Ist die Quelle leer oder `github`, fragt `CheckGitHub`
+  `https://api.github.com/repos/kokolorix/ClipWatch/releases/latest` (mit
+  User-Agent `ClipWatch/<Version>`, ohne Anmeldung: 60 Anfragen pro Stunde,
+  daher alle sechs Stunden). `GitHubRelease::ParseLatestRelease` nimmt die
+  Version aus dem Tag (`Version1.0.0.240`) und das Asset
+  `….<Plattform>.zip` mit Größe und `digest` (SHA-256). Neuer heißt hier:
+  `GitHubRelease::CompareVersions` gegen `VER_VERSION_STR`, nicht die
+  Link-Zeit. `InstallFromGitHub` lädt das ZIP, prüft Größe und SHA-256,
+  schreibt es nach `%TEMP%\ClipWatch-update-<pid>.zip` und liest es mit
+  `Zip::ReadDirectory`/`Zip::Read` (ZipArchive.h). Aus dem Ordner
+  `<Plattform>/` (oder der Wurzel) kommen der Marker und nur Dateien ohne
+  Pfad; die EXE muss zum Marker passen (Größe, SHA-256, Link-Zeit) und zur
+  eigenen Maschine (`IMAGE_FILE_HEADER::Machine`). Alle Dateien werden erst
+  als `<Name>.new` geschrieben, dann per `SwapIn` über `<Name>.old`
+  getauscht; die EXE entscheidet, eine gesperrte PDB wird nur geloggt.
+  `HandleStartup` löscht danach auch `ClipWatch.pdb.old` und
+  `ClipWatch.version.json.old`. Gepackt werden die ZIPs von
+  `Tools/PublishRelease.ps1` (Hilfsprojekt `release/Release.vcxproj`), das
+  auch Tag und Release über die GitHub CLI anlegt.
+- **Automatisch:** `ViewSettings::checkForUpdates` (`view.checkForUpdates`)
+  schaltet die regelmäßigen Prüfungen; `Updater::SetAutomatic` setzt den
+  Laufzustand, `MainWindow::SetCheckForUpdates` speichert ihn
+  (Menü *Help → Check for updates automatically*, Einstellungsseite,
+  Häkchen im Dialog).
 
 - **Versionsmarker:** Der Post-Build-Schritt eines Release-Builds ruft
   `Tools/WriteBuildInfo.ps1` auf. Das Skript schreibt
@@ -997,8 +1025,8 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
   (`GetModuleHandle(nullptr)`), nicht aus der Datei, die pCloud schon ersetzt
   haben kann.
 - **Quelle:** pro Maschine in der Anmeldeinformationsverwaltung
-  (`Credentials`, `ClipWatch/Update source`). Leer heißt: der Ordner der
-  laufenden EXE. Ein Ordner wird zuerst selbst, dann im Unterordner der
+  (`Credentials`, `ClipWatch/Update source`). Leer heißt: GitHub (früher:
+  der Ordner der laufenden EXE, der jetzt ausdrücklich eingetragen wird). Ein Ordner wird zuerst selbst, dann im Unterordner der
   eigenen Plattform (`x64`, `ARM64`, `Win32`) durchsucht; ohne Marker
   liefern PE-Header und Versionsressource der dortigen EXE die Daten. Ein
   pCloud-Freigabelink wird über die öffentliche API aufgelöst
@@ -1008,10 +1036,10 @@ W --> F : PostMessage(WM_APP_XPATH_RESULT, id, XPathResult*)
   andere Region. Eine andere https-URL zeigt auf den Marker, die EXE liegt
   daneben.
 - **Ablauf:** Ein Message-only-Fenster plant die Prüfungen (20 s nach dem
-  Start, dann 10 min für Ordner, 60 min für Links). Jede Prüfung läuft in
+  Start, dann 6 h für GitHub, 10 min für Ordner, 60 min für Links). Jede Prüfung läuft in
   einem eigenen Thread und meldet ihr Ergebnis per `PostMessage`. Ist
-  `linkTime` größer als die eigene, meldet `TrayIcon::ShowUpdateBalloon`
-  den Build einmal; ein Klick öffnet den Dialog. Help- und Tray-Menü zeigen
+  `linkTime` größer als die eigene (bei GitHub: die Version), meldet
+  `TrayIcon::ShowUpdateBalloon` den Build einmal; ein Klick öffnet den Dialog. Help- und Tray-Menü zeigen
   dann *Update to …*.
 - **Austausch:** Ist die Quell-EXE die laufende Datei, wird nur neu
   gestartet. Sonst landet die neue EXE als `ClipWatch.exe.new` neben der

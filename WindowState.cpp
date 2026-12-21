@@ -227,6 +227,7 @@ ViewSettings LoadViewSettings()
         settings.singleInstance = document.value.GetBoolean("view.singleInstance", settings.singleInstance);
         settings.startInTray = document.value.GetBoolean("view.startInTray", settings.startInTray);
         settings.trayNotifications = document.value.GetBoolean("view.trayNotifications", settings.trayNotifications);
+        settings.checkForUpdates = document.value.GetBoolean("view.checkForUpdates", settings.checkForUpdates);
         settings.closeToTray = document.value.GetBoolean("view.closeToTray", settings.closeToTray);
         settings.minimizeToTray = document.value.GetBoolean("view.minimizeToTray", settings.minimizeToTray);
         settings.guidBraces = document.value.GetBoolean("view.guidBraces", settings.guidBraces);
@@ -330,6 +331,7 @@ bool SaveViewSettings(const ViewSettings& settings)
     view->Set("singleInstance", settings.singleInstance);
     view->Set("startInTray", settings.startInTray);
     view->Set("trayNotifications", settings.trayNotifications);
+    view->Set("checkForUpdates", settings.checkForUpdates);
     view->Set("closeToTray", settings.closeToTray);
     view->Set("minimizeToTray", settings.minimizeToTray);
     view->Set("pdfPreviewPages", static_cast<int>(settings.pdfPreviewPages));

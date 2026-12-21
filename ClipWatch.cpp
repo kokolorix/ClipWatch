@@ -257,6 +257,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     }
 
     // Looks for a newer build in the update source of this machine, see Updater.h.
+    Updater::SetAutomatic(viewSettings.checkForUpdates);
     Updater::Start(hInstance);
 
     HACCEL hAccelTable = LoadAccelerators(hInstance, MAKEINTRESOURCE(IDC_CLIPWATCH));

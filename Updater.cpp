@@ -8,14 +8,17 @@
 #include "ClipWatch.h"
 #include "CodeStyles.h"
 #include "Credentials.h"
+#include "GitHubRelease.h"
 #include "Json.h"
 #include "Log.h"
 #include "MainWindow.h"
 #include "Theme.h"
 #include "TrayIcon.h"
 #include "Version.h"
+#include "ZipArchive.h"
 #include <bcrypt.h>
 #include <commctrl.h>
+#include <shellapi.h>
 #include <winhttp.h>
 #include <algorithm>
 #include <atomic>
@@ -42,6 +45,15 @@ namespace
 
     constexpr wchar_t kWindowClass[] = L"CLIPWATCH_UPDATER";
 
+    /// The newest release that is neither a draft nor a pre-release.
+    constexpr wchar_t kLatestReleaseUrl[] = L"https://api.github.com/repos/kokolorix/ClipWatch/releases/latest";
+    /// Shown when the release names no page of its own.
+    constexpr wchar_t kReleasesPage[] = L"https://github.com/kokolorix/ClipWatch/releases";
+    /// Only pages there are opened in the browser.
+    constexpr wchar_t kGitHubPrefix[] = L"https://github.com/";
+    /// Typed into the source field, this means the GitHub releases, as an empty field does.
+    constexpr wchar_t kGitHubKeyword[] = L"github";
+
     /// Posted to the hidden window by a check; @c lParam is a CheckResult the receiver deletes.
     constexpr UINT WM_UPDATER_CHECKED = WM_APP + 70;
     /// Posted to the hidden window by an update; @c lParam is an InstallResult the receiver deletes.
@@ -55,9 +67,13 @@ namespace
     constexpr UINT kFirstCheckDelayMs = 20 * 1000;
     constexpr UINT kFolderIntervalMs = 10 * 60 * 1000;
     constexpr UINT kLinkIntervalMs = 60 * 60 * 1000;
+    /// GitHub allows 60 requests an hour without signing in; a release is much rarer than that.
+    constexpr UINT kGitHubIntervalMs = 6 * 60 * 60 * 1000;
 
-    /// Upper bounds of what is downloaded: a marker is a few hundred bytes, the executable a few MB.
+    /// Upper bounds of what is downloaded: a marker is a few hundred bytes, the answer of the
+    /// GitHub API a few kilobytes, the executable or the ZIP a few MB.
     constexpr std::size_t kMarkerLimit = 64 * 1024;
+    constexpr std::size_t kApiLimit = 4 * 1024 * 1024;
     constexpr std::size_t kExeLimit = 256 * 1024 * 1024;
 
     /// Subfolder of the deploy folder for this build, as $(Platform) names it.
@@ -76,6 +92,7 @@ namespace
         enum class Kind
         {
             None,
+            GitHub,  ///< The latest release of kokolorix/ClipWatch.
             Folder,  ///< A folder on this machine, maybe on pCloud Drive.
             PCloud,  ///< A pCloud public link.
             Url,     ///< Any other https URL of a marker.
@@ -86,6 +103,7 @@ namespace
         std::wstring code;         ///< PCloud: the code of the link.
         std::uint64_t exeFileId = 0;  ///< PCloud: file id of the executable in a folder link; 0 if none.
         std::wstring exeUrl;       ///< Url: the executable next to the marker.
+        GitHubRelease::Release release;  ///< GitHub: the latest release and its ZIP for this platform.
     };
 
     struct CheckResult
@@ -103,6 +121,7 @@ namespace
         bool ok = false;
         std::wstring error;
         std::uint32_t linkTime = 0;  ///< The build the restart has to come up with.
+        std::vector<std::wstring> warnings;  ///< GitHub: files beside the executable that could not be replaced.
     };
 
     enum class Status
@@ -128,7 +147,8 @@ namespace
     State g_state;
     bool g_busy = false;                ///< A check or an update runs.
     bool g_stopped = false;
-    std::uint32_t g_notifiedLinkTime = 0;  ///< Build the balloon reported; reported once.
+    bool g_automatic = true;            ///< Periodic checks; the dialog checks either way.
+    std::wstring g_notified;            ///< Build the balloon reported (version or link time); reported once.
 
     // --- Helpers --------------------------------------------------------------
 
@@ -153,6 +173,13 @@ namespace
     [[nodiscard]] bool EqualsNoCase(std::wstring_view a, std::wstring_view b) noexcept
     {
         return a.size() == b.size() && _wcsnicmp(a.data(), b.data(), a.size()) == 0;
+    }
+
+    /// @brief An empty source or the keyword "github" means the GitHub releases.
+    [[nodiscard]] bool IsGitHubSource(const std::wstring& source)
+    {
+        const std::wstring text = Trimmed(source);
+        return text.empty() || EqualsNoCase(text, kGitHubKeyword);
     }
 
     [[nodiscard]] std::wstring SystemErrorText(DWORD error)
@@ -229,6 +256,25 @@ namespace
             return 0;
         }
         return reinterpret_cast<const IMAGE_FILE_HEADER*>(nt + sizeof(DWORD))->TimeDateStamp;
+    }
+
+    /// @brief Machine of the PE header in @p data (IMAGE_FILE_MACHINE_...), or 0.
+    [[nodiscard]] WORD MachineOfImage(const BYTE* data, std::size_t size) noexcept
+    {
+        if (size < sizeof(IMAGE_DOS_HEADER))
+        {
+            return 0;
+        }
+        IMAGE_DOS_HEADER dos{};
+        memcpy(&dos, data, sizeof(dos));
+        if (dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < 0 ||
+            static_cast<std::size_t>(dos.e_lfanew) + sizeof(DWORD) + sizeof(IMAGE_FILE_HEADER) > size)
+        {
+            return 0;
+        }
+        IMAGE_FILE_HEADER header{};
+        memcpy(&header, data + dos.e_lfanew + sizeof(DWORD), sizeof(header));
+        return header.Machine;
     }
 
     /// @brief The link time of the running image, from memory: what was loaded, whatever the file is now.
@@ -405,9 +451,20 @@ namespace
         }
     };
 
-    /// @brief GET of an https URL; follows redirects. @return @c false with @p error set on failure or if not 200.
-    bool HttpGet(const std::wstring& url, std::string& body, std::size_t limit, std::wstring& error)
+    /**
+     * @brief GET of an https URL; follows redirects (a release asset to its storage host).
+     *
+     * @param headers   Additional request headers, CRLF separated, or @c nullptr.
+     * @param statusOut The HTTP status if there was an answer, else 0; may be @c nullptr.
+     * @return @c false with @p error set on failure or if not 200.
+     */
+    bool HttpGet(const std::wstring& url, std::string& body, std::size_t limit, std::wstring& error,
+                 const wchar_t* headers = nullptr, DWORD* statusOut = nullptr)
     {
+        if (statusOut != nullptr)
+        {
+            *statusOut = 0;
+        }
         URL_COMPONENTS parts{};
         parts.dwStructSize = sizeof(parts);
         parts.dwHostNameLength = static_cast<DWORD>(-1);
@@ -422,12 +479,14 @@ namespace
         std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
         path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
 
-        HINTERNET opened = WinHttpOpen(L"ClipWatch", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+        // GitHub's API refuses requests without a User-Agent.
+        static const std::wstring agent = L"ClipWatch/" VER_WIDEN(VER_VERSION_STR);
+        HINTERNET opened = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                        WINHTTP_NO_PROXY_BYPASS, 0);
         if (opened == nullptr)
         {
             // Before Windows 8.1 there is no automatic proxy.
-            opened = WinHttpOpen(L"ClipWatch", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+            opened = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                  WINHTTP_NO_PROXY_BYPASS, 0);
         }
         const HttpHandle session(opened);
@@ -448,7 +507,8 @@ namespace
                                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                                     WINHTTP_FLAG_SECURE));
         if (request.handle == nullptr ||
-            !WinHttpSendRequest(request.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpSendRequest(request.handle, headers != nullptr ? headers : WINHTTP_NO_ADDITIONAL_HEADERS,
+                                headers != nullptr ? static_cast<DWORD>(-1L) : 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
             !WinHttpReceiveResponse(request.handle, nullptr))
         {
             error = host + L": " + SystemErrorText(GetLastError());
@@ -459,6 +519,10 @@ namespace
         DWORD statusSize = sizeof(status);
         WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                             WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
+        if (statusOut != nullptr)
+        {
+            *statusOut = status;
+        }
 
         body.clear();
         for (;;)
@@ -810,13 +874,46 @@ namespace
         result.ok = true;
     }
 
+    /// @brief Asks GitHub for the latest release and its ZIP for this platform.
+    void CheckGitHub(CheckResult& result)
+    {
+        std::string body;
+        DWORD status = 0;
+        if (!HttpGet(kLatestReleaseUrl, body, kApiLimit, result.error,
+                     L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28", &status))
+        {
+            if (status == 404)
+            {
+                result.error = L"No release of ClipWatch has been published on GitHub yet.";
+            }
+            else if (status == 403 || status == 429)
+            {
+                result.error = L"GitHub refuses more requests from this network for now (rate limit); try again later.";
+            }
+            return;
+        }
+        GitHubRelease::Release release;
+        std::string why;
+        if (!GitHubRelease::ParseLatestRelease(body, ToUtf8(kPlatform), release, why))
+        {
+            result.error = FromUtf8(why);
+            return;
+        }
+        result.info = BuildInfo{};
+        result.info.version = FromUtf8(release.version);
+        result.info.file = OwnExePath().filename().wstring();
+        result.location.kind = Location::Kind::GitHub;
+        result.location.release = std::move(release);
+        result.ok = true;
+    }
+
     /// @brief One check; runs on a worker thread.
     void Check(CheckResult& result)
     {
         const std::wstring source = Trimmed(result.source);
-        if (source.empty())
+        if (IsGitHubSource(source))
         {
-            CheckFolder(OwnExePath().parent_path(), result);
+            CheckGitHub(result);
         }
         else if (StartsWithNoCase(source, L"https://") || StartsWithNoCase(source, L"http://"))
         {
@@ -840,9 +937,305 @@ namespace
 
     // --- Updating -------------------------------------------------------------
 
+    [[nodiscard]] fs::path WithSuffix(fs::path path, const wchar_t* suffix)
+    {
+        path += suffix;
+        return path;
+    }
+
+    /// @brief Puts @p target.new in place of @p target, which becomes @p target.old. Empty, or why it failed.
+    [[nodiscard]] std::wstring SwapIn(const fs::path& target)
+    {
+        const fs::path fresh = WithSuffix(target, L".new");
+        const fs::path old = WithSuffix(target, L".old");
+        DeleteFileW(old.c_str());
+        const bool existed = GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES;
+        // A running image (or an open PDB) cannot be overwritten, but renamed.
+        if (existed && !MoveFileExW(target.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING))
+        {
+            return L"Cannot rename " + target.filename().wstring() + L": " + SystemErrorText(GetLastError());
+        }
+        if (!MoveFileExW(fresh.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
+        {
+            std::wstring why = L"Cannot put the new " + target.filename().wstring() + L" in place: " +
+                               SystemErrorText(GetLastError());
+            if (existed)
+            {
+                MoveFileExW(old.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING);
+            }
+            return why;
+        }
+        return {};
+    }
+
+    /// @brief A plain file name from the archive: no folder, no drive, no "." or "..".
+    [[nodiscard]] bool IsPlainName(std::wstring_view name) noexcept
+    {
+        return !name.empty() && name != L"." && name != L".." && name.find_first_of(L"/\\:") == std::wstring_view::npos;
+    }
+
+    [[nodiscard]] fs::path TempFolder();
+
+    /// @brief Deletes a file when it goes out of scope.
+    struct TempFile
+    {
+        fs::path path;
+        TempFile() = default;
+        TempFile(const TempFile&) = delete;
+        TempFile& operator=(const TempFile&) = delete;
+        ~TempFile()
+        {
+            if (!path.empty())
+            {
+                DeleteFileW(path.c_str());
+            }
+        }
+    };
+
+    /**
+     * @brief Downloads the ZIP of the release, checks it and puts its platform folder in place of the
+     *        running files (ClipWatch.exe, .pdb, .version.json); runs on a worker thread.
+     *
+     * The ZIP is read by Zip (ZipArchive.h) from a file in %TEMP%, deleted afterwards.
+     */
+    void InstallFromGitHub(const GitHubRelease::Release& release, InstallResult& result)
+    {
+        if (release.assetUrl.empty())
+        {
+            result.error = std::wstring(L"The release has no ZIP for ") + kPlatform + L"; see the release page.";
+            return;
+        }
+        std::string zipData;
+        if (!HttpGet(FromUtf8(release.assetUrl), zipData, kExeLimit, result.error, L"Accept: application/octet-stream"))
+        {
+            return;
+        }
+        if (release.assetSize != 0 && zipData.size() != release.assetSize)
+        {
+            result.error = L"The download has " + std::to_wstring(zipData.size()) + L" bytes instead of " +
+                           std::to_wstring(release.assetSize) + L".";
+            return;
+        }
+        if (!release.assetSha256.empty() &&
+            Sha256Hex(reinterpret_cast<const BYTE*>(zipData.data()), zipData.size()) != release.assetSha256)
+        {
+            result.error = L"The SHA-256 of the download does not match the one GitHub publishes.";
+            return;
+        }
+
+        TempFile zipFile;
+        {
+            const fs::path temp = TempFolder();
+            if (temp.empty())
+            {
+                result.error = L"No folder for temporary files.";
+                return;
+            }
+            zipFile.path = temp / (L"ClipWatch-update-" + std::to_wstring(GetCurrentProcessId()) + L".zip");
+            std::ofstream stream(zipFile.path, std::ios::binary | std::ios::trunc);
+            stream.write(zipData.data(), static_cast<std::streamsize>(zipData.size()));
+            if (!stream)
+            {
+                result.error = L"Cannot write " + zipFile.path.wstring();
+                return;
+            }
+        }
+        zipData = std::string();
+
+        const Zip::Directory directory = Zip::ReadDirectory(zipFile.path);
+        if (!directory.problem.empty())
+        {
+            result.error = L"The download is no readable ZIP: " + directory.problem;
+            return;
+        }
+        const auto find = [&directory](const std::wstring& name) -> const Zip::Entry*
+        {
+            for (const Zip::Entry& entry : directory.entries)
+            {
+                if (EqualsNoCase(entry.name, name))
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        };
+        const auto extract = [&](const Zip::Entry& entry, std::string& data) -> bool
+        {
+            std::vector<std::uint8_t> bytes;
+            if (!Zip::Read(zipFile.path, directory, entry, kExeLimit, bytes, result.error))
+            {
+                result.error = entry.name + L": " + result.error;
+                return false;
+            }
+            data.assign(bytes.begin(), bytes.end());
+            return true;
+        };
+
+        // The platform folder, as Tools/PublishRelease.ps1 packs it, or the root of the archive.
+        std::wstring folder;
+        for (const std::wstring& candidate : { std::wstring(kPlatform) + L"/", std::wstring() })
+        {
+            if (find(candidate + Updater::kMarkerName) != nullptr || find(candidate + L"ClipWatch.exe") != nullptr)
+            {
+                folder = candidate;
+                break;
+            }
+        }
+        const Zip::Entry* markerEntry = find(folder + Updater::kMarkerName);
+        if (markerEntry == nullptr)
+        {
+            result.error = L"The download has no " + std::wstring(Updater::kMarkerName) + L" for " + kPlatform + L".";
+            return;
+        }
+        std::string markerText;
+        if (!extract(*markerEntry, markerText))
+        {
+            return;
+        }
+        const std::optional<BuildInfo> info = ParseMarker(markerText, result.error);
+        if (!info)
+        {
+            return;
+        }
+
+        const fs::path ownExe = OwnExePath();
+        const fs::path ownFolder = ownExe.parent_path();
+        struct File
+        {
+            fs::path target;
+            std::string data;
+        };
+        std::optional<File> exe;
+        std::vector<File> others;
+        for (const Zip::Entry& entry : directory.entries)
+        {
+            if (entry.Directory() || entry.name.size() <= folder.size() ||
+                !StartsWithNoCase(entry.name, folder))
+            {
+                continue;
+            }
+            const std::wstring name = entry.name.substr(folder.size());
+            if (!IsPlainName(name))
+            {
+                continue;  // nested folders and odd names stay out
+            }
+            File file;
+            if (!extract(entry, file.data))
+            {
+                return;
+            }
+            if (EqualsNoCase(name, info->file))
+            {
+                file.target = ownExe;  // under the name it runs with, even if renamed
+                exe = std::move(file);
+            }
+            else
+            {
+                file.target = ownFolder / name;
+                others.push_back(std::move(file));
+            }
+        }
+        if (!exe)
+        {
+            result.error = L"The download has no " + info->file + L" for " + kPlatform + L".";
+            return;
+        }
+
+        // Only what the marker announces, built for this processor.
+        const auto* bytes = reinterpret_cast<const BYTE*>(exe->data.data());
+        const WORD machine = MachineOfImage(bytes, exe->data.size());
+        const auto* own = reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+        if (machine == 0)
+        {
+            result.error = L"The executable in the download is no Windows program.";
+            return;
+        }
+        if (own != nullptr && machine != MachineOfImage(own, 4096))
+        {
+            result.error = std::wstring(L"The executable in the download is not built for ") + kPlatform + L".";
+            return;
+        }
+        if (info->size != 0 && exe->data.size() != info->size)
+        {
+            result.error = L"The executable in the download does not have the size its marker names.";
+            return;
+        }
+        if (!info->sha256.empty() && Sha256Hex(bytes, exe->data.size()) != info->sha256)
+        {
+            result.error = L"The SHA-256 of the executable in the download does not match its marker.";
+            return;
+        }
+        if (LinkTimeOfImage(bytes, exe->data.size()) != info->linkTime)
+        {
+            result.error = L"The executable in the download is not the build its marker describes.";
+            return;
+        }
+
+        // Write everything first, so a full disk or a read-only folder changes nothing.
+        std::vector<fs::path> written;
+        const auto writeNew = [&](const File& file) -> bool
+        {
+            const fs::path fresh = WithSuffix(file.target, L".new");
+            std::ofstream stream(fresh, std::ios::binary | std::ios::trunc);
+            stream.write(file.data.data(), static_cast<std::streamsize>(file.data.size()));
+            stream.close();
+            if (stream)
+            {
+                written.push_back(fresh);
+                return true;
+            }
+            result.error = L"Cannot write " + fresh.wstring() +
+                           L". Without write access to this folder, download the ZIP from the release page and "
+                           L"unpack it by hand.";
+            for (const fs::path& path : written)
+            {
+                DeleteFileW(path.c_str());
+            }
+            DeleteFileW(fresh.c_str());
+            return false;
+        };
+        if (!writeNew(*exe))
+        {
+            return;
+        }
+        for (const File& file : others)
+        {
+            if (!writeNew(file))
+            {
+                return;
+            }
+        }
+
+        // The executable decides; a PDB held open by a debugger only costs symbols.
+        if (std::wstring why = SwapIn(exe->target); !why.empty())
+        {
+            result.error = why;
+            for (const fs::path& path : written)
+            {
+                DeleteFileW(path.c_str());
+            }
+            return;
+        }
+        for (const File& file : others)
+        {
+            if (std::wstring why = SwapIn(file.target); !why.empty())
+            {
+                result.warnings.push_back(why);
+                DeleteFileW(WithSuffix(file.target, L".new").c_str());
+            }
+        }
+        result.linkTime = info->linkTime;
+        result.ok = true;
+    }
+
     /// @brief Gets the new executable to ClipWatch.exe.new, checks it, swaps it in; runs on a worker thread.
     void Install(const Location& location, const BuildInfo& info, InstallResult& result)
     {
+        if (location.kind == Location::Kind::GitHub)
+        {
+            InstallFromGitHub(location.release, result);
+            return;
+        }
         const fs::path ownExe = OwnExePath();
         result.linkTime = info.linkTime;
         std::error_code error;
@@ -885,6 +1278,7 @@ namespace
                 return;
             }
             break;
+        case Location::Kind::GitHub:
         case Location::Kind::None:
             result.error = L"No update source.";
             return;
@@ -1258,8 +1652,15 @@ namespace
         {
             return;
         }
-        const bool link = StartsWithNoCase(Trimmed(source), L"http");
-        SetTimer(g_window, kCheckTimer, link ? kLinkIntervalMs : kFolderIntervalMs, nullptr);
+        if (!g_automatic)
+        {
+            KillTimer(g_window, kCheckTimer);
+            return;
+        }
+        const UINT interval = IsGitHubSource(source)                         ? kGitHubIntervalMs
+                              : StartsWithNoCase(Trimmed(source), L"http") ? kLinkIntervalMs
+                                                                             : kFolderIntervalMs;
+        SetTimer(g_window, kCheckTimer, interval, nullptr);
     }
 
     /// @brief Starts a check of @p source on a thread of its own, unless one runs.
@@ -1320,16 +1721,25 @@ namespace
         g_state.location = result->location;
         g_state.available = result->info;
         g_state.message.clear();
-        if (result->info.linkTime > running.linkTime)
+        // A release is newer by its version (the tag), a build by its link time, see Updater.h.
+        const bool github = result->location.kind == Location::Kind::GitHub;
+        const bool newer = github ? GitHubRelease::CompareVersions(ToUtf8(result->info.version),
+                                                                   ToUtf8(running.version)) > 0
+                                  : result->info.linkTime > running.linkTime;
+        if (newer)
         {
             g_state.status = Status::Available;
-            LOG_DETAILED_MESSAGE(Info, L"Update available", result->info.Describe());
-            if (!result->interactive && g_notifiedLinkTime != result->info.linkTime)
+            LOG_DETAILED_MESSAGE(Info, L"Update available", github ? result->info.version : result->info.Describe());
+            const std::wstring found = github ? result->info.version : std::to_wstring(result->info.linkTime);
+            if (!result->interactive && g_notified != found)
             {
-                g_notifiedLinkTime = result->info.linkTime;
+                g_notified = found;
+                const std::string& published = result->location.release.published;
+                const std::wstring when = !github            ? L"Built " + FormatLinkTime(result->info.linkTime) + L". "
+                                          : published.empty() ? std::wstring()
+                                                              : L"Published " + FromUtf8(published) + L". ";
                 TrayIcon::ShowUpdateBalloon(L"ClipWatch " + result->info.version + L" is available",
-                                            L"Built " + FormatLinkTime(result->info.linkTime) +
-                                                L". Click here to update and restart.");
+                                            when + L"Click here to update and restart.");
             }
         }
         else
@@ -1382,6 +1792,10 @@ namespace
             }
             return;
         }
+        for (const std::wstring& warning : result->warnings)
+        {
+            LOG_DETAILED_MESSAGE(Warning, L"Update: file not replaced", warning);
+        }
         // Not from within the dialog's message loop: closing all windows would pull it away from under it.
         if (g_dialog != nullptr)
         {
@@ -1417,8 +1831,19 @@ namespace
         return DefWindowProcW(hwnd, message, wParam, lParam);
     }
 
+    [[nodiscard]] std::wstring FormatSize(std::uint64_t bytes)
+    {
+        wchar_t text[32]{};
+        swprintf_s(text, L"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+        return text;
+    }
+
     void ShowState(HWND dialog)
     {
+        const bool github = g_state.location.kind == Location::Kind::GitHub;
+        const GitHubRelease::Release& release = g_state.location.release;
+        const std::wstring published =
+            github && !release.published.empty() ? L", published " + FromUtf8(release.published) : std::wstring();
         std::wstring text;
         switch (g_state.status)
         {
@@ -1429,10 +1854,23 @@ namespace
             text = L"Checking...";
             break;
         case Status::UpToDate:
-            text = L"Up to date. The source has " + g_state.available.Describe() + L".";
+            text = github ? L"Up to date. The latest release on GitHub is " + g_state.available.version + published +
+                                L"."
+                          : L"Up to date. The source has " + g_state.available.Describe() + L".";
             break;
         case Status::Available:
-            text = L"New version: " + g_state.available.Describe() + L".";
+            if (!github)
+            {
+                text = L"New version: " + g_state.available.Describe() + L".";
+            }
+            else
+            {
+                text = L"Version " + g_state.available.version + L" is available on GitHub" + published + L".\r\n";
+                text += release.assetUrl.empty()
+                            ? std::wstring(L"The release has no ZIP for ") + kPlatform + L"; see the release page."
+                            : L"\"Update and restart\" downloads " + FromUtf8(release.assetName) +
+                                  (release.assetSize != 0 ? L" (" + FormatSize(release.assetSize) + L")" : L"") + L".";
+            }
             if (!g_state.message.empty())
             {
                 text += L"\r\nThe last update failed: " + g_state.message;
@@ -1442,12 +1880,21 @@ namespace
             text = L"Check failed: " + g_state.message;
             break;
         case Status::Installing:
-            text = L"Updating...";
+            text = github ? L"Downloading " + FromUtf8(release.assetName) + L" and installing it..." : L"Updating...";
             break;
         }
         SetDlgItemTextW(dialog, IDC_UPDATE_STATUS, text.c_str());
-        EnableWindow(GetDlgItem(dialog, IDC_UPDATE_INSTALL), g_state.status == Status::Available && !g_busy);
+        const bool canInstall = g_state.status == Status::Available && !g_busy && !(github && release.assetUrl.empty());
+        EnableWindow(GetDlgItem(dialog, IDC_UPDATE_INSTALL), canInstall);
         EnableWindow(GetDlgItem(dialog, IDC_UPDATE_CHECK), !g_busy);
+    }
+
+    /// @brief Opens the page of the release found, or the list of releases, in the browser.
+    void OpenReleasePage(HWND dialog)
+    {
+        const std::wstring page = FromUtf8(g_state.location.release.page);
+        const std::wstring url = StartsWithNoCase(page, kGitHubPrefix) ? page : std::wstring(kReleasesPage);
+        ShellExecuteW(dialog, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 
     [[nodiscard]] std::wstring DialogSource(HWND dialog)
@@ -1468,7 +1915,8 @@ namespace
             g_dialog = dialog;
             SetDlgItemTextW(dialog, IDC_UPDATE_SOURCE, Updater::StoredSource().c_str());
             SendDlgItemMessageW(dialog, IDC_UPDATE_SOURCE, EM_SETCUEBANNER, TRUE,
-                                reinterpret_cast<LPARAM>(L"Folder of the running ClipWatch.exe"));
+                                reinterpret_cast<LPARAM>(L"GitHub releases of kokolorix/ClipWatch"));
+            CheckDlgButton(dialog, IDC_UPDATE_AUTOMATIC, g_automatic ? BST_CHECKED : BST_UNCHECKED);
             SetDlgItemTextW(dialog, IDC_UPDATE_RUNNING, (L"Running: " + Updater::Running().Describe()).c_str());
             ShowState(dialog);
             Theme::ApplyToDialog(dialog);
@@ -1508,8 +1956,17 @@ namespace
             case IDC_UPDATE_INSTALL:
                 StartInstall();
                 return TRUE;
+            case IDC_UPDATE_PAGE:
+                OpenReleasePage(dialog);
+                return TRUE;
             case IDOK:
             {
+                if (const bool automatic = IsDlgButtonChecked(dialog, IDC_UPDATE_AUTOMATIC) == BST_CHECKED;
+                    automatic != g_automatic)
+                {
+                    // Through the main window: it keeps the setting in the settings file.
+                    MainWindow::SetCheckForUpdates(automatic);
+                }
                 const std::wstring source = DialogSource(dialog);
                 if (source != Updater::StoredSource())
                 {
@@ -1519,8 +1976,8 @@ namespace
                                     L"ClipWatch", MB_OK | MB_ICONWARNING);
                         return TRUE;
                     }
-                    LOG_DETAILED_MESSAGE(Info, L"Update source changed", source.empty() ? L"(own folder)" : source);
-                    g_notifiedLinkTime = 0;
+                    LOG_DETAILED_MESSAGE(Info, L"Update source changed", source.empty() ? L"(GitHub)" : source);
+                    g_notified.clear();
                     StartCheck(source, false);
                 }
                 EndDialog(dialog, IDOK);
@@ -1632,6 +2089,11 @@ bool Updater::HandleStartup(const wchar_t* commandLine)
         }
         Sleep(250);
     }
+    // ... and from a GitHub release the old PDB and version marker beside it.
+    for (const fs::path& other : { fs::path(exe).replace_extension(L".pdb"), exe.parent_path() / kMarkerName })
+    {
+        DeleteFileW(WithSuffix(other, L".old").c_str());
+    }
     if (const fs::path temp = TempFolder(); !temp.empty())
     {
         WIN32_FIND_DATAW found{};
@@ -1674,7 +2136,37 @@ void Updater::Start(HINSTANCE instance)
                              L"GetLastError: " + std::to_wstring(GetLastError()));
         return;
     }
-    SetTimer(g_window, kCheckTimer, kFirstCheckDelayMs, nullptr);
+    if (g_automatic)
+    {
+        SetTimer(g_window, kCheckTimer, kFirstCheckDelayMs, nullptr);
+    }
+}
+
+bool Updater::IsAutomatic() noexcept
+{
+    return g_automatic;
+}
+
+void Updater::SetAutomatic(bool on) noexcept
+{
+    if (on == g_automatic)
+    {
+        return;
+    }
+    g_automatic = on;
+    if (g_window == nullptr || g_stopped)
+    {
+        return;
+    }
+    if (!on)
+    {
+        KillTimer(g_window, kCheckTimer);
+    }
+    else if (!g_busy)
+    {
+        // A check that runs schedules the next one itself.
+        SetTimer(g_window, kCheckTimer, kFirstCheckDelayMs, nullptr);
+    }
 }
 
 void Updater::Stop() noexcept
@@ -1706,7 +2198,7 @@ const BuildInfo& Updater::Running()
 bool Updater::IsUpdateAvailable() noexcept
 {
     return g_state.status == Status::Available ||
-           (g_state.status == Status::Installing && g_state.available.linkTime != 0);
+           (g_state.status == Status::Installing && !g_state.available.version.empty());
 }
 
 const BuildInfo& Updater::Available()
