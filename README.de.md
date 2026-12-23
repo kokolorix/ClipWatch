@@ -26,7 +26,7 @@ Laufzeitabhängigkeiten und ohne Installer: eine einzige EXE.
 ### Inhalt der Zwischenablage
 - **Text und Code:** (bei pausierter Überwachung editierbare)
   [Scintilla](https://www.scintilla.org)-Ansicht mit Zeilennummern, Falten,
-  Minimap (Breite am Rand ziehbar), Klammer-Markierung, Hervorhebung des markierten Worts, Zoom,
+  Minimap (Breite am Rand ziehbar, die Schrift wächst mit; scrollt wie in VS Code), Klammer-Markierung, Hervorhebung des markierten Worts, Zoom,
   Statuszeile (Cursorposition bzw. Anfang und Ende der Markierung mit Anzahl
   Zeichen und Zeilen, Tabulatorbreite, Sprache, Zoom wie „Zoom 120%“; ein Klick
   auf die Sprache wählt eine andere, einer auf den Zoom bietet Vergrößern,

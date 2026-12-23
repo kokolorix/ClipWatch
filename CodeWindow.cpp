@@ -52,9 +52,9 @@ namespace
     constexpr UINT kIdSelectSentence = 0x7005;
     constexpr UINT kIdSelectParagraph = 0x7006;
 
-    /// Copies the edited text to the minimap after the typing paused this long.
-    constexpr UINT_PTR kMiniMapSyncTimer = 1;
-    constexpr UINT kMiniMapSyncDelay = 300;  // ms
+    /// Updates the line number width and the search after the typing paused this long.
+    constexpr UINT_PTR kEditPauseTimer = 1;
+    constexpr UINT kEditPauseDelay = 300;  // ms
 
     /// The search controls after the edit field, in layout order.
     constexpr int kFindButtons[] = { kIdMatchCase, kIdWholeWord, kIdRegex, kIdFilterLines, kIdPrevious, kIdNext };
@@ -130,7 +130,7 @@ namespace
 
 bool CodeWindow::Register(HINSTANCE instance)
 {
-    if (Scintilla_RegisterClasses(instance) == 0)
+    if (Scintilla_RegisterClasses(instance) == 0 || !MiniMap::Register(instance))
     {
         return false;
     }
@@ -195,21 +195,15 @@ bool CodeWindow::OnCreate()
                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                   0, 0, 0, 0, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdEditor)),
                                   instance, nullptr);
-    HWND miniMap = CreateWindowExW(0, L"Scintilla", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
-                                   0, 0, 0, 0, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdMiniMap)),
-                                   instance, nullptr);
-    if (editor == nullptr || miniMap == nullptr)
+    if (editor == nullptr || !m_miniMap.Create(m_hwnd, kIdMiniMap, editor))
     {
         return false;
     }
 
     m_editor = Sci(editor);
-    m_miniMap = Sci(miniMap);
     ConfigureEditor(m_editor, PointSize());
-    ConfigureMiniMap(m_miniMap, PointSize());
     ApplySymbols(m_editor, m_symbols);
     Theme::ApplyToControl(editor);  // scroll bars
-    Theme::ApplyToControl(miniMap);
 
     // Keeps the found match a few lines away from the edge.
     m_editor(SCI_SETVISIBLEPOLICY, VISIBLE_SLOP | VISIBLE_STRICT, 4);
@@ -220,13 +214,9 @@ bool CodeWindow::OnCreate()
     // keeping the index costs next to nothing after loading.
     m_editor(SCI_ALLOCATELINECHARACTERINDEX, SC_LINECHARACTERINDEX_UTF32);
 
-    for (const Sci* sci : { &m_editor, &m_miniMap })
-    {
-        (*sci)(SCI_SETTABWIDTH, kDefaultTabWidth);
-    }
+    m_editor(SCI_SETTABWIDTH, kDefaultTabWidth);
 
     SetWindowSubclass(editor, EditorProc, 0, reinterpret_cast<DWORD_PTR>(this));
-    SetWindowSubclass(miniMap, MiniMapProc, 0, reinterpret_cast<DWORD_PTR>(this));
     s_codeWindows.push_back(this);
 
     m_editor(SCI_SETVSCROLLBAR, m_miniMapVisible ? 0 : 1);  // see SetMiniMap
@@ -240,7 +230,7 @@ bool CodeWindow::OnCreate()
 
 void CodeWindow::OnDestroy()
 {
-    KillTimer(m_hwnd, kMiniMapSyncTimer);
+    KillTimer(m_hwnd, kEditPauseTimer);
     KillTimer(m_hwnd, kLongPressTimer);
     KillTimer(m_hwnd, kTouchTimer);
     KillTimer(m_hwnd, kZoomMenuTimer);
@@ -400,24 +390,18 @@ void CodeWindow::ApplyFindBarTheme()
 void CodeWindow::ApplyTheme()
 {
     // ApplyLanguage resets all styles to the theme's default colours.
-    const int pointSize = PointSize();
-    for (const Sci* sci : { &m_editor, &m_miniMap })
+    ApplyLanguage(m_editor, m_language, PointSize());
+    if (m_language == Language::Csv && !m_runs.empty())
     {
-        ApplyLanguage(*sci, m_language, pointSize);
-        if (m_language == Language::Csv && !m_runs.empty())
-        {
-            StyleFromRuns(*sci, m_text, m_runs);
-        }
-        Theme::ApplyToControl(sci->Window());  // scroll bars
+        StyleFromRuns(m_editor, m_text, m_runs);
     }
+    Theme::ApplyToControl(m_editor.Window());  // scroll bars
     ApplyEditorColours(m_editor);
-    ApplyMiniMapColours(m_miniMap);
     ApplySymbols(m_editor, m_symbols);  // the symbol colours are in the representations
     ApplyFindBarTheme();
 
     ApplyFoldedLevels();  // the lexer starts unfolded again
-    m_viewFirst = m_viewLast = -1;
-    UpdateMiniMapView();
+    m_miniMap.Reset();    // the colours of the styles
     RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
@@ -499,17 +483,15 @@ void CodeWindow::Layout()
     const int editorWidth = std::max(0, width - miniMapWidth - separator);
     const int editorHeight = std::max(0, height - top - m_statusHeight);
     MoveWindow(m_editor.Window(), 0, top, editorWidth, editorHeight, TRUE);
-    MoveWindow(m_miniMap.Window(), editorWidth + separator, top, miniMapWidth, editorHeight, TRUE);
-    ShowWindow(m_miniMap.Window(), m_miniMapVisible ? SW_SHOWNA : SW_HIDE);
+    MoveWindow(m_miniMap.Handle(), editorWidth + separator, top, miniMapWidth, editorHeight, TRUE);
+    m_miniMap.SetGrip(Scale(kSplitterGrip, dpi));  // the mouse there goes to the splitter
+    ShowWindow(m_miniMap.Handle(), m_miniMapVisible ? SW_SHOWNA : SW_HIDE);
     m_splitter = m_miniMapVisible
                      ? RECT{ editorWidth, top, editorWidth + separator + Scale(kSplitterGrip, dpi), top + editorHeight }
                      : RECT{};
 
     const RECT bar = StatusBarRect();
     InvalidateRect(m_hwnd, &bar, FALSE);
-
-    m_viewFirst = m_viewLast = -1;
-    UpdateMiniMapView();
 }
 
 int CodeWindow::TextHeight(HFONT font) const
@@ -542,24 +524,21 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
 
     const sptr_t firstLine = m_editor(SCI_GETFIRSTVISIBLELINE);
     const std::string utf8 = ToUtf8(text);
-    const int pointSize = PointSize();
 
-    // The new text replaces the edits; a pending copy to the minimap too.
-    KillTimer(m_hwnd, kMiniMapSyncTimer);
+    // The new text replaces the edits; a pending update after typing too.
+    KillTimer(m_hwnd, kEditPauseTimer);
     m_loading = true;
-    for (const Sci* sci : { &m_editor, &m_miniMap })
+    m_editor(SCI_SETREADONLY, 0);
+    m_editor(SCI_SETTEXT, 0, utf8.c_str());
+    ApplyLanguage(m_editor, language, PointSize());
+    if (language == Language::Csv)
     {
-        (*sci)(SCI_SETREADONLY, 0);
-        (*sci)(SCI_SETTEXT, 0, utf8.c_str());
-        ApplyLanguage(*sci, language, pointSize);
-        if (language == Language::Csv)
-        {
-            StyleFromRuns(*sci, text, runs);
-        }
-        (*sci)(SCI_SETREADONLY, 1);
-        (*sci)(SCI_EMPTYUNDOBUFFER);
+        StyleFromRuns(m_editor, text, runs);
     }
+    m_editor(SCI_SETREADONLY, 1);
+    m_editor(SCI_EMPTYUNDOBUFFER);
     m_loading = false;
+    m_miniMap.Reset();  // also for the styles of the language
     m_linesFiltered = false;  // SETTEXT showed all lines; Search below filters again
     UpdateReadOnly();
     m_edited = false;
@@ -589,9 +568,6 @@ void CodeWindow::SetContent(const std::wstring& text, Language language, const s
     UpdateFoldMargin();
     UpdateLineNumberWidth();
     ApplyFoldedLevels();
-
-    m_viewFirst = m_viewLast = -1;
-    UpdateMiniMapView();
 
     if (m_findVisible && GetWindowTextLengthW(m_findEdit) > 0)
     {
@@ -641,37 +617,23 @@ void CodeWindow::OnTextEdited()
     // edit stay as they are until the next SetContent.
     m_runs.clear();
 
-    // Typing should not copy a large text to the minimap at every key.
-    SetTimer(m_hwnd, kMiniMapSyncTimer, kMiniMapSyncDelay, nullptr);
+    // Typing should not search a large text at every key.
+    SetTimer(m_hwnd, kEditPauseTimer, kEditPauseDelay, nullptr);
 }
 
-void CodeWindow::SyncMiniMap()
+void CodeWindow::OnEditPause()
 {
-    KillTimer(m_hwnd, kMiniMapSyncTimer);
-
-    const sptr_t firstLine = m_miniMap(SCI_GETFIRSTVISIBLELINE);
-    // A pointer into the editor's buffer, terminated with a zero byte.
-    const auto* text = reinterpret_cast<const char*>(m_editor(SCI_GETCHARACTERPOINTER));
-    m_miniMap(SCI_SETREADONLY, 0);
-    m_miniMap(SCI_SETTEXT, 0, text);
-    m_miniMap(SCI_SETREADONLY, 1);
-    m_miniMap(SCI_EMPTYUNDOBUFFER);
-    m_miniMap(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(firstLine));
-
+    KillTimer(m_hwnd, kEditPauseTimer);
     UpdateLineNumberWidth();
     if (m_findVisible && GetWindowTextLengthW(m_findEdit) > 0)
     {
         Search(false);  // the matches moved, or new ones were typed
     }
-    m_viewFirst = m_viewLast = -1;  // SETTEXT removed the markers
-    UpdateMiniMapView();
 }
 
 void CodeWindow::SetWordWrap(bool wrap)
 {
     m_editor(SCI_SETWRAPMODE, wrap ? SC_WRAP_WORD : SC_WRAP_NONE);
-    m_viewFirst = m_viewLast = -1;
-    UpdateMiniMapView();
 }
 
 void CodeWindow::SetMiniMap(bool show)
@@ -715,7 +677,7 @@ bool CodeWindow::OnSplitter(POINT client) const noexcept
 void CodeWindow::BeginSplitterDrag(POINT client)
 {
     RECT miniMap{};
-    GetWindowRect(m_miniMap.Window(), &miniMap);
+    GetWindowRect(m_miniMap.Handle(), &miniMap);
     MapWindowPoints(nullptr, m_hwnd, reinterpret_cast<POINT*>(&miniMap), 2);
     m_resizing = true;
     m_resizeWidth = miniMap.right - miniMap.left;
@@ -772,10 +734,6 @@ void CodeWindow::SetSymbols(const SymbolOptions& options)
     {
         m_symbols = options;
         ApplySymbols(m_editor, m_symbols);
-        // Shown line ends and blobs change the line widths, with word wrap
-        // also the wrapping; the minimap shades what the editor shows.
-        m_viewFirst = m_viewLast = -1;
-        UpdateMiniMapView();
     }
 }
 
@@ -790,12 +748,9 @@ void CodeWindow::SetStatusBar(bool show)
 
 void CodeWindow::SetTabWidth(int columns)
 {
-    // The minimap too, so its lines are as long as the editor's.
     const int width = std::clamp(columns, kMinTabWidth, kMaxTabWidth);
-    for (const Sci* sci : { &m_editor, &m_miniMap })
-    {
-        (*sci)(SCI_SETTABWIDTH, static_cast<uptr_t>(width));
-    }
+    m_editor(SCI_SETTABWIDTH, static_cast<uptr_t>(width));
+    m_miniMap.Reset();  // so its lines are as long as the editor's
     UpdateStatusBar();
 }
 
@@ -807,15 +762,12 @@ int CodeWindow::TabWidth() const
 void CodeWindow::UpdateFonts()
 {
     HideTouchBar();  // measured in the old font
-    const int pointSize = PointSize();
-    for (const Sci* sci : { &m_editor, &m_miniMap })
+    ApplyLanguage(m_editor, m_language, PointSize());
+    if (m_language == Language::Csv && !m_runs.empty())
     {
-        ApplyLanguage(*sci, m_language, pointSize);
-        if (m_language == Language::Csv && !m_runs.empty())
-        {
-            StyleFromRuns(*sci, m_text, m_runs);
-        }
+        StyleFromRuns(m_editor, m_text, m_runs);
     }
+    m_miniMap.Reset();  // ApplyLanguage set the styles anew
     UpdateFindFont();
     UpdateLineNumberWidth();
     ApplyFoldedLevels();  // the new lexer starts unfolded
@@ -2010,9 +1962,6 @@ void CodeWindow::ApplyFoldedLevels()
     {
         HideUnmatchedLines();
     }
-
-    m_viewFirst = m_viewLast = -1;
-    UpdateMiniMapView();
 }
 
 void CodeWindow::UpdateLineNumberWidth()
@@ -2026,62 +1975,6 @@ void CodeWindow::UpdateLineNumberWidth()
     }
     const sptr_t width = m_editor(SCI_TEXTWIDTH, STYLE_LINENUMBER, digits.c_str());
     m_editor(SCI_SETMARGINWIDTHN, 0, width);
-}
-
-void CodeWindow::UpdateMiniMapView()
-{
-    if (!m_miniMapVisible || !m_miniMap)
-    {
-        return;
-    }
-
-    const sptr_t lineCount = m_editor(SCI_GETLINECOUNT);
-    const sptr_t firstVisible = m_editor(SCI_GETFIRSTVISIBLELINE);
-    const sptr_t onScreen = std::max<sptr_t>(1, m_editor(SCI_LINESONSCREEN));
-    const sptr_t first = std::min(m_editor(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(firstVisible)), lineCount - 1);
-    const sptr_t last = std::min(m_editor(SCI_DOCLINEFROMVISIBLE, static_cast<uptr_t>(firstVisible + onScreen - 1)),
-                                 lineCount - 1);
-
-    if (first != m_viewFirst || last != m_viewLast)
-    {
-        m_miniMap(SCI_MARKERDELETEALL, kViewMarker);
-        for (sptr_t line = first; line <= last; ++line)
-        {
-            m_miniMap(SCI_MARKERADD, static_cast<uptr_t>(line), kViewMarker);
-        }
-        m_viewFirst = first;
-        m_viewLast = last;
-    }
-
-    // While the user drags on the minimap it stays put under the mouse.
-    if (m_dragging)
-    {
-        return;
-    }
-
-    // Scrolled in proportion, so the shaded part reaches both ends.
-    const sptr_t miniOnScreen = std::max<sptr_t>(1, m_miniMap(SCI_LINESONSCREEN));
-    sptr_t top = 0;
-    if (lineCount > miniOnScreen)
-    {
-        const sptr_t span = last - first + 1;
-        const sptr_t rest = std::max<sptr_t>(1, lineCount - span);
-        top = std::clamp<sptr_t>(first * (lineCount - miniOnScreen) / rest, 0, lineCount - miniOnScreen);
-    }
-    m_miniMap(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(top));
-    m_miniMap(SCI_SETXOFFSET, 0);
-}
-
-void CodeWindow::ScrollToMiniMapPoint(POINT client)
-{
-    const sptr_t position = m_miniMap(SCI_POSITIONFROMPOINT, static_cast<uptr_t>(std::max(0L, client.x)),
-                                      static_cast<sptr_t>(std::max(0L, client.y)));
-    const sptr_t line = m_miniMap(SCI_LINEFROMPOSITION, static_cast<uptr_t>(position));
-
-    // Centre the line in the editor.
-    const sptr_t visible = m_editor(SCI_VISIBLEFROMDOCLINE, static_cast<uptr_t>(line));
-    const sptr_t onScreen = m_editor(SCI_LINESONSCREEN);
-    m_editor(SCI_SETFIRSTVISIBLELINE, static_cast<uptr_t>(std::max<sptr_t>(0, visible - onScreen / 2)));
 }
 
 void CodeWindow::HighlightBraces()
@@ -2379,8 +2272,6 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         }
         // The grippers follow the selection and the scrolling.
         UpdateTouchHandles();
-        // Scrolling, but also folding, which hides lines.
-        UpdateMiniMapView();
         if ((notification.updated & SC_UPDATE_V_SCROLL) != 0)
         {
             SendMessageW(GetParent(m_hwnd), WM_CODE_SCROLLED, 0, 0);
@@ -2393,10 +2284,20 @@ void CodeWindow::OnNotify(const SCNotification& notification)
         break;
 
     case SCN_MODIFIED:
-        if (!m_loading && (notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) != 0)
+        if ((notification.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) != 0)
         {
-            OnTextEdited();
+            m_miniMap.Reset();
+            if (!m_loading)
+            {
+                OnTextEdited();
+            }
         }
+        break;
+
+    case SCN_PAINTED:
+        // After everything that changes the visible lines: scrolling,
+        // folding, the line filter, word wrap.
+        m_miniMap.Update();
         break;
 
     case SCN_DOUBLECLICK:
@@ -2769,11 +2670,9 @@ void CodeWindow::HideFind()
         SendMessageW(GetParent(m_hwnd), WM_CODE_FIND_CHANGED, FALSE, 0);
     }
 
-    for (const Sci* sci : { &m_editor, &m_miniMap })
-    {
-        (*sci)(SCI_SETINDICATORCURRENT, kFindIndicator);
-        (*sci)(SCI_INDICATORCLEARRANGE, 0, (*sci)(SCI_GETLENGTH));
-    }
+    m_editor(SCI_SETINDICATORCURRENT, kFindIndicator);
+    m_editor(SCI_INDICATORCLEARRANGE, 0, m_editor(SCI_GETLENGTH));
+    InvalidateRect(m_miniMap.Handle(), nullptr, FALSE);  // its marks
     m_matches.clear();
     m_current = kNoMatch;
     m_filterSuspended = false;
@@ -2783,11 +2682,9 @@ void CodeWindow::HideFind()
 
 void CodeWindow::Search(bool selectMatch)
 {
-    for (const Sci* sci : { &m_editor, &m_miniMap })
-    {
-        (*sci)(SCI_SETINDICATORCURRENT, kFindIndicator);
-        (*sci)(SCI_INDICATORCLEARRANGE, 0, (*sci)(SCI_GETLENGTH));
-    }
+    m_editor(SCI_SETINDICATORCURRENT, kFindIndicator);
+    m_editor(SCI_INDICATORCLEARRANGE, 0, m_editor(SCI_GETLENGTH));
+    InvalidateRect(m_miniMap.Handle(), nullptr, FALSE);  // its marks
     m_matches.clear();
     m_current = kNoMatch;
     m_invalidRegex = false;
@@ -2839,14 +2736,12 @@ void CodeWindow::Search(bool selectMatch)
         position = end;
     }
 
-    for (const Sci* sci : { &m_editor, &m_miniMap })
+    m_editor(SCI_SETINDICATORCURRENT, kFindIndicator);
+    for (const auto& [start, end] : m_matches)
     {
-        (*sci)(SCI_SETINDICATORCURRENT, kFindIndicator);
-        for (const auto& [start, end] : m_matches)
-        {
-            (*sci)(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(start), end - start);
-        }
+        m_editor(SCI_INDICATORFILLRANGE, static_cast<uptr_t>(start), end - start);
     }
+    InvalidateRect(m_miniMap.Handle(), nullptr, FALSE);  // its marks
     UpdateLineFilter();  // before a match is selected and scrolled to
 
     if (!m_matches.empty())
@@ -3201,9 +3096,6 @@ void CodeWindow::HideUnmatchedLines()
         }
         line = last + 1;
     }
-
-    m_viewFirst = m_viewLast = -1;
-    UpdateMiniMapView();
 }
 
 void CodeWindow::UpdateFoldMargin()
@@ -3426,83 +3318,6 @@ LRESULT CALLBACK CodeWindow::EditorProc(HWND hwnd, UINT message, WPARAM wParam, 
     return DefSubclassProc(hwnd, message, wParam, lParam);
 }
 
-LRESULT CALLBACK CodeWindow::MiniMapProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
-                                         UINT_PTR /*id*/, DWORD_PTR data)
-{
-    auto* window = reinterpret_cast<CodeWindow*>(data);
-    const POINT point{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
-
-    switch (message)
-    {
-    // The minimap is a scroll control: no caret, no selection, no focus.
-    case WM_LBUTTONDOWN:
-    case WM_LBUTTONDBLCLK:
-    {
-        POINT parent = point;
-        MapWindowPoints(hwnd, window->m_hwnd, &parent, 1);
-        if (window->OnSplitter(parent))
-        {
-            window->BeginSplitterDrag(parent);  // the code window takes the mouse
-            return 0;
-        }
-    }
-        SetCapture(hwnd);
-        window->m_dragging = true;
-        window->ScrollToMiniMapPoint(point);
-        return 0;
-
-    case WM_MOUSEMOVE:
-        if (window->m_dragging)
-        {
-            window->ScrollToMiniMapPoint(point);
-        }
-        return 0;
-
-    case WM_LBUTTONUP:
-        if (window->m_dragging)
-        {
-            ReleaseCapture();
-        }
-        return 0;
-
-    case WM_CAPTURECHANGED:
-        if (window->m_dragging)
-        {
-            window->m_dragging = false;
-            window->UpdateMiniMapView();
-        }
-        return 0;
-
-    case WM_RBUTTONDOWN:
-    case WM_RBUTTONUP:
-    case WM_MBUTTONDOWN:
-    case WM_MBUTTONUP:
-    case WM_CONTEXTMENU:
-        return 0;
-
-    case WM_MOUSEWHEEL:
-    case WM_MOUSEHWHEEL:
-        return SendMessageW(window->m_editor.Window(), message, wParam, lParam);
-
-    case WM_SETCURSOR:
-    {
-        POINT cursor{};
-        GetCursorPos(&cursor);
-        ScreenToClient(window->m_hwnd, &cursor);
-        SetCursor(LoadCursorW(nullptr, window->OnSplitter(cursor) ? IDC_SIZEWE : IDC_ARROW));
-        return TRUE;
-    }
-
-    case WM_NCDESTROY:
-        RemoveWindowSubclass(hwnd, MiniMapProc, 0);
-        break;
-
-    default:
-        break;
-    }
-    return DefSubclassProc(hwnd, message, wParam, lParam);
-}
-
 // --- Messages ----------------------------------------------------------------
 
 LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
@@ -3525,9 +3340,9 @@ LRESULT CodeWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_TIMER:
-        if (wParam == kMiniMapSyncTimer)
+        if (wParam == kEditPauseTimer)
         {
-            SyncMiniMap();
+            OnEditPause();
             return 0;
         }
         if (wParam == kZoomMenuTimer)

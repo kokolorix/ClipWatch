@@ -8,9 +8,11 @@
  * - line numbers, folding of blocks (Lexilla lexers; click the margin, or
  *   fold whole nesting levels, see SetFoldedLevels), brace matching, and the
  *   other occurrences of a selected word are marked;
- * - a minimap on the right: the whole text in tiny print, with the part the
- *   editor shows shaded and the search matches marked; clicking or dragging
- *   on it scrolls the editor;
+ * - a minimap on the right (MiniMap): the text in tiny print, with the part
+ *   the editor shows shaded and the search matches marked; the print grows
+ *   with its width. As in Visual Studio Code, dragging the shaded part goes
+ *   through the whole text and the map moves along by pixels; a click
+ *   elsewhere goes there first;
  * - a search bar (Ctrl+F) above the text: match case, whole word, regular
  *   expression (ECMAScript), all matches marked, "n of m", Enter or F3 for
  *   the next, Shift+Enter or Shift+F3 for the previous match, Escape closes;
@@ -49,6 +51,7 @@
 #pragma once
 
 #include "CodeStyles.h"
+#include "MiniMap.h"
 #include "SyntaxHighlighter.h"
 #include <windows.h>
 #include <cstddef>
@@ -144,7 +147,7 @@ public:
      * @brief Lets the user edit the text, or makes it read only again.
      *
      * Edits are kept when the text becomes read only again; undo is collected
-     * only while editable. The minimap follows the edits shortly after.
+     * only while editable. The minimap follows the edits at once.
      */
     void SetEditable(bool editable);
 
@@ -407,7 +410,7 @@ public:
      * @brief Enlarges (positive) or shrinks the text by @p points.
      *
      * Scintilla adds the zoom to the size of every style; the minimap keeps
-     * its own. The value is clamped to kMinZoom..kMaxZoom.
+     * its size, which follows its width. The value is clamped to kMinZoom..kMaxZoom.
      */
     void SetZoom(int points);
 
@@ -432,8 +435,6 @@ private:
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
 
-    static LRESULT CALLBACK MiniMapProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
-                                        UINT_PTR id, DWORD_PTR data);
     static LRESULT CALLBACK FindEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
                                          UINT_PTR id, DWORD_PTR data);
     static LRESULT CALLBACK GoToEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
@@ -446,7 +447,8 @@ private:
     void Layout();
     void OnNotify(const SCNotification& notification);
     void OnTextEdited();
-    void SyncMiniMap();
+    /// @brief A pause in typing: line number width and search matches follow the edits.
+    void OnEditPause();
     void OnContextMenu(POINT screen);
     void OnStatusBarClick(POINT client);
     /// @brief Zoom in, out, and the factors 50 to 200 %, above the zoom field.
@@ -464,8 +466,6 @@ private:
 
     void UpdateLineNumberWidth();
     void ApplyFoldedLevels();
-    void UpdateMiniMapView();
-    void ScrollToMiniMapPoint(POINT client);
     [[nodiscard]] bool OnSplitter(POINT client) const noexcept;
     void BeginSplitterDrag(POINT client);
     void DragSplitter(POINT client);
@@ -520,7 +520,7 @@ private:
     /// @brief Width of the margins left of the text, in pixels.
     [[nodiscard]] int TextLeft() const;
 
-    /// Timers of the code window for touch; 1 is the minimap's.
+    /// Timers of the code window for touch; 1 is the pause in typing.
     static constexpr UINT_PTR kLongPressTimer = 2;
     static constexpr UINT_PTR kTouchTimer = 3;  ///< Inertia, or scrolling at the edge.
     /// A click on the zoom field: its menu opens once no double click followed.
@@ -567,7 +567,7 @@ private:
      * filtered all folds are open, the fold margin is hidden and the folded
      * levels (SetFoldedLevels) wait until the filter ends. The editor is read
      * only meanwhile: a selection may span hidden lines. SelectedText leaves
-     * the hidden lines out. The minimap keeps showing the whole text.
+     * the hidden lines out. The minimap leaves them out as well.
      */
     void UpdateLineFilter();
 
@@ -645,7 +645,7 @@ private:
 
     HWND m_hwnd = nullptr;
     Sci  m_editor;
-    Sci  m_miniMap;
+    MiniMap m_miniMap;
 
     HWND  m_findEdit = nullptr;    ///< Search text; the other search controls follow it.
     HWND  m_findStatus = nullptr;
@@ -672,7 +672,6 @@ private:
     bool  m_filterLines = false;   ///< The line filter toggle is on.
     bool  m_linesFiltered = false; ///< Lines are hidden by the filter now; see UpdateLineFilter.
     bool  m_filterSuspended = false; ///< Whole text shown by a double-click; see ToggleFilterSuspended.
-    bool  m_dragging = false;      ///< The minimap is being dragged.
     bool  m_resizing = false;      ///< The border before the minimap is being dragged.
     int   m_resizeWidth = 0;       ///< Minimap width in pixels while resizing.
     int   m_resizeGrab = 0;        ///< Mouse x minus the border's x at the start of the drag.
@@ -707,8 +706,6 @@ private:
     std::vector<SyntaxRun> m_runs; ///< CSV only: the scanner's runs, to style again after a theme switch.
     unsigned     m_foldedLevels = 0;     ///< See SetFoldedLevels.
     unsigned     m_foldableLevels = 0;   ///< See FoldableLevels.
-    sptr_t       m_viewFirst = -1; ///< Editor lines shaded on the minimap.
-    sptr_t       m_viewLast = -1;
 
     // Touch, see CodeTouch.cpp; positions in editor client coordinates.
     TouchState m_touch = TouchState::None;

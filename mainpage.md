@@ -181,9 +181,16 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   bzw. keine Ebene. Die Tiefe eines Blocks ist die Zahl der Blöcke, in denen
   er steckt, plus eins – nicht die Faltstufe des Lexers selbst: Python und
   YAML falten nach Einrückung und liefern als Stufe die Spalte (0, 4, 8 …).
-- **Minimap** rechts: der ganze Text in Kleinstschrift, der sichtbare Teil
-  hellblau hinterlegt, Suchtreffer orange. Klicken oder Ziehen scrollt den
-  Editor dorthin, das Mausrad scrollt den Editor. Ein-/ausblenden über
+- **Minimap** rechts (Klasse `MiniMap`, wie im CbprojEditor): der Text in
+  Kleinstschrift, ohne ausgeblendete Zeilen, der sichtbare Teil hellblau
+  hinterlegt, Suchtreffer orange. Die Schrift wächst mit der Breite: wird die
+  Minimap breiter, zeichnet sie den Text neu und größer. Gescrollt wird wie in
+  Visual Studio Code: Ziehen am hinterlegten Teil geht durch den ganzen Text,
+  wie lang er auch ist, und die Minimap wandert pixelweise mit; ein Klick
+  daneben springt zuerst dorthin. Das Mausrad scrollt den Editor. Die Minimap
+  zeichnet den Text selbst (DirectWrite, Consolas) in Kacheln zu 32 Zeilen, die
+  sie beim Scrollen nur kopiert, und liest Text und Stile direkt aus dem
+  Editor. Ein-/ausblenden über
   *View → Minimap*, die Wahl wird gespeichert. Die Breite lässt sich wie in
   Notepad++ (Document Map) mit der Maus am linken Rand der Minimap ziehen
   (30 … 600 px bei 96 DPI); sie gilt für alle Code-Ansichten, auch die des
@@ -241,7 +248,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   (`SCI_ALLOCATELINECHARACTERINDEX`, UTF-32).
 - **Zoom** (Ctrl+Mausrad, Ctrl++ / Ctrl+- / Ctrl+0, *View*): Scintilla
   addiert den Zoom in Punkten zur Schriftgröße (−10 … +60, Minimap
-  unverändert); *Reset zoom* zeigt den Faktor in Prozent relativ zur normalen
+  unverändert, ihre Schrift folgt der Breite); *Reset zoom* zeigt den Faktor in Prozent relativ zur normalen
   Größe. Jede Änderung, auch per Mausrad, meldet `CodeWindow` mit
   `WM_CODE_ZOOM_CHANGED`; das Hauptfenster speichert sie (`view.zoom`), neue
   Fenster und der nächste Start übernehmen sie. Auf dem Touchscreen zoomt
@@ -269,7 +276,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
   des ganzen Texts, die Suchleiste meldet zusätzlich „k of n lines“. Kopieren
   übernimmt nur die sichtbaren Zeilen. Solange gefiltert wird, sind alle
   Blöcke aufgeklappt, der Faltungsrand ausgeblendet und der Text
-  schreibgeschützt; die Minimap zeigt weiter den ganzen Text. Ausschalten,
+  schreibgeschützt; die Minimap zeigt ebenfalls nur die gefilterten Zeilen. Ausschalten,
   ein leeres Suchfeld oder Escape zeigen wieder alle Zeilen und stellen die
   gewählten Faltungsebenen her. Ein Doppelklick in den gefilterten Text zeigt
   den ganzen Text an derselben Stelle (die angeklickte Zeile bleibt in ihrer
@@ -287,7 +294,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 - Der Text ist schreibgeschützt, solange das Fenster der Zwischenablage folgt.
   Bei pausierter Überwachung ist er editierbar (Ctrl+Z, Ctrl+X, Ctrl+V und im
   Kontextmenü Rückgängig, Ausschneiden, Einfügen, Löschen); die Minimap folgt
-  kurz danach. Beim Wiedereinschalten fragt eine Rückfrage: Ja kopiert den
+  sofort. Beim Wiedereinschalten fragt eine Rückfrage: Ja kopiert den
   bearbeiteten Text in die Zwischenablage, Nein verwirft die Änderungen,
   Abbrechen lässt die Überwachung aus. Klappt das Kopieren nicht, bleibt die
   Überwachung ebenfalls aus. Umschalten von
@@ -455,6 +462,7 @@ kopierte Dateien – im Hauptfenster der Anwendung anzeigt.
 | MainWindow.h / .cpp | Klasse `MainWindow`: Hauptfenster mit Toolbar, Überwachung, Kopier-Ablauf, Clipboard-Retry und Datei-Worker; eine Instanz pro Fenster. |
 | ContentWindow.h / .cpp | Klasse `ContentWindow`: Child-Fenster mit Scrolling, Maus-Selektion und Double-Buffering. |
 | CodeWindow.h / .cpp | Klasse `CodeWindow`: Scintilla-Editor (schreibgeschützt, bei pausierter Überwachung editierbar) mit Minimap und Suchleiste für einen Text- oder Code-Block. |
+| MiniMap.h / .cpp | Klasse `MiniMap`: die Minimap neben dem Editor, gezeichnet mit Direct2D/DirectWrite in Kacheln; Schrift wächst mit der Breite, Scrollen wie in VS Code. Aus CbprojEditor übernommen. |
 | CodeTouch.cpp | Touch-Bedienung von `CodeWindow`: Scrollen mit Nachlauf, Markieren per Liegenbleiben, Greifer, Touch-Leiste. |
 | DfmLexer.h / .cpp | Eigener Lexilla-Lexer (`LexerModule lmDfm`) für Delphi-Formulare: Färben und Falten. |
 | CodeStyles.h / .cpp | Scintilla-Einrichtung: Lexer, Farben, Ränder, Faltsymbole, Indikatoren; `Sci` ruft Scintilla über die Direct-Function. |
@@ -549,9 +557,15 @@ class CodeWindow {
   +SelectedText() : wstring
 }
 
+class MiniMap {
+  +Create(parent, id, editor)
+  +SetGrip(width)
+  +Reset()
+  +Update()
+}
+
 class "CodeStyles.cpp" as Styles <<file>> {
   +ConfigureEditor(sci, pointSize)
-  +ConfigureMiniMap(sci, pointSize)
   +ApplySymbols(sci, options)
   +ApplyLanguage(sci, language, pointSize)
   +StyleFromRuns(sci, text, runs)
@@ -714,7 +728,9 @@ MainWindow *-- CodeWindow
 ContentWindow *-- ContentView
 MainWindow ..> ContentWindow : HostedText() → CodeWindow
 CodeWindow ..> Styles
-CodeWindow --> ThirdParty.Scintilla : 2 Fenster: Editor, Minimap
+CodeWindow --> ThirdParty.Scintilla : Editor
+CodeWindow *-- MiniMap
+MiniMap ..> ThirdParty.Scintilla : liest Text und Stile
 Styles ..> ThirdParty.Lexilla : LexerModule::Create()
 Styles ..> Dfm : lmDfm
 Dfm ..> ThirdParty.Lexilla : lexlib
