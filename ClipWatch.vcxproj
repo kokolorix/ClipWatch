@@ -347,6 +347,9 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="CodeWindow.h">
       <DependentUpon>CodeWindow.cpp</DependentUpon>
     </ClInclude>
+    <ClInclude Include="MiniMap.h">
+      <DependentUpon>MiniMap.cpp</DependentUpon>
+    </ClInclude>
     <ClInclude Include="ContentView.h">
       <DependentUpon>ContentView.cpp</DependentUpon>
     </ClInclude>
@@ -452,6 +455,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="TrayIcon.cpp" />
     <ClCompile Include="CodeTouch.cpp" />
     <ClCompile Include="CodeWindow.cpp" />
+    <ClCompile Include="MiniMap.cpp" />
     <ClCompile Include="ContentView.cpp" />
     <ClCompile Include="ContentWindow.cpp" />
     <ClCompile Include="FileInspector.cpp" />

@@ -577,43 +577,6 @@ void ApplySymbols(const Sci& sci, const SymbolOptions& options)
     }
 }
 
-void ConfigureMiniMap(const Sci& sci, int pointSize)
-{
-    sci(SCI_SETCODEPAGE, SC_CP_UTF8);
-    sci(SCI_SETUNDOCOLLECTION, 0);
-    sci(SCI_SETREADONLY, 1);
-    sci(SCI_USEPOPUP, SC_POPUP_NEVER);
-    sci(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE);
-    sci(SCI_SETTABWIDTH, 4);
-    sci(SCI_SETZOOM, static_cast<uptr_t>(-10));  // Scintilla keeps it legible at 2 points
-    sci(SCI_SETVSCROLLBAR, 0);
-    sci(SCI_SETHSCROLLBAR, 0);
-    sci(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
-    sci(SCI_SETCURSOR, static_cast<uptr_t>(SC_CURSORARROW));
-    sci(SCI_SETENDATLASTLINE, 0);
-    for (int margin = 0; margin < 5; ++margin)
-    {
-        sci(SCI_SETMARGINWIDTHN, static_cast<uptr_t>(margin), 0);
-    }
-
-    SetDefaultStyle(sci, pointSize);
-
-    sci(SCI_MARKERDEFINE, kViewMarker, SC_MARK_BACKGROUND);
-
-    sci(SCI_INDICSETSTYLE, kFindIndicator, INDIC_FULLBOX);
-    sci(SCI_INDICSETALPHA, kFindIndicator, 200);
-    sci(SCI_INDICSETOUTLINEALPHA, kFindIndicator, 255);
-
-    ApplyMiniMapColours(sci);
-}
-
-void ApplyMiniMapColours(const Sci& sci)
-{
-    const Palette& colours = Theme::Colors();
-    sci(SCI_MARKERSETBACK, kViewMarker, static_cast<sptr_t>(colours.viewBack));
-    sci(SCI_INDICSETFORE, kFindIndicator, static_cast<sptr_t>(colours.findMatch));
-}
-
 bool HasLexer(Language language) noexcept
 {
     switch (language)

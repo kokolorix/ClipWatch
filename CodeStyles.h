@@ -62,9 +62,6 @@ constexpr int kFindIndicator = INDICATOR_CONTAINER;
 /// Indicator marking the other occurrences of the selected word.
 constexpr int kWordIndicator = INDICATOR_CONTAINER + 1;
 
-/// Marker that shades the lines visible in the editor, on the minimap.
-constexpr int kViewMarker = 1;
-
 /// @brief Converts UTF-16 to the UTF-8 Scintilla works with.
 [[nodiscard]] std::string ToUtf8(std::wstring_view text);
 
@@ -81,21 +78,12 @@ constexpr int kViewMarker = 1;
 void ConfigureEditor(const Sci& sci, int pointSize);
 
 /**
- * @brief Base set-up of a minimap: same styles, tiny, no margins or caret,
- *        a marker that shades the lines visible in the editor.
- */
-void ConfigureMiniMap(const Sci& sci, int pointSize);
-
-/**
  * @brief The theme colours of the editor that ApplyLanguage does not reset:
  *        caret line, selection, margins, fold markers, indicators.
  *
  * Called by ConfigureEditor and again after a switch between light and dark.
  */
 void ApplyEditorColours(const Sci& sci);
-
-/// @brief The theme colours of a minimap; see ApplyEditorColours.
-void ApplyMiniMapColours(const Sci& sci);
 
 /**
  * @brief What the editor shows of characters that are otherwise invisible
